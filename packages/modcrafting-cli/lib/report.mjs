@@ -29,8 +29,14 @@ export function renderHuman(result) {
       out.push(`  技能：${skills.length ? `${skills.length} 个（${summary}）` : '该宿主未安装技能'}`)
       const rules = host.rules ?? []
       const commands = host.commands ?? []
-      if (rules.length) out.push(`  规则：${rules.filter((item) => item.action === 'created' || item.action === 'updated').length} 个变更`)
-      if (commands.length) out.push(`  命令：${commands.filter((item) => item.action === 'created' || item.action === 'updated').length} 个变更`)
+      if (rules.length) {
+        const changed = rules.filter((item) => item.action === 'created' || item.action === 'updated').length
+        out.push(`  规则：${changed ? `${changed} 个变更` : '无变化'}`)
+      }
+      if (commands.length) {
+        const changed = commands.filter((item) => item.action === 'created' || item.action === 'updated').length
+        out.push(`  命令：${changed ? `${changed} 个变更` : '无变化'}`)
+      }
       if (host.restartHint) out.push(`  下一步：${host.restartHint}`)
     }
     out.push('')
@@ -49,7 +55,10 @@ export function renderHuman(result) {
       if (host.skills.removed.length) out.push(`  技能：删除 ${host.skills.removed.length} 个`)
       if (host.skills.kept.length) out.push(`  技能：保留 ${host.skills.kept.length} 个（文件已被修改）`)
       if (host.rules?.removed.length) out.push(`  规则：删除 ${host.rules.removed.length} 个`)
-      if (host.rules?.kept.length) out.push(`  规则：保留 ${host.rules.kept.length} 个（托管块已修改）`)
+      if (host.rules?.kept.length) {
+        const reasons = [...new Set(host.rules.kept.map((item) => item.reason).filter(Boolean))].join('；')
+        out.push(`  规则：保留 ${host.rules.kept.length} 个${reasons ? `（${reasons}）` : ''}`)
+      }
       if (host.commands?.removed.length) out.push(`  命令：删除 ${host.commands.removed.length} 个`)
     }
     return out.join('\n')

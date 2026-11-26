@@ -96,6 +96,15 @@ function descriptors(host, options) {
   return (capability[scope] ?? []).map((entry) => ({ ...entry, scope }))
 }
 
+/**
+ * Project descriptors may be cwd-relative (`GEMINI.md`) while records are the
+ * stable identity used later from another cwd. Resolve once, store absolute.
+ */
+function resolveFile(entry, ctx) {
+  const raw = typeof entry.file === 'function' ? entry.file(ctx) : entry.file
+  return path.resolve(raw)
+}
+
 function skipReason(host, file, scope) {
   const parent = path.dirname(file)
   if (exists(parent)) return undefined
@@ -108,7 +117,7 @@ export function installRules(host, ctx, options) {
   const dryRun = options.flags.has('dry-run')
   const records = []
   for (const entry of descriptors(host, options)) {
-    const file = typeof entry.file === 'function' ? entry.file(ctx) : entry.file
+    const file = resolveFile(entry, ctx)
     const reason = skipReason(host, file, entry.scope)
     if (reason) {
       records.push({ file, scope: entry.scope, block: Boolean(entry.block), action: 'skipped', reason })
@@ -151,8 +160,11 @@ export function removeRules(records, { dryRun = false } = {}) {
   const removed = []
   const kept = []
   for (const record of records ?? []) {
-    if (!record?.file || !exists(record.file)) continue
-    const text = readText(record.file).text
+    if (!record?.file) continue
+    // Records may predate the absolute-path fix; resolve before touching disk.
+    const file = path.resolve(record.file)
+    if (!exists(file)) continue
+    const text = readText(file).text
     const block = extractRulesBlock(text)
     if (!block) continue
     if (!record.sha256) {
@@ -165,8 +177,8 @@ export function removeRules(records, { dryRun = false } = {}) {
     }
     const result = removeRulesBlock(text)
     if (!dryRun) {
-      if (!result.text && record.block === false) fs.rmSync(record.file, { force: true })
-      else atomicWrite(record.file, result.text)
+      if (!result.text && record.block === false) fs.rmSync(file, { force: true })
+      else atomicWrite(file, result.text)
     }
     removed.push(record)
   }
@@ -176,7 +188,7 @@ export function removeRules(records, { dryRun = false } = {}) {
 export function rulesStatus(host, ctx, options) {
   const result = []
   for (const entry of descriptors(host, options)) {
-    const file = typeof entry.file === 'function' ? entry.file(ctx) : entry.file
+    const file = resolveFile(entry, ctx)
     if (!exists(file)) {
       result.push({ file, scope: entry.scope, installed: false, current: false })
       continue

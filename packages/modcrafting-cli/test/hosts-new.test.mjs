@@ -20,6 +20,9 @@ test('gemini installs MCP, rules and commands idempotently', () => {
   assert.equal(second.json.hosts[0].config.action, 'unchanged')
   assert.equal(second.json.hosts[0].rules[0].action, 'unchanged')
   assert.equal(second.json.hosts[0].commands[0].action, 'unchanged')
+  // No-op records are not re-sent, but mergeRecords keeps the original three.
+  const state = JSON.parse(fs.readFileSync(path.join(home, '.modcrafting', 'state.json'), 'utf8'))
+  assert.equal(state.installs.gemini.commands.length, 3)
   const removed = run(['uninstall', '--host', 'gemini', '--json'], { home })
   assert.equal(removed.status, 0, removed.stderr)
   assert.equal(fs.existsSync(path.join(home, '.gemini', 'commands', 'mc-build.toml')), false)
@@ -48,8 +51,8 @@ test('doctor reports installed rules and commands', () => {
   assert.equal(doctor.json.problems.some((problem) => /规则文件|命令文件/.test(problem)), false)
 })
 
-test('a per-host rule conflict does not abort uninstall or clear state', () => {
-  const home = makeHome('gemini-conflict')
+test('doctor surfaces an unreadable rule status instead of reporting clean', () => {
+  const home = makeHome('gemini-doctor-conflict')
   fs.mkdirSync(path.join(home, '.gemini'), { recursive: true })
   const installed = run(['install', '--host', 'gemini', '--bundle-dir', bundle, '--json'], { home })
   assert.equal(installed.status, 0, installed.stderr)
@@ -57,12 +60,80 @@ test('a per-host rule conflict does not abort uninstall or clear state', () => {
   const rulesFile = path.join(home, '.gemini', 'GEMINI.md')
   fs.writeFileSync(rulesFile, fs.readFileSync(rulesFile, 'utf8').replace('<!-- modcrafting:end -->', ''))
 
-  const removed = run(['uninstall', '--host', 'gemini', '--json'], { home })
+  const doctor = run(['doctor', '--host', 'gemini', '--json'], { home })
+  assert.equal(doctor.status, 3)
+  assert.equal(doctor.json.ok, false)
+  assert.match(doctor.json.hosts[0].capabilities.rules.error, /托管块/)
+  assert.equal(doctor.json.problems.some((problem) => /规则状态无法读取/.test(problem)), true)
+})
+
+test('a per-host rule conflict does not abort uninstall or clear state', () => {
+  const home = makeHome('gemini-conflict')
+  fs.mkdirSync(path.join(home, '.gemini'), { recursive: true })
+  for (const host of ['claude', 'gemini']) {
+    const installed = run(['install', '--host', host, '--bundle-dir', bundle, '--json'], { home })
+    assert.equal(installed.status, 0, installed.stderr)
+  }
+
+  const rulesFile = path.join(home, '.gemini', 'GEMINI.md')
+  fs.writeFileSync(rulesFile, fs.readFileSync(rulesFile, 'utf8').replace('<!-- modcrafting:end -->', ''))
+
+  const removed = run(['uninstall', '--json'], { home })
   assert.equal(removed.status, 3)
   assert.equal(removed.json.ok, false)
-  assert.match(removed.json.hosts[0].error, /托管块/)
-  assert.match(fs.readFileSync(rulesFile, 'utf8'), /modcrafting:begin/)
+  const gemini = removed.json.hosts.find((item) => item.host === 'gemini')
+  const claude = removed.json.hosts.find((item) => item.host === 'claude')
+  assert.equal(gemini.code, 'CONFIG_CONFLICT')
+  assert.match(gemini.error, /托管块/)
+  assert.equal(claude.error, undefined)
 
-  const doctor = run(['doctor', '--host', 'gemini', '--json'], { home })
-  assert.equal(doctor.json.hosts.some((item) => item.host === 'gemini'), true)
+  const stateFile = path.join(home, '.modcrafting', 'state.json')
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  assert.ok(state.installs.gemini)
+  assert.equal(state.installs.claude, undefined)
+  assert.match(fs.readFileSync(path.join(home, '.gemini', 'settings.json'), 'utf8'), /modcrafting-fabric/)
+
+  // Retry after the user repairs the file: state clears and the uninstall succeeds.
+  fs.writeFileSync(rulesFile, '# Project\n\nkeep me\n')
+  const retry = run(['uninstall', '--host', 'gemini', '--json'], { home })
+  assert.equal(retry.status, 0, retry.stderr)
+  const after = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  assert.equal(after.installs.gemini, undefined)
+})
+
+test('install persists earlier hosts when a later host fails', () => {
+  const home = makeHome('install-partial')
+  fs.mkdirSync(path.join(home, '.gemini'), { recursive: true })
+  fs.writeFileSync(path.join(home, '.gemini', 'GEMINI.md'), '<!-- modcrafting:begin -->\n')
+
+  const failed = run(['install', '--host', 'claude', '--host', 'gemini', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(failed.status, 3)
+  const state = JSON.parse(fs.readFileSync(path.join(home, '.modcrafting', 'state.json'), 'utf8'))
+  assert.ok(state.installs.claude)
+  assert.equal(state.installs.gemini, undefined)
+})
+
+test('an identical pre-existing command file is not claimed and survives uninstall', () => {
+  const home = makeHome('gemini-untouched-command')
+  const commandsDir = path.join(home, '.gemini', 'commands')
+  const buildFile = path.join(commandsDir, 'mc-build.toml')
+  fs.mkdirSync(path.join(home, '.gemini'), { recursive: true })
+
+  const first = run(['install', '--host', 'gemini', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(first.status, 0, first.stderr)
+  const content = fs.readFileSync(buildFile, 'utf8')
+  const clean = run(['uninstall', '--host', 'gemini', '--json'], { home })
+  assert.equal(clean.status, 0, clean.stderr)
+  assert.equal(fs.existsSync(buildFile), false)
+
+  fs.mkdirSync(commandsDir, { recursive: true })
+  fs.writeFileSync(buildFile, content)
+  const again = run(['install', '--host', 'gemini', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(again.status, 0, again.stderr)
+  const record = again.json.hosts[0].commands.find((item) => item.file === buildFile)
+  assert.equal(record.action, 'unchanged')
+
+  const removed = run(['uninstall', '--host', 'gemini', '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(fs.existsSync(buildFile), true)
 })

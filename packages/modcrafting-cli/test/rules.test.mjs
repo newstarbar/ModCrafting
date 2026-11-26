@@ -174,6 +174,42 @@ test('project scope selects the project rule and receives ctx', () => {
   assert.equal(fs.existsSync(globalFile), false)
 })
 
+test('relative project rules are stored absolute and removable from another cwd', () => {
+  const home = makeHome('rules-relative'), project = path.join(home, 'project')
+  fs.mkdirSync(project, { recursive: true })
+  const base = host(path.join(home, 'unused'))
+  const rulesHost = {
+    ...base,
+    capabilities: {
+      ...base.capabilities,
+      rules: {
+        global: [{ file: () => path.join(home, 'unused'), block: false }],
+        project: [{ file: () => 'GEMINI.md', block: false }]
+      }
+    }
+  }
+  const projectOptions = { flags: new Set(['project']), values: new Map() }
+  const previous = process.cwd()
+  let records
+  let status
+  try {
+    process.chdir(project)
+    records = installRules(rulesHost, ctx(home), projectOptions)
+    status = rulesStatus(rulesHost, ctx(home), projectOptions)
+  } finally {
+    process.chdir(previous)
+  }
+  const file = path.join(project, 'GEMINI.md')
+  assert.equal(path.isAbsolute(records[0].file), true)
+  assert.equal(records[0].file, file)
+  assert.equal(status[0].file, file)
+  assert.equal(status[0].current, true)
+  assert.equal(fs.existsSync(file), true)
+  const result = removeRules(records)
+  assert.equal(result.removed.length, 1)
+  assert.equal(fs.existsSync(file), false)
+})
+
 test('duplicate or reversed managed blocks are a config conflict', () => {
   const home = makeHome('rules-duplicate'), file = path.join(home, 'RULES.md')
   fs.writeFileSync(file, `${renderRulesBlock()}\n\n${renderRulesBlock()}\n`)

@@ -18,6 +18,11 @@ function baseContext() {
   return { platform: process.platform, env: process.env, home: userHome(), appData: appData(), configHome: configHome() }
 }
 
+/** Only files this install actually wrote are ours to remove later. */
+function writtenRecords(items) {
+  return items.filter((item) => item.action === 'created' || item.action === 'updated')
+}
+
 function selection(options) {
   const selectionResult = selectHosts(options, baseContext())
   if (selectionResult.hosts.some((host) => host.id === 'generic') && !options.values?.get('config-path')) {
@@ -104,10 +109,12 @@ export async function install(options) {
         bundleVersion: bundle.manifest.version,
         configFile: entry.config.file,
         entry: entry.config.entry,
-        skills: entry.skills.filter((item) => item.action !== 'skipped'),
-        rules: rules.filter((item) => item.action !== 'skipped'),
-        commands: commands.filter((item) => item.action !== 'skipped')
+        skills: writtenRecords(entry.skills),
+        rules: writtenRecords(rules),
+        commands: writtenRecords(commands)
       })
+      // Persist after every host: a later host's failure must not lose earlier installs.
+      writeState(state)
     }
     reports.push(entry)
   }
@@ -195,8 +202,10 @@ export async function doctor(options) {
     } catch { skills = [] }
     let rules = []
     let commands = []
-    try { rules = rulesStatus(host, ctx, options) } catch { rules = [] }
-    try { commands = commandsStatus(host, ctx, options) } catch { commands = [] }
+    let rulesError
+    let commandsError
+    try { rules = rulesStatus(host, ctx, options) } catch (error) { rulesError = error.message }
+    try { commands = commandsStatus(host, ctx, options) } catch (error) { commandsError = error.message }
     const status = statusOf(host)
     report.push({
       host: host.id,
@@ -209,13 +218,25 @@ export async function doctor(options) {
       rules: rules.map(({ file, installed, current }) => ({ file, installed, current })),
       commands: commands.map(({ file, name, installed, current }) => ({ file, name, installed, current })),
       capabilities: {
-        mcp: { supported: capabilitiesOf(host).mcp.kind !== 'none', installed: config.hasEntry, file: config.file },
+        mcp: { supported: capabilitiesOf(host).mcp.kind !== 'none', installed: Boolean(config.hasEntry), file: config.file },
         // capabilitiesOf() always normalises skills, so support is inferred from the actual paths.
         skills: { supported: skills.length > 0, installed: skills.filter((item) => item.installed).length, total: skills.length },
-        rules: { supported: Boolean(capabilitiesOf(host).rules), installed: rules.filter((item) => item.installed).length, total: rules.length, current: rules.every((item) => item.current) },
-        commands: { supported: Boolean(capabilitiesOf(host).commands), installed: commands.filter((item) => item.installed).length, total: commands.length, current: commands.every((item) => item.current) },
+        rules: {
+          supported: Boolean(capabilitiesOf(host).rules),
+          installed: rules.filter((item) => item.installed).length,
+          total: rules.length,
+          current: rules.length ? rules.every((item) => item.current) : null,
+          ...(rulesError ? { error: rulesError } : {})
+        },
+        commands: {
+          supported: Boolean(capabilitiesOf(host).commands),
+          installed: commands.filter((item) => item.installed).length,
+          total: commands.length,
+          current: commands.length ? commands.every((item) => item.current) : null,
+          ...(commandsError ? { error: commandsError } : {})
+        },
         hooks: { supported: Boolean(capabilitiesOf(host).hooks), installed: (installation?.hooks ?? []).length },
-        native: { available: Boolean(capabilitiesOf(host).native), installHint: host.restartHint }
+        native: { available: Boolean(capabilitiesOf(host).native), installHint: capabilitiesOf(host).native?.install ?? null }
       },
       installedVersion: installation?.bundleVersion,
       restartHint: host.restartHint,
@@ -228,7 +249,9 @@ export async function doctor(options) {
   const problems = []
   for (const item of report) {
     if (item.config.exists && !item.config.readable) problems.push(`${item.host} 配置无法解析：${item.config.error}`)
-    if (item.installedVersion && !item.config.hasEntry) problems.push(`${item.host} 已安装但配置里找不到条目`)
+    if (item.installedVersion && item.config.exists && !item.config.hasEntry) problems.push(`${item.host} 已安装但配置里找不到条目`)
+    if (item.capabilities.rules.error) problems.push(`${item.host} 规则状态无法读取：${item.capabilities.rules.error}`)
+    if (item.capabilities.commands.error) problems.push(`${item.host} 命令状态无法读取：${item.capabilities.commands.error}`)
     if (item.rules.some((rule) => rule.installed && !rule.current)) problems.push(`${item.host} 规则文件不是最新版本`)
     if (item.commands.some((command) => command.installed && !command.current)) problems.push(`${item.host} 命令文件不是最新版本`)
   }

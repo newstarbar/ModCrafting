@@ -16,7 +16,9 @@ function configFileFor(home, host) {
     appData: path.join(home, 'AppData', 'Roaming'),
     configHome: path.join(home, '.config')
   }
-  const candidates = capabilitiesOf(host).mcp.paths(ctx)
+  const mcp = capabilitiesOf(host).mcp
+  if (typeof mcp.paths !== 'function') return undefined
+  const candidates = mcp.paths(ctx)
   return candidates[0]
 }
 
