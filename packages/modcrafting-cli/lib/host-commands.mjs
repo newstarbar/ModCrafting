@@ -60,12 +60,15 @@ function yamlString(value) {
   return JSON.stringify(value ?? '')
 }
 
-export function renderCommand(template, format, argsPlaceholder = defaultArgsPlaceholder(format)) {
+export function renderCommand(template, format, argsPlaceholder = defaultArgsPlaceholder(format), { argumentHint = true } = {}) {
   const prompt = String(template.prompt ?? '').replaceAll(ARGUMENTS_TOKEN, argsPlaceholder)
   if (format === 'toml') {
     return `description = "${escapeTomlString(template.description)}"\nprompt = """\n${escapeTomlString(prompt, { multiline: true })}\n"""\n`
   }
-  return `---\ndescription: ${yamlString(template.description)}\nargument-hint: ${yamlString(template.argumentHint)}\n---\n\n${prompt}\n`
+  const frontmatter = [`---`, `description: ${yamlString(template.description)}`]
+  if (argumentHint) frontmatter.push(`argument-hint: ${yamlString(template.argumentHint)}`)
+  frontmatter.push('---')
+  return `${frontmatter.join('\n')}\n\n${prompt}\n`
 }
 
 /** Host descriptors may return project-relative directories; records must be absolute. */
@@ -95,7 +98,7 @@ export function installCommands(host, ctx, options) {
   const planned = COMMAND_TEMPLATES.map((template) => {
     const file = path.join(directory, `${template.name}.${extensionFor(capability.format)}`)
     assertWritablePath(file)
-    const text = renderCommand(template, capability.format, argsPlaceholder)
+    const text = renderCommand(template, capability.format, argsPlaceholder, { argumentHint: capability.argumentHint !== false })
     const existing = readText(file)
     const action = !existing.exists ? 'created' : existing.text === text ? 'unchanged' : 'updated'
     return { record: { file, scope, sha256: sha256(Buffer.from(text)), action }, text, existing }
@@ -158,7 +161,7 @@ export function commandsStatus(host, ctx, options) {
       scope,
       name: template.name,
       installed,
-      current: installed && sha256(fs.readFileSync(file)) === sha256(Buffer.from(renderCommand(template, capability.format, argsPlaceholder)))
+      current: installed && sha256(fs.readFileSync(file)) === sha256(Buffer.from(renderCommand(template, capability.format, argsPlaceholder, { argumentHint: capability.argumentHint !== false })))
     }
   })
 }

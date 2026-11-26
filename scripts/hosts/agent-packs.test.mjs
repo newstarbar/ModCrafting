@@ -49,12 +49,15 @@ async function staged(options = {}) {
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'))
 const linkDirectory = (target, link) => symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir')
 
-test('stages and validates Gemini, Kiro and Qwen packs', async () => {
+test('stages and validates installable and starter packs', async () => {
   const f = await staged()
-  assert.equal(f.result.packs.length, 3)
+  assert.equal(f.result.packs.length, 6)
   assert.equal(existsSync(path.join(f.output, 'gemini-cli', 'gemini-extension.json')), true)
   assert.equal(existsSync(path.join(f.output, 'kiro', 'POWER.md')), true)
   assert.equal(existsSync(path.join(f.output, 'qwen-code', 'qwen-extension.json')), true)
+  assert.equal(existsSync(path.join(f.output, 'amazon-q', '.amazonq', 'rules', 'modcrafting.md')), true)
+  assert.equal(existsSync(path.join(f.output, 'goose', 'AGENTS.md')), true)
+  assert.equal(existsSync(path.join(f.output, 'crush', 'CRUSH.md')), true)
   const pack = await readJson(path.join(f.output, 'gemini-cli', 'pack.json'))
   assert.equal(pack.version, '0.2.2')
   assert.equal(pack.host, 'gemini')
@@ -73,6 +76,44 @@ test('gemini pack carries three TOML commands with the runtime args placeholder'
     assert.ok(pack.files[relative], `manifest missing ${relative}`)
   }
   assert.equal(Object.keys(pack.files).filter((file) => file.startsWith('commands/')).length, 3)
+})
+
+test('qwen pack carries Markdown commands with {{args}} and no argument-hint', async () => {
+  const f = await staged()
+  const pack = await readJson(path.join(f.output, 'qwen-code', 'pack.json'))
+  for (const name of ['mc-inspect', 'mc-build', 'mc-test']) {
+    const relative = `commands/${name}.md`
+    const text = await readFile(path.join(f.output, 'qwen-code', relative), 'utf8')
+    assert.match(text, /\{\{args\}\}/)
+    assert.doesNotMatch(text, /\$ARGUMENTS/)
+    assert.doesNotMatch(text, /argument-hint/)
+    assert.ok(pack.files[relative], `manifest missing ${relative}`)
+  }
+  assert.equal(Object.keys(pack.files).filter((file) => file.startsWith('commands/')).length, 3)
+})
+
+test('rejects the wrong placeholder in a Qwen Markdown command', async () => {
+  const f = await staged()
+  const file = path.join(f.output, 'qwen-code', 'commands', 'mc-build.md')
+  await writeFile(file, '---\ndescription: "x"\n---\n\n$ARGUMENTS\n')
+  assert.throws(() => validateAgentPacks(f.output), /qwen-code: commands\/mc-build\.md: command still contains \$ARGUMENTS/)
+})
+
+test('starter packs register their rules file', async () => {
+  const f = await staged()
+  for (const [id, rules] of [['amazon-q', '.amazonq/rules/modcrafting.md'], ['goose', 'AGENTS.md'], ['crush', 'CRUSH.md']]) {
+    const pack = await readJson(path.join(f.output, id, 'pack.json'))
+    assert.equal(pack.kind, 'starter')
+    assert.ok(pack.files[rules], `${id} manifest missing ${rules}`)
+    assert.match(await readFile(path.join(f.output, id, 'README.md'), 'utf8'), /不是可一键安装的宿主扩展/)
+  }
+  const goose = await readFile(path.join(f.output, 'goose', 'README.md'), 'utf8')
+  assert.match(goose, /\.goosehints/)
+  const crush = await readFile(path.join(f.output, 'crush', 'README.md'), 'utf8')
+  assert.match(crush, /CRUSH\.md/)
+  const amazon = await readFile(path.join(f.output, 'amazon-q', 'README.md'), 'utf8')
+  assert.match(amazon, /没有官方全局规则机制/)
+  validateAgentPacks(f.output)
 })
 
 test('renders only template files, never shared skill content', async () => {
@@ -161,7 +202,7 @@ test('--host limits staging and unknown hosts fail with the available list', asy
   assert.equal(existsSync(path.join(f.output, 'kiro')), false)
   await assert.rejects(
     stageAgentPacks({ source: f.source, output: path.join(f.root, 'other'), hosts: ['nope'] }),
-    /AGENT_PACKS_UNKNOWN_HOST: nope\. Available hosts: gemini, kiro/
+    /AGENT_PACKS_UNKNOWN_HOST: nope\. Available hosts: gemini, kiro, qwen, amazon-q, goose, crush/
   )
 })
 

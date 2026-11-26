@@ -35,6 +35,27 @@ const kiroHome = (ctx) => {
   return resolved
 }
 
+/**
+ * Goose uses the OS app-config strategy (`top_level_domain: Block`,
+ * `app_name: goose`): Windows `%APPDATA%\Block\goose\config`, macOS
+ * `~/Library/Application Support/Block/goose`, Linux `$XDG_CONFIG_HOME/goose`.
+ * An absolute `GOOSE_PATH_ROOT` replaces that root.
+ */
+export function gooseConfigDir(ctx) {
+  const configured = ctx.env?.GOOSE_PATH_ROOT
+  if (configured && path.isAbsolute(configured)) return path.join(path.resolve(configured), 'config')
+  if (ctx.platform === 'win32') return path.join(ctx.appData, 'Block', 'goose', 'config')
+  if (ctx.platform === 'darwin') return path.join(ctx.configHome, 'Block', 'goose')
+  return path.join(ctx.configHome, 'goose')
+}
+
+/** Crush reads `$XDG_CONFIG_HOME/crush`; an absolute `CRUSH_GLOBAL_CONFIG` points at that directory. */
+export function crushConfigDir(ctx) {
+  const configured = ctx.env?.CRUSH_GLOBAL_CONFIG
+  if (configured && path.isAbsolute(configured)) return path.resolve(configured)
+  return path.join(ctx.env?.XDG_CONFIG_HOME || path.join(ctx.home, '.config'), 'crush')
+}
+
 export const HOSTS = [
   {
     id: 'codex',
@@ -430,7 +451,7 @@ export const HOSTS = [
         global: [{ file: (ctx) => path.join(ctx.home, '.qwen', 'QWEN.md'), block: false }],
         project: [{ file: () => 'QWEN.md', block: false }]
       },
-      commands: { global: (ctx) => path.join(ctx.home, '.qwen', 'commands'), project: () => '.qwen/commands', format: 'toml', createParents: false },
+      commands: { global: (ctx) => path.join(ctx.home, '.qwen', 'commands'), project: () => '.qwen/commands', format: 'markdown', argsPlaceholder: '{{args}}', argumentHint: false, createParents: false },
       hooks: null,
       native: { kind: 'qwen-extension', template: 'plugins/modcrafting-agent-packs/qwen-code' }
     }
@@ -443,13 +464,13 @@ export const HOSTS = [
     status: 'documented',
     restartHint: '重启 q 会话',
     detect: { env: ['AMAZONQ_HOME'], paths: (ctx) => [path.join(ctx.home, '.aws', 'amazonq')] },
-    quirks: ['只写已存在的 ~/.aws/amazonq 目录'],
+    quirks: ['只写已存在的 ~/.aws/amazonq 目录', '全局规则无官方机制；--project 写入 .amazonq/rules/modcrafting.md'],
     capabilities: {
       mcp: { kind: 'json', entryShape: 'mcpServers', paths: (ctx) => [path.join(ctx.home, '.aws', 'amazonq', 'mcp.json')], rootKey: ['mcpServers'], createParents: false, entry: (ctx) => stdioEntry(ctx) },
       skills: { global: () => [], project: () => null },
       rules: {
-        global: [{ file: (ctx) => path.join(ctx.home, '.aws', 'amazonq', 'AGENTS.md'), block: false }],
-        project: [{ file: () => 'AGENTS.md', block: true }]
+        global: [],
+        project: [{ file: () => '.amazonq/rules/modcrafting.md', block: false }]
       },
       commands: null,
       hooks: null,
@@ -463,13 +484,13 @@ export const HOSTS = [
     docsUrl: 'https://block.github.io/goose/docs/getting-started/using-extensions',
     status: 'documented',
     restartHint: '重启 goose 会话',
-    detect: { env: ['GOOSE_HOME', 'GOOSE_PROVIDER'], paths: (ctx) => [path.join(ctx.configHome, 'goose')] },
-    quirks: ['config.yaml 使用定位式补丁；flow 写法/锚点会拒绝写入'],
+    detect: { env: ['GOOSE_PROVIDER'], paths: (ctx) => [gooseConfigDir(ctx)] },
+    quirks: ['config.yaml 使用定位式补丁；flow 写法/锚点会拒绝写入', '全局规则在 .goosehints；Windows 配置位于 %APPDATA%\\Block\\goose\\config'],
     capabilities: {
-      mcp: { kind: 'yaml', entryShape: 'goose.extensions', paths: (ctx) => [path.join(ctx.configHome, 'goose', 'config.yaml')], rootKey: ['extensions'], createParents: false, entry: (ctx) => stdioEntry(ctx) },
+      mcp: { kind: 'yaml', entryShape: 'goose.extensions', paths: (ctx) => [path.join(gooseConfigDir(ctx), 'config.yaml')], rootKey: ['extensions'], createParents: false, entry: (ctx) => stdioEntry(ctx) },
       skills: { global: () => [], project: () => null },
       rules: {
-        global: [{ file: (ctx) => path.join(ctx.configHome, 'goose', 'AGENTS.md'), block: false }],
+        global: [{ file: (ctx) => path.join(gooseConfigDir(ctx), '.goosehints'), block: false }],
         project: [{ file: () => 'AGENTS.md', block: true }]
       },
       commands: null,
@@ -484,13 +505,13 @@ export const HOSTS = [
     docsUrl: 'https://github.com/charmbracelet/crush',
     status: 'documented',
     restartHint: '重启 crush 会话',
-    detect: { env: ['CRUSH_HOME', 'CRUSH_CONFIG'], paths: (ctx) => [path.join(ctx.configHome, 'crush')] },
-    quirks: ['MCP 条目写在 mcp 键下'],
+    detect: { env: ['CRUSH_GLOBAL_CONFIG'], paths: (ctx) => [crushConfigDir(ctx)] },
+    quirks: ['MCP 条目写在 mcp 键下', 'JSON 旧格式仍支持但已弃用；新格式为 crushrc'],
     capabilities: {
-      mcp: { kind: 'json', entryShape: 'crush.mcp', paths: (ctx) => [path.join(ctx.configHome, 'crush', 'crush.json')], rootKey: ['mcp'], createParents: false, entry: (ctx) => stdioEntry(ctx, { type: 'stdio' }) },
+      mcp: { kind: 'json', entryShape: 'crush.mcp', paths: (ctx) => [path.join(crushConfigDir(ctx), 'crush.json')], rootKey: ['mcp'], createParents: false, entry: (ctx) => stdioEntry(ctx, { type: 'stdio' }) },
       skills: { global: () => [], project: () => null },
       rules: {
-        global: [{ file: (ctx) => path.join(ctx.configHome, 'crush', 'CRUSH.md'), block: false }],
+        global: [{ file: (ctx) => path.join(crushConfigDir(ctx), 'CRUSH.md'), block: false }],
         project: [{ file: () => 'CRUSH.md', block: true }]
       },
       commands: null,

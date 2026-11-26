@@ -197,7 +197,7 @@
 - 重启：重启 q 会话
 - 官方文档：https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/command-line.html
 - 原生包：有（随发布包提供）
-- 注意：只写已存在的 ~/.aws/amazonq 目录
+- 注意：只写已存在的 ~/.aws/amazonq 目录；全局规则无官方机制；--project 写入 .amazonq/rules/modcrafting.md
 
 ### Goose (`goose`)
 
@@ -206,7 +206,7 @@
 - 重启：重启 goose 会话
 - 官方文档：https://block.github.io/goose/docs/getting-started/using-extensions
 - 原生包：有（随发布包提供）
-- 注意：config.yaml 使用定位式补丁；flow 写法/锚点会拒绝写入
+- 注意：config.yaml 使用定位式补丁；flow 写法/锚点会拒绝写入；全局规则在 .goosehints；Windows 配置位于 %APPDATA%\Block\goose\config
 
 ### Crush (`crush`)
 
@@ -215,7 +215,7 @@
 - 重启：重启 crush 会话
 - 官方文档：https://github.com/charmbracelet/crush
 - 原生包：有（随发布包提供）
-- 注意：MCP 条目写在 mcp 键下
+- 注意：MCP 条目写在 mcp 键下；JSON 旧格式仍支持但已弃用；新格式为 crushrc
 
 ### 其它 MCP 客户端 (`generic`)
 

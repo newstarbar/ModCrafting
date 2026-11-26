@@ -1,7 +1,6 @@
 /** Skill installation: copy portable SKILL.md trees into a host's skill roots. */
 import fs from 'node:fs'
 import path from 'node:path'
-import { CliError, EXIT } from './args.mjs'
 import { SKILL_NAMES } from './hosts.mjs'
 import { capabilitiesOf, statusOf } from './host-capabilities.mjs'
 import { atomicWrite, backupFile, ensureDir, exists, removeIfEmpty, sha256 } from './fsx.mjs'
@@ -13,7 +12,8 @@ export function skillRoots(host, ctx, options) {
   const skills = skillsOf(host)
   if (options.flags.has('project')) {
     const relative = skills.project(ctx)
-    if (!relative) throw new CliError(`${host.label} 不支持项目级技能目录`, { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED })
+    // A host may support project rules/commands without a project skill directory.
+    if (!relative) return []
     return [{ root: path.join(process.cwd(), relative), scope: 'project' }]
   }
   const candidates = skills.global(ctx)

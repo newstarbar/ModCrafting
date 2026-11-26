@@ -3,8 +3,24 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { makeBundle, makeHome, repoRoot, run } from './helpers.mjs'
+import { HOST_IDS, crushConfigDir, gooseConfigDir } from '../lib/hosts.mjs'
+import { HELP } from '../lib/args.mjs'
 
 const bundle = makeBundle('new-hosts')
+
+/**
+ * helpers.mjs redirects XDG_CONFIG_HOME on every platform, so on macOS the
+ * CLI's ctx.configHome is <home>/.config during tests.
+ */
+function gooseFile(home) {
+  if (process.platform === 'win32') return path.join(home, 'AppData', 'Roaming', 'Block', 'goose', 'config', 'config.yaml')
+  if (process.platform === 'darwin') return path.join(home, '.config', 'Block', 'goose', 'config.yaml')
+  return path.join(home, '.config', 'goose', 'config.yaml')
+}
+
+function crushFile(home) {
+  return path.join(home, '.config', 'crush', 'crush.json')
+}
 
 test('gemini installs MCP, rules and commands idempotently', () => {
   const home = makeHome('gemini')
@@ -286,18 +302,24 @@ test('kiro uninstall reports removed and kept hooks in human output', () => {
   assert.equal(fs.existsSync(hookFile), false)
 })
 
-test('qwen installs commands, goose uses YAML, amazon-q and crush write JSON', () => {
+test('qwen installs Markdown commands, goose uses YAML, amazon-q and crush write JSON', () => {
   const qwenHome = makeHome('qwen')
   fs.mkdirSync(path.join(qwenHome, '.qwen'), { recursive: true })
   const qwen = run(['install', '--host', 'qwen', '--bundle-dir', bundle, '--json'], { home: qwenHome })
   assert.equal(qwen.status, 0, qwen.stderr)
-  assert.equal(fs.existsSync(path.join(qwenHome, '.qwen', 'commands', 'mc-test.toml')), true)
+  assert.ok(JSON.parse(fs.readFileSync(path.join(qwenHome, '.qwen', 'settings.json'), 'utf8')).mcpServers['modcrafting-fabric'])
+  const qwenCommand = path.join(qwenHome, '.qwen', 'commands', 'mc-test.md')
+  assert.equal(fs.existsSync(qwenCommand), true)
+  const qwenText = fs.readFileSync(qwenCommand, 'utf8')
+  assert.match(qwenText, /\{\{args\}\}/)
+  assert.equal(qwenText.includes('$ARGUMENTS'), false)
+  assert.equal(qwenText.includes('argument-hint'), false)
 
   const gooseHome = makeHome('goose')
-  fs.mkdirSync(path.join(gooseHome, '.config', 'goose'), { recursive: true })
+  fs.mkdirSync(path.dirname(gooseFile(gooseHome)), { recursive: true })
   const goose = run(['install', '--host', 'goose', '--bundle-dir', bundle, '--json'], { home: gooseHome })
   assert.equal(goose.status, 0, goose.stderr)
-  assert.match(fs.readFileSync(path.join(gooseHome, '.config', 'goose', 'config.yaml'), 'utf8'), /modcrafting-fabric/)
+  assert.match(fs.readFileSync(gooseFile(gooseHome), 'utf8'), /modcrafting-fabric/)
 
   const qHome = makeHome('amazon-q')
   fs.mkdirSync(path.join(qHome, '.aws', 'amazonq'), { recursive: true })
@@ -306,15 +328,15 @@ test('qwen installs commands, goose uses YAML, amazon-q and crush write JSON', (
   assert.ok(JSON.parse(fs.readFileSync(path.join(qHome, '.aws', 'amazonq', 'mcp.json'), 'utf8')).mcpServers['modcrafting-fabric'])
 
   const crushHome = makeHome('crush')
-  fs.mkdirSync(path.join(crushHome, '.config', 'crush'), { recursive: true })
+  fs.mkdirSync(path.dirname(crushFile(crushHome)), { recursive: true })
   const crush = run(['install', '--host', 'crush', '--bundle-dir', bundle, '--json'], { home: crushHome })
   assert.equal(crush.status, 0, crush.stderr)
-  assert.ok(JSON.parse(fs.readFileSync(path.join(crushHome, '.config', 'crush', 'crush.json'), 'utf8')).mcp['modcrafting-fabric'])
+  assert.ok(JSON.parse(fs.readFileSync(crushFile(crushHome), 'utf8')).mcp['modcrafting-fabric'])
 })
 
 test('goose is idempotent, prints a snippet and removes only its block', () => {
   const home = makeHome('goose-lifecycle')
-  const configFile = path.join(home, '.config', 'goose', 'config.yaml')
+  const configFile = gooseFile(home)
   fs.mkdirSync(path.dirname(configFile), { recursive: true })
 
   const first = run(['install', '--host', 'goose', '--bundle-dir', bundle, '--json'], { home })
@@ -340,13 +362,13 @@ test('goose is idempotent, prints a snippet and removes only its block', () => {
 
 test('qwen, amazon-q and crush uninstall without leaving an entry', () => {
   const cases = [
-    { host: 'qwen', label: 'qwen-uninstall', dir: '.qwen', file: 'settings.json' },
-    { host: 'amazon-q', label: 'amazon-q-uninstall', dir: '.aws/amazonq', file: 'mcp.json' },
-    { host: 'crush', label: 'crush-uninstall', dir: '.config/crush', file: 'crush.json' }
+    { host: 'qwen', label: 'qwen-uninstall', file: (home) => path.join(home, '.qwen', 'settings.json') },
+    { host: 'amazon-q', label: 'amazon-q-uninstall', file: (home) => path.join(home, '.aws', 'amazonq', 'mcp.json') },
+    { host: 'crush', label: 'crush-uninstall', file: crushFile }
   ]
   for (const item of cases) {
     const home = makeHome(item.label)
-    const configFile = path.join(home, ...item.dir.split('/'), item.file)
+    const configFile = item.file(home)
     fs.mkdirSync(path.dirname(configFile), { recursive: true })
     const installed = run(['install', '--host', item.host, '--bundle-dir', bundle, '--json'], { home })
     assert.equal(installed.status, 0, installed.stderr)
@@ -358,7 +380,7 @@ test('qwen, amazon-q and crush uninstall without leaving an entry', () => {
 
 test('goose keeps CRLF and foreign extensions through install and uninstall', () => {
   const home = makeHome('goose-crlf')
-  const configFile = path.join(home, '.config', 'goose', 'config.yaml')
+  const configFile = gooseFile(home)
   fs.mkdirSync(path.dirname(configFile), { recursive: true })
   fs.writeFileSync(configFile, 'extensions:\r\n  other:\r\n    type: stdio\r\n    cmd: other\r\n')
 
@@ -378,7 +400,7 @@ test('goose keeps CRLF and foreign extensions through install and uninstall', ()
 
 test('goose refuses flow style with a config conflict and leaves the file untouched', () => {
   const home = makeHome('goose-flow')
-  const configFile = path.join(home, '.config', 'goose', 'config.yaml')
+  const configFile = gooseFile(home)
   const original = 'extensions: {other: {type: stdio}}\n'
   fs.mkdirSync(path.dirname(configFile), { recursive: true })
   fs.writeFileSync(configFile, original)
@@ -392,7 +414,7 @@ test('goose refuses flow style with a config conflict and leaves the file untouc
 
 test('goose dry-run previews the YAML without writing', () => {
   const home = makeHome('goose-dry-run')
-  const configFile = path.join(home, '.config', 'goose', 'config.yaml')
+  const configFile = gooseFile(home)
   fs.mkdirSync(path.dirname(configFile), { recursive: true })
 
   const result = run(['install', '--host', 'goose', '--bundle-dir', bundle, '--dry-run', '--json'], { home })
@@ -400,6 +422,169 @@ test('goose dry-run previews the YAML without writing', () => {
   assert.equal(result.json.hosts[0].config.action, 'create')
   assert.match(result.json.hosts[0].config.preview, /modcrafting-fabric:/)
   assert.equal(fs.existsSync(configFile), false)
+})
+
+test('goose and crush config dirs follow the platform and absolute overrides', () => {
+  const home = path.resolve('virtual-home')
+  const base = { env: {}, home, appData: path.join(home, 'appdata'), configHome: path.join(home, 'config-home') }
+  assert.equal(gooseConfigDir({ ...base, platform: 'win32' }), path.join(base.appData, 'Block', 'goose', 'config'))
+  const macConfig = path.join(home, 'Library', 'Application Support')
+  assert.equal(gooseConfigDir({ ...base, platform: 'darwin', configHome: macConfig }), path.join(macConfig, 'Block', 'goose'))
+  assert.equal(gooseConfigDir({ ...base, platform: 'linux' }), path.join(base.configHome, 'goose'))
+  const gooseRoot = path.resolve('goose-root')
+  assert.equal(gooseConfigDir({ ...base, platform: 'linux', env: { GOOSE_PATH_ROOT: gooseRoot } }), path.join(gooseRoot, 'config'))
+  assert.equal(gooseConfigDir({ ...base, platform: 'linux', env: { GOOSE_PATH_ROOT: 'relative' } }), path.join(base.configHome, 'goose'))
+
+  assert.equal(crushConfigDir({ ...base, platform: 'linux', env: {} }), path.join(home, '.config', 'crush'))
+  assert.equal(crushConfigDir({ ...base, platform: 'win32', env: { XDG_CONFIG_HOME: path.join(home, 'xdg') } }), path.join(home, 'xdg', 'crush'))
+  const crushRoot = path.resolve('crush-root')
+  assert.equal(crushConfigDir({ ...base, platform: 'linux', env: { CRUSH_GLOBAL_CONFIG: crushRoot } }), crushRoot)
+  assert.equal(crushConfigDir({ ...base, platform: 'linux', env: { CRUSH_GLOBAL_CONFIG: 'relative' } }), path.join(home, '.config', 'crush'))
+})
+
+test('goose installs under the platform dir and honours GOOSE_PATH_ROOT', () => {
+  const home = makeHome('goose-platform')
+  const configFile = gooseFile(home)
+  fs.mkdirSync(path.dirname(configFile), { recursive: true })
+  const installed = run(['install', '--host', 'goose', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.match(fs.readFileSync(configFile, 'utf8'), /modcrafting-fabric/)
+  assert.equal(fs.existsSync(path.join(path.dirname(configFile), '.goosehints')), true)
+
+  const doctor = run(['doctor', '--host', 'goose', '--json'], { home })
+  assert.equal(doctor.status, 0, doctor.stderr)
+  assert.equal(doctor.json.hosts[0].config.file, configFile)
+  assert.equal(doctor.json.hosts[0].config.hasEntry, true)
+
+  const removed = run(['uninstall', '--host', 'goose', '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(fs.readFileSync(configFile, 'utf8').includes('modcrafting-fabric'), false)
+  assert.equal(fs.existsSync(path.join(path.dirname(configFile), '.goosehints')), false)
+
+  const rootHome = makeHome('goose-root')
+  const root = path.join(rootHome, 'goose-root')
+  fs.mkdirSync(path.join(root, 'config'), { recursive: true })
+  const env = { GOOSE_PATH_ROOT: root }
+  const overridden = run(['install', '--host', 'goose', '--bundle-dir', bundle, '--json'], { home: rootHome, env })
+  assert.equal(overridden.status, 0, overridden.stderr)
+  const rootFile = path.join(root, 'config', 'config.yaml')
+  assert.match(fs.readFileSync(rootFile, 'utf8'), /modcrafting-fabric/)
+  assert.equal(fs.existsSync(path.join(root, 'config', '.goosehints')), true)
+  const rootDoctor = run(['doctor', '--host', 'goose', '--json'], { home: rootHome, env })
+  assert.equal(rootDoctor.json.hosts[0].config.file, rootFile)
+  assert.equal(rootDoctor.json.hosts[0].config.hasEntry, true)
+  const rootRemoved = run(['uninstall', '--host', 'goose', '--json'], { home: rootHome, env })
+  assert.equal(rootRemoved.status, 0, rootRemoved.stderr)
+  assert.equal(fs.readFileSync(rootFile, 'utf8').includes('modcrafting-fabric'), false)
+  assert.equal(fs.existsSync(gooseFile(rootHome)), false)
+
+  const relativeHome = makeHome('goose-relative')
+  fs.mkdirSync(path.dirname(gooseFile(relativeHome)), { recursive: true })
+  const relative = run(['install', '--host', 'goose', '--bundle-dir', bundle, '--json'], { home: relativeHome, env: { GOOSE_PATH_ROOT: 'relative-goose' } })
+  assert.equal(relative.status, 0, relative.stderr)
+  assert.equal(fs.existsSync(gooseFile(relativeHome)), true)
+  assert.equal(fs.existsSync(path.join(process.cwd(), 'relative-goose')), false)
+})
+
+test('crush uses the XDG config dir and honours CRUSH_GLOBAL_CONFIG', () => {
+  const home = makeHome('crush-config')
+  const configFile = crushFile(home)
+  fs.mkdirSync(path.dirname(configFile), { recursive: true })
+  const installed = run(['install', '--host', 'crush', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.match(fs.readFileSync(configFile, 'utf8'), /modcrafting-fabric/)
+  assert.equal(fs.existsSync(path.join(path.dirname(configFile), 'CRUSH.md')), true)
+
+  const doctor = run(['doctor', '--host', 'crush', '--json'], { home })
+  assert.equal(doctor.status, 0, doctor.stderr)
+  assert.equal(doctor.json.hosts[0].config.file, configFile)
+  assert.equal(doctor.json.hosts[0].config.hasEntry, true)
+
+  const removed = run(['uninstall', '--host', 'crush', '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(fs.readFileSync(configFile, 'utf8').includes('modcrafting-fabric'), false)
+  assert.equal(fs.existsSync(path.join(path.dirname(configFile), 'CRUSH.md')), false)
+
+  const rootHome = makeHome('crush-root')
+  const directory = path.join(rootHome, 'crush-global')
+  fs.mkdirSync(directory, { recursive: true })
+  const env = { CRUSH_GLOBAL_CONFIG: directory }
+  const overridden = run(['install', '--host', 'crush', '--bundle-dir', bundle, '--json'], { home: rootHome, env })
+  assert.equal(overridden.status, 0, overridden.stderr)
+  const rootFile = path.join(directory, 'crush.json')
+  assert.match(fs.readFileSync(rootFile, 'utf8'), /modcrafting-fabric/)
+  const rootDoctor = run(['doctor', '--host', 'crush', '--json'], { home: rootHome, env })
+  assert.equal(rootDoctor.json.hosts[0].config.file, rootFile)
+  assert.equal(rootDoctor.json.hosts[0].config.hasEntry, true)
+  const rootRemoved = run(['uninstall', '--host', 'crush', '--json'], { home: rootHome, env })
+  assert.equal(rootRemoved.status, 0, rootRemoved.stderr)
+  assert.equal(fs.readFileSync(rootFile, 'utf8').includes('modcrafting-fabric'), false)
+  assert.equal(fs.existsSync(crushFile(rootHome)), false)
+
+  const relativeHome = makeHome('crush-relative')
+  fs.mkdirSync(path.dirname(crushFile(relativeHome)), { recursive: true })
+  const relative = run(['install', '--host', 'crush', '--bundle-dir', bundle, '--json'], { home: relativeHome, env: { CRUSH_GLOBAL_CONFIG: 'relative-crush' } })
+  assert.equal(relative.status, 0, relative.stderr)
+  assert.equal(fs.existsSync(crushFile(relativeHome)), true)
+  assert.equal(fs.existsSync(path.join(process.cwd(), 'relative-crush')), false)
+})
+
+test('qwen backs up edits, rejects symlinked directories and reports stale commands', () => {
+  const home = makeHome('qwen-regressions')
+  fs.mkdirSync(path.join(home, '.qwen'), { recursive: true })
+  const installed = run(['install', '--host', 'qwen', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+
+  const commandFile = path.join(home, '.qwen', 'commands', 'mc-build.md')
+  fs.appendFileSync(commandFile, '\nuser edit\n')
+  const second = run(['install', '--host', 'qwen', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(second.status, 0, second.stderr)
+  const record = second.json.hosts[0].commands.find((item) => item.file === commandFile)
+  assert.equal(record.action, 'updated')
+  const backupDir = path.join(home, '.modcrafting', 'backups', 'qwen')
+  assert.ok(fs.readdirSync(backupDir).some((name) => name.startsWith('mc-build.md.') && name.endsWith('.bak')))
+
+  fs.appendFileSync(commandFile, '\nuser edit again\n')
+  const doctor = run(['doctor', '--host', 'qwen', '--json'], { home })
+  assert.equal(doctor.status, 3)
+  const stale = doctor.json.hosts[0].commands.find((item) => item.file === commandFile)
+  assert.equal(stale.current, false)
+  assert.equal(doctor.json.problems.some((problem) => /命令文件不是最新版本/.test(problem)), true)
+
+  const symlinkHome = makeHome('qwen-symlink')
+  const real = path.join(symlinkHome, 'real-qwen')
+  fs.mkdirSync(real)
+  fs.symlinkSync(real, path.join(symlinkHome, '.qwen'), process.platform === 'win32' ? 'junction' : 'dir')
+  const blocked = run(['install', '--host', 'qwen', '--bundle-dir', bundle, '--json'], { home: symlinkHome })
+  assert.equal(blocked.status, 1)
+  assert.match(blocked.json.message, /符号链接|junction/)
+  assert.equal(fs.existsSync(path.join(real, 'settings.json')), false)
+})
+
+test('amazon-q has no global rules and round-trips project rules', () => {
+  const home = makeHome('amazon-q-rules')
+  fs.mkdirSync(path.join(home, '.aws', 'amazonq'), { recursive: true })
+  const globalInstall = run(['install', '--host', 'amazon-q', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(globalInstall.status, 0, globalInstall.stderr)
+  assert.equal(fs.existsSync(path.join(home, '.aws', 'amazonq', 'AGENTS.md')), false)
+
+  const project = makeHome('amazon-q-project')
+  const rulesFile = path.join(project, '.amazonq', 'rules', 'modcrafting.md')
+  const installed = run(['install', '--host', 'amazon-q', '--bundle-dir', bundle, '--project', '--json'], { home, cwd: project })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.equal(fs.existsSync(rulesFile), true)
+  assert.match(fs.readFileSync(rulesFile, 'utf8'), /modcrafting:begin/)
+  const again = run(['install', '--host', 'amazon-q', '--bundle-dir', bundle, '--project', '--json'], { home, cwd: project })
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(again.json.hosts[0].rules[0].action, 'unchanged')
+
+  const removed = run(['uninstall', '--host', 'amazon-q', '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(fs.existsSync(rulesFile), false)
+})
+
+test('HELP lists every host id', () => {
+  for (const id of HOST_IDS) assert.ok(HELP.includes(id), `HELP 缺少宿主 ${id}`)
 })
 
 test('an identical pre-existing command file is not claimed and survives uninstall', () => {

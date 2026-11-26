@@ -84,3 +84,61 @@ test('keeps top-level keys after the extensions section unchanged', () => {
   const removed = removeGooseExtension(first)
   assert.equal(removed, original)
 })
+
+test('refuses non-canonical top-level extensions spellings', () => {
+  const bad = [
+    'extensions :\n  other: {}\n',
+    'extensions : # comment\n  other: {}\n',
+    '"extensions":\n  other: {}\n',
+    "'extensions':\n  other: {}\n",
+    '  extensions:\n    other: {}\n',
+    'extensions:# no space\n  other: {}\n'
+  ]
+  for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), /flow|锚点/, text)
+})
+
+test('detects a duplicate extensions key after a column-0 comment', () => {
+  const text = 'extensions:\n  other:\n    type: stdio\n# comment\nextensions:\n  second:\n    type: stdio\n'
+  assert.throws(() => upsertGooseExtension(text, values), /多个顶层 extensions/)
+})
+
+test('refuses non-canonical managed keys', () => {
+  const bad = [
+    'extensions:\n    modcrafting-fabric:\n      type: stdio\n',
+    'extensions:\n  "modcrafting-fabric":\n    type: stdio\n',
+    'extensions:\n  modcrafting-fabric :\n    type: stdio\n',
+    'extensions:\n  modcrafting-fabric: {type: stdio}\n',
+    'extensions:\n  modcrafting-fabric: &base\n    type: stdio\n'
+  ]
+  for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), /flow|锚点|非标准/, text)
+  const duplicate = 'extensions:\n  modcrafting-fabric:\n    type: stdio\n  modcrafting-fabric:\n    enabled: true\n'
+  assert.throws(() => upsertGooseExtension(duplicate, values), /重复出现/)
+})
+
+test('refuses ambiguous indentation and blank lines inside the managed block', () => {
+  const bad = [
+    'extensions:\n  modcrafting-fabric:\n    type: stdio\n   cmd: x\n',
+    'extensions:\n  modcrafting-fabric:\n    type: stdio\n cmd: x\n',
+    'extensions:\n  modcrafting-fabric:\n    type: stdio\n\n    cmd: x\n',
+    'extensions:\n  modcrafting-fabric:\n    type: stdio\n  # ambiguous\n'
+  ]
+  for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), /缩进|空白行|归属/, text)
+})
+
+test('leaves a following sibling intact when replacing and removing', () => {
+  const original = 'extensions:\n  modcrafting-fabric:\n    type: stdio\n  other:\n    type: stdio\n'
+  const next = upsertGooseExtension(original, values)
+  assert.match(next, /enabled: true\n {2}other:/)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), 'extensions:\n  other:\n    type: stdio\n')
+})
+
+test('refuses block-level flow mappings, sequences and aliases in the section', () => {
+  const bad = [
+    'extensions:\n  {other: {type: stdio}}\n',
+    'extensions:\n  [other]\n',
+    'extensions:\n  &base\n  other: {}\n',
+    'extensions:\n  *base\n'
+  ]
+  for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), /flow|锚点/, text)
+})

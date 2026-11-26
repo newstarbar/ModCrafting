@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { HOST_IDS } from './hosts.mjs'
 
 export const EXIT = { OK: 0, USAGE: 1, HOST: 2, CONFIG: 3, BUNDLE: 4, UNSUPPORTED: 5 }
 
@@ -104,6 +105,21 @@ export function cliVersion() {
   return '0.0.0'
 }
 
+const HOST_HELP_WIDTH = 64
+const HOST_HELP_LINES = (() => {
+  const lines = []
+  let current = ''
+  for (const id of HOST_IDS) {
+    const candidate = current ? `${current} ${id}` : id
+    if (current && candidate.length > HOST_HELP_WIDTH) {
+      lines.push(current)
+      current = id
+    } else current = candidate
+  }
+  if (current) lines.push(current)
+  return lines
+})()
+
 export const HELP = `ModCrafting Fabric 安装器
 
 用法：
@@ -117,8 +133,7 @@ export const HELP = `ModCrafting Fabric 安装器
   modcrafting verify [<bundle 目录>]
   modcrafting help
 
-宿主（--host）：codex claude cursor devin devin-desktop opencode pi zcode dsh
-                qoder trae workbuddy codebuddy copilot kimi gemini kiro generic
+宿主（--host）：${HOST_HELP_LINES.join('\n                  ')}
 
 获取 bundle：
   --from-zip <file>        从本地 ZIP 安装（离线包/QQ 群包）

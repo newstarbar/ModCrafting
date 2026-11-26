@@ -18,16 +18,23 @@ const SHARED = ['dist', 'skills', 'assets', 'LICENSE', 'THIRD_PARTY_NOTICES.txt'
 const TEXT_FILE = /\.(json|md|toml|yaml|yml|txt)$/
 
 function starterReadme(pack, version) {
-  return `# ModCrafting Fabric — ${pack.id}
-
-这是一个 starter pack，不是可一键安装的宿主扩展。
-
-1. 运行 \`npx -y github:newstarbar/ModCrafting#release install --host ${pack.host}\` 写入 MCP 配置。
-2. 或把 \`mcp-snippet.json\` 中的 \`MODCRAFTING_DATA\` 替换为绝对路径后粘贴到宿主设置。
-3. 把 \`${pack.rules}\` 复制到宿主规则目录（项目级或全局）。
-${pack.commands ? `4. 把 \`${pack.commands.directory}/\` 中的命令复制到宿主的命令/工作流目录。\n` : ''}
-版本：${version}
-`
+  const lines = [
+    `# ModCrafting Fabric — ${pack.id}`,
+    '',
+    '这是一个 starter pack，不是可一键安装的宿主扩展。',
+    '',
+    `1. 运行 \`npx -y github:newstarbar/ModCrafting#release install --host ${pack.host}\` 写入 MCP 配置。`,
+    '2. 或把 `mcp-snippet.json` 中的 `MODCRAFTING_DATA` 替换为绝对路径后粘贴到宿主设置。',
+    `3. 项目级规则：把 \`${pack.rules}\` 按相对路径复制到项目根目录。`
+  ]
+  if (pack.globalRules) {
+    lines.push(`4. 全局规则：把同样内容复制到宿主全局配置目录的 \`${pack.globalRules}\`（保留现有内容）。`)
+  } else {
+    lines.push('4. 全局规则：该宿主没有官方全局规则机制，只使用项目级规则。')
+  }
+  if (pack.commands) lines.push(`5. 把 \`${pack.commands.directory}/\` 中的命令复制到宿主的命令/工作流目录。`)
+  lines.push('', `版本：${version}`, '')
+  return lines.join('\n')
 }
 
 /** List ordinary files while refusing junctions, symlinks and special files. */
@@ -197,7 +204,10 @@ export async function stageAgentPacks({ source = path.join(root, 'temp/plugin-ar
     if (pack.commands) {
       await mkdir(path.join(directory, pack.commands.directory), { recursive: true })
       for (const template of COMMAND_TEMPLATES) {
-        await writeFile(path.join(directory, pack.commands.directory, `${template.name}.${pack.commands.format === 'toml' ? 'toml' : 'md'}`), renderCommand(template, pack.commands.format))
+        await writeFile(
+          path.join(directory, pack.commands.directory, `${template.name}.${pack.commands.format === 'toml' ? 'toml' : 'md'}`),
+          renderCommand(template, pack.commands.format, pack.commands.argsPlaceholder, { argumentHint: pack.commands.argumentHint !== false })
+        )
       }
     }
     await walk(directory, `${pack.id}/`)

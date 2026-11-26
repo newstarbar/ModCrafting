@@ -190,10 +190,10 @@ plugin:build → plugin:stage → bundle:stage
 | 宿主 | MCP 写入 | Skills | Rules / 上下文 | Commands | 原生包 | 初始状态 |
 |---|---|---|---|---|---|---|
 | Gemini CLI (`gemini`) | `~/.gemini/settings.json` → `mcpServers` | 核对后写入扩展/技能目录 | `GEMINI.md` | `~/.gemini/commands/*.toml` | Gemini 扩展包 | documented |
-| Qwen Code (`qwen`) | `~/.qwen/settings.json` → `mcpServers` | 核对后写入 | `QWEN.md` | `~/.qwen/commands/*.toml` | Qwen 扩展包 | documented |
-| Amazon Q Developer CLI (`amazon-q`) | `~/.aws/amazonq/mcp.json` | — | `AGENTS.md` / Q 上下文文件 | — | CLI 配置包 | documented |
-| Goose (`goose`) | `~/.config/goose/config.yaml`（YAML 写入器） | — | `AGENTS.md`（核对后） | — | Goose recipe/配置包 | documented |
-| Crush (`crush`) | `~/.config/crush/crush.json` → `mcp` | — | `CRUSH.md` | — | Crush 配置包 | documented |
+| Qwen Code (`qwen`) | `~/.qwen/settings.json` → `mcpServers` | 核对后写入 | `QWEN.md` | `~/.qwen/commands/*.md`（Markdown，`{{args}}`；TOML 已弃用） | Qwen 扩展包 | documented |
+| Amazon Q Developer CLI (`amazon-q`) | `~/.aws/amazonq/mcp.json` | — | 项目级 `.amazonq/rules/*.md`（无官方全局规则） | — | CLI 配置 starter pack | documented |
+| Goose (`goose`) | Windows `%APPDATA%\Block\goose\config\config.yaml`；macOS `~/Library/Application Support/Block/goose/config.yaml`；Linux `$XDG_CONFIG_HOME/goose/config.yaml`；绝对 `GOOSE_PATH_ROOT` 覆盖为 `<root>/config/config.yaml` | — | 全局 `.goosehints`；项目 `AGENTS.md` | — | Goose starter pack | documented |
+| Crush (`crush`) | `$XDG_CONFIG_HOME/crush/crush.json` → `mcp`（Windows 默认 `%USERPROFILE%\.config\crush`；JSON 旧格式已弃用，新格式为 crushrc） | — | `CRUSH.md`（全局配置目录 + 项目） | — | Crush starter pack | documented |
 | Cline (`cline`) | VS Code globalStorage 的 `cline_mcp_settings.json`；新版本 `~/.cline/` 若存在则优先 | 核对后写入 | `.clinerules` | `.clinerules/workflows/*.md` | Cline 规则+工作流包 | documented |
 | Roo Code (`roo`) | globalStorage `mcp_settings.json`；项目级 `.roo/mcp.json` | 核对后写入 | `.roo/rules/*.md` | `.roo/commands/*.md` | Roo 规则+命令包 | documented |
 | Kiro (`kiro`) | `~/.kiro/settings/mcp.json`（尊重 `KIRO_HOME`） | 核对后写入 | `.kiro/steering/*.md` | — | Kiro Power（steering + MCP）与可选全局 hooks | documented |
@@ -206,7 +206,7 @@ plugin:build → plugin:stage → bundle:stage
 - **MCP**：JSON/TOML 走通用写入器；Goose 增加零依赖 YAML 定位式补丁；Warp 等无稳定路径的宿主标 `manual`，`install` 输出片段和步骤，不伪报成功。
 - **Skills**：只对官方确认有技能目录的宿主直接安装；未确认的宿主把 3 个 `SKILL.md` 放进原生包，由 rules 文件指向包内路径，不创建猜测目录。
 - **Rules**：优先写宿主专用文件；必须写共享 `AGENTS.md` 时用托管块。默认只装全局，`--project` 才写当前工程。
-- **Commands**：只给有明确命令机制的 4 个宿主（Gemini、Qwen、Cline workflows、Roo commands），内容复用 Qoder 的 `build` / `inspect` / `test` 三命令，不另写一套。
+- **Commands**：只给有明确命令机制的 4 个宿主（Gemini、Qwen、Cline workflows、Roo commands），内容复用 Qoder 的 `build` / `inspect` / `test` 三命令，不另写一套。Gemini 用 TOML + `{{args}}`，Qwen 用 Markdown + `{{args}}`（省略 `argument-hint`）。
 - **Hooks**：第一批为 Kiro 提供一个可选的 standalone 全局 `v1` 钩子（`SessionStart`，IDE 与 CLI V3 会话启动时触发；CLI 未实测，提示创建/恢复 session），默认不启用；其他宿主不装钩子。
 - **原生包**：真正可安装的只有 Gemini 扩展、Qwen 扩展、Kiro Power；其余是“规则 + 命令 + MCP 片段 + README”的 starter pack，文档必须区分，不把复制目录说成安装。
 - **别名**：新增宿主至少提供 `gemini-cli`、`qwen-code`、`q` / `amazonq`、`roo-code`；别名与 id 一样参与 `--host` 解析和文档矩阵。
@@ -217,13 +217,13 @@ plugin:build → plugin:stage → bundle:stage
 agent-packs/
   README.md
   gemini-cli/   gemini-extension.json, GEMINI.md, commands/, skills/, pack.json, README.md
-  qwen-code/    qwen-extension.json, QWEN.md, commands/, skills/, pack.json, README.md
+  qwen-code/    qwen-extension.json, QWEN.md, commands/*.md（Markdown）, skills/, pack.json, README.md
   kiro/         POWER.md, mcp.json, steering/, hooks/（可选）, pack.json, README.md
   cline/        .clinerules/, workflows/, mcp-snippet.json, skills/, pack.json, README.md
   roo-code/     .roo/rules/, .roo/commands/, mcp-snippet.json, skills/, pack.json, README.md
-  amazon-q/     mcp-snippet.json, rules/, pack.json, README.md
-  goose/        config-snippet.yaml, rules/, pack.json, README.md
-  crush/        config-snippet.json, rules/, pack.json, README.md
+  amazon-q/     mcp-snippet.json, .amazonq/rules/modcrafting.md, pack.json, README.md
+  goose/        mcp-snippet.json, AGENTS.md（项目规则）, pack.json, README.md（全局 .goosehints 见 README）
+  crush/        mcp-snippet.json, CRUSH.md, pack.json, README.md
   junie/        guidelines/, mcp-snippet.json, pack.json, README.md
   zed/          settings-snippet.json, rules/, pack.json, README.md
   warp/         rules/, mcp-snippet.json, pack.json, README.md

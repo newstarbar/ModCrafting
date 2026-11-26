@@ -24,7 +24,36 @@ export const PACKS = [
     template: 'plugins/modcrafting-agent-packs/qwen-code',
     required: ['qwen-extension.json', 'QWEN.md'],
     install: 'qwen extensions install <this directory>',
-    commands: { format: 'toml', directory: 'commands' }
+    commands: { format: 'markdown', directory: 'commands', argsPlaceholder: '{{args}}', argumentHint: false }
+  },
+  {
+    host: 'amazon-q',
+    id: 'amazon-q',
+    kind: 'starter',
+    template: null,
+    required: ['README.md', 'mcp-snippet.json', '.amazonq/rules/modcrafting.md'],
+    rules: '.amazonq/rules/modcrafting.md',
+    commands: null
+  },
+  {
+    host: 'goose',
+    id: 'goose',
+    kind: 'starter',
+    template: null,
+    required: ['README.md', 'mcp-snippet.json', 'AGENTS.md'],
+    rules: 'AGENTS.md',
+    globalRules: '.goosehints',
+    commands: null
+  },
+  {
+    host: 'crush',
+    id: 'crush',
+    kind: 'starter',
+    template: null,
+    required: ['README.md', 'mcp-snippet.json', 'CRUSH.md'],
+    rules: 'CRUSH.md',
+    globalRules: 'CRUSH.md',
+    commands: null
   }
 ]
 

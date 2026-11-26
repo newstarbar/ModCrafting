@@ -39,10 +39,11 @@ export function envFor(home, extra = {}) {
   }
 }
 
-export function run(args, { home, env = {} } = {}) {
+export function run(args, { home, env = {}, cwd } = {}) {
   const result = spawnSync(process.execPath, [BIN, ...args], {
     encoding: 'utf8',
     env: envFor(home ?? makeHome(), env),
+    cwd,
     windowsHide: true
   })
   const stdout = result.stdout ?? ''

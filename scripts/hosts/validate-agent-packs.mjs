@@ -48,19 +48,32 @@ function manifestKeyProblem(target, key) {
   return undefined
 }
 
-/** `{{args}}` is the runtime placeholder of known TOML command files only, never of other files. */
-function isTomlCommand(pack, relative) {
-  if (!pack.commands || pack.commands.format !== 'toml') return false
-  return COMMAND_TEMPLATES.some((template) => relative === `${pack.commands.directory}/${template.name}.toml`)
+/** A known command template file, in the extension its pack declares. */
+function isCommandFile(pack, relative) {
+  if (!pack.commands) return false
+  const extension = pack.commands.format === 'toml' ? 'toml' : 'md'
+  return COMMAND_TEMPLATES.some((template) => relative === `${pack.commands.directory}/${template.name}.${extension}`)
+}
+
+/** A pack may override the placeholder; the format default matches host-commands.mjs. */
+function expectedPlaceholder(pack) {
+  return pack.commands.argsPlaceholder ?? (pack.commands.format === 'toml' ? '{{args}}' : '$ARGUMENTS')
 }
 
 function scanText(pack, target, relative, problems) {
   if (!TEXT.test(relative)) return
   const text = readFileSync(path.join(target, relative), 'utf8')
-  if (isTomlCommand(pack, relative) && text.includes('$ARGUMENTS')) {
-    problems.push(`${pack.id}: ${relative}: TOML command still contains $ARGUMENTS`)
+  let remaining = text
+  if (isCommandFile(pack, relative)) {
+    const expected = expectedPlaceholder(pack)
+    const opposite = expected === '{{args}}' ? '$ARGUMENTS' : '{{args}}'
+    if (text.includes(opposite)) {
+      const label = pack.commands.format === 'toml' ? 'TOML command' : 'command'
+      problems.push(`${pack.id}: ${relative}: ${label} still contains ${opposite}`)
+    }
+    // Only the expected placeholder is exempt from the unresolved-token scan.
+    remaining = stripTokens(text, [expected])
   }
-  const remaining = isTomlCommand(pack, relative) ? stripTokens(text, ['{{args}}']) : text
   if (remaining.includes('{{')) problems.push(`${pack.id}: ${relative}: unresolved template token`)
   // URLs may legitimately contain /Users/ or /home/; only local paths are personal.
   const local = text.replace(/https?:\/\/[^\s)"']+/g, '')
@@ -163,6 +176,7 @@ export function validateAgentPacks(directory) {
         runtime.push(`${pack.commands.directory}/${template.name}.${pack.commands.format === 'toml' ? 'toml' : 'md'}`)
       }
     }
+    if (pack.kind === 'starter' && pack.rules) runtime.push(pack.rules)
     for (const relative of runtime) {
       if (!regularFile(path.join(target, relative))) problems.push(`${pack.id}: missing ${relative}`)
       else if (!listed.includes(relative)) problems.push(`${pack.id}: ${relative} is not registered in pack.json`)
