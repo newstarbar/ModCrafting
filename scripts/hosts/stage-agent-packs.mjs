@@ -44,13 +44,19 @@ async function walk(directory, prefix = '') {
   return files.sort()
 }
 
-/** Reject output paths that could delete user data; never touches the disk. */
-async function assertSafeOutput(output, source) {
+/**
+ * Reject output paths that could delete user data; never touches the disk.
+ * Only temp/agent-packs may be cleaned automatically; everything else must be new.
+ */
+export async function assertSafeOutput(output, source, { cwd = process.cwd(), home = os.homedir() } = {}) {
   const resolved = path.resolve(output)
   const sourceDir = path.resolve(source)
   if (path.parse(resolved).root === resolved) throw new Error(`AGENT_PACKS_UNSAFE_OUTPUT: refusing the filesystem root: ${resolved}`)
   if (inside(resolved, sourceDir) || inside(sourceDir, resolved)) {
     throw new Error(`AGENT_PACKS_UNSAFE_OUTPUT: output must not overlap the plugin source: ${resolved}`)
+  }
+  for (const guarded of [root, cwd, home]) {
+    if (inside(resolved, guarded)) throw new Error(`AGENT_PACKS_UNSAFE_OUTPUT: refusing ${resolved} because it contains ${guarded}`)
   }
   for (let current = resolved; ; current = path.dirname(current)) {
     let stat = null
@@ -65,13 +71,11 @@ async function assertSafeOutput(output, source) {
     if (path.dirname(current) === current) break
   }
   const temp = path.join(root, 'temp')
-  if (inside(temp, resolved)) {
-    if (resolved === temp) throw new Error(`AGENT_PACKS_UNSAFE_OUTPUT: refusing to replace the temp root itself: ${resolved}`)
-    return
+  // `inside` is case-insensitive on Windows, so this also catches `...\TEMP`.
+  if (inside(temp, resolved) && inside(resolved, temp)) {
+    throw new Error(`AGENT_PACKS_UNSAFE_OUTPUT: refusing to replace the temp root itself: ${resolved}`)
   }
-  for (const guarded of [root, process.cwd(), os.homedir()]) {
-    if (inside(resolved, guarded)) throw new Error(`AGENT_PACKS_UNSAFE_OUTPUT: refusing ${resolved} because it contains ${guarded}`)
-  }
+  if (inside(path.join(temp, 'agent-packs'), resolved)) return
   if (existsSync(resolved)) {
     throw new Error(`AGENT_PACKS_OUTPUT_EXISTS: ${resolved} already exists; choose a new directory or remove it manually first`)
   }
@@ -80,6 +84,15 @@ async function assertSafeOutput(output, source) {
 /** Missing/invalid plugin artifacts are reported before the output is touched. */
 async function preflightSource(source) {
   const hint = 'run pnpm run plugin:build && pnpm run plugin:stage first'
+  let sourceStat
+  try {
+    sourceStat = await lstat(source)
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error(`AGENT_PACKS_MISSING_PLUGIN: ${hint}`)
+    throw error
+  }
+  if (sourceStat.isSymbolicLink()) throw new Error(`AGENT_PACKS_UNSAFE_ENTRY: source ${source} is a junction/symlink`)
+  if (!sourceStat.isDirectory()) throw new Error(`AGENT_PACKS_MISSING_PLUGIN: ${source} is not a directory; ${hint}`)
   if (!existsSync(path.join(source, 'dist/mcp-server.js'))) throw new Error(`AGENT_PACKS_MISSING_PLUGIN: ${hint}`)
   const manifestFile = path.join(source, '.codex-plugin/plugin.json')
   if (!existsSync(manifestFile)) throw new Error(`AGENT_PACKS_MISSING_PLUGIN: ${hint}`)
@@ -112,6 +125,15 @@ function selectPacks(hosts) {
   })
 }
 
+/** Starter rules must be a plain relative file, exactly like manifest keys. */
+function starterRulesProblem(rules) {
+  if (typeof rules !== 'string' || !rules.trim()) return 'must declare a non-empty rules file'
+  if (path.isAbsolute(rules) || path.win32.isAbsolute(rules)) return 'must use a relative path'
+  if (rules.includes('\\')) return 'must use forward slashes'
+  if (rules.split('/').some((segment) => !segment || segment === '.' || segment === '..')) return 'must be a plain relative file'
+  return undefined
+}
+
 /** Validate every selected pack (template presence, starter rules, unsafe entries) before staging. */
 async function preflightPacks(packs) {
   const templateFiles = new Map()
@@ -122,8 +144,9 @@ async function preflightPacks(packs) {
       const stat = await lstat(directory)
       if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`AGENT_PACKS_UNSAFE_ENTRY: template ${pack.template} is not an ordinary directory`)
       templateFiles.set(pack.id, await walk(directory))
-    } else if (typeof pack.rules !== 'string' || !pack.rules.trim()) {
-      throw new Error(`AGENT_PACKS_STARTER_RULES: ${pack.id} is a starter pack but does not declare a non-empty rules file`)
+    } else {
+      const problem = starterRulesProblem(pack.rules)
+      if (problem) throw new Error(`AGENT_PACKS_STARTER_RULES: ${pack.id} ${problem}`)
     }
   }
   return templateFiles
@@ -206,6 +229,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       hosts: values.host ? values.host.split(',') : undefined
     })
     console.log(JSON.stringify({ ok: true, ...result }))
-    if (values.host && result.packs.length < PACKS.length) console.log('note: partial output cannot pass the default validator')
+    if (values.host && result.packs.length < PACKS.length) console.error('note: partial output cannot pass the default validator')
   }
 }

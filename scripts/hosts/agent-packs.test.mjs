@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { stageAgentPacks } from './stage-agent-packs.mjs'
+import { PACKS } from './pack-registry.mjs'
+import { assertSafeOutput, stageAgentPacks } from './stage-agent-packs.mjs'
 import { validateAgentPacks } from './validate-agent-packs.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -103,22 +104,28 @@ test('rejects a missing required file', async () => {
 test('rejects unresolved template tokens', async () => {
   const version = await staged()
   await writeFile(path.join(version.output, 'gemini-cli', 'GEMINI.md'), '# {{VERSION}}\n')
-  assert.throws(() => validateAgentPacks(version.output), /unresolved template token/)
+  assert.throws(() => validateAgentPacks(version.output), /gemini-cli: GEMINI\.md: unresolved template token/)
   const args = await staged()
   await writeFile(path.join(args.output, 'gemini-cli', 'GEMINI.md'), '# {{args}}\n')
-  assert.throws(() => validateAgentPacks(args.output), /unresolved template token/)
+  assert.throws(() => validateAgentPacks(args.output), /gemini-cli: GEMINI\.md: unresolved template token/)
   const toml = await staged()
   await writeFile(path.join(toml.output, 'gemini-cli', 'commands', 'mc-build.toml'), 'description = "x"\nprompt = """\n$ARGUMENTS\n"""\n')
-  assert.throws(() => validateAgentPacks(toml.output), /TOML command still contains \$ARGUMENTS/)
+  assert.throws(() => validateAgentPacks(toml.output), /gemini-cli: commands\/mc-build\.toml: TOML command still contains \$ARGUMENTS/)
 })
 
 test('rejects personal absolute paths', async () => {
   const drive = await staged()
   await writeFile(path.join(drive.output, 'gemini-cli', 'GEMINI.md'), '# ModCrafting\n\nC:\\Users\\alice\\mods\n')
-  assert.throws(() => validateAgentPacks(drive.output), /contains a personal absolute path/)
+  assert.throws(() => validateAgentPacks(drive.output), /gemini-cli: GEMINI\.md: contains a personal absolute path/)
   const home = await staged()
   await writeFile(path.join(home.output, 'gemini-cli', 'GEMINI.md'), '# ModCrafting\n\n/home/alice/mods\n')
-  assert.throws(() => validateAgentPacks(home.output), /contains a personal absolute path/)
+  assert.throws(() => validateAgentPacks(home.output), /gemini-cli: GEMINI\.md: contains a personal absolute path/)
+})
+
+test('does not treat URL paths as personal absolute paths', async () => {
+  const f = await staged()
+  await writeFile(path.join(f.output, 'gemini-cli', 'GEMINI.md'), 'See https://example.com/Users/alice/page for details.\n')
+  assert.throws(() => validateAgentPacks(f.output), (error) => /hash mismatch GEMINI\.md/.test(error.message) && !/personal absolute path/.test(error.message))
 })
 
 test('stage refuses junctions and symlinks in the source tree', async () => {
@@ -157,12 +164,14 @@ test('--host limits staging and unknown hosts fail with the available list', asy
   )
 })
 
-test('CLI notes that a partial --host output cannot pass the default validator', async () => {
+test('CLI notes on stderr that a partial --host output cannot pass the default validator', async () => {
   const f = await fixture()
   const result = spawnSync(process.execPath, [SCRIPT, '--source', f.source, '--output', f.output, '--host', 'gemini'], { encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /"ok":true/)
-  assert.match(result.stdout, /note: partial output cannot pass the default validator/)
+  const stdout = result.stdout.trim().split('\n')
+  assert.equal(stdout.length, 1)
+  assert.equal(JSON.parse(stdout[0]).ok, true)
+  assert.match(result.stderr, /note: partial output cannot pass the default validator/)
 })
 
 test('refuses to clean an existing external output directory', async () => {
@@ -186,5 +195,83 @@ test('validates the source manifest before creating the output', async () => {
   const f = await fixture()
   await writeFile(path.join(f.source, '.codex-plugin/plugin.json'), '{')
   await assert.rejects(stageAgentPacks({ source: f.source, output: f.output }), /AGENT_PACKS_INVALID_PLUGIN_MANIFEST/)
+  assert.equal(existsSync(f.output), false)
+})
+
+test('assertSafeOutput rejects unsafe paths before any cleanup', async () => {
+  const f = await fixture()
+  const temp = path.join(root, 'temp')
+  await assert.rejects(assertSafeOutput(temp, f.source), /AGENT_PACKS_UNSAFE_OUTPUT/)
+  if (process.platform === 'win32') {
+    await assert.rejects(assertSafeOutput(path.join(root, 'TEMP'), f.source), /AGENT_PACKS_UNSAFE_OUTPUT/)
+  }
+  await assert.rejects(assertSafeOutput(f.source, f.source), /AGENT_PACKS_UNSAFE_OUTPUT/)
+  await assert.rejects(assertSafeOutput(f.root, f.source), /AGENT_PACKS_UNSAFE_OUTPUT/)
+  await assert.rejects(assertSafeOutput(path.dirname(root), f.source), /AGENT_PACKS_UNSAFE_OUTPUT/)
+  const guarded = path.join(f.root, 'guarded-output')
+  await assert.rejects(assertSafeOutput(guarded, f.source, { cwd: path.join(guarded, 'project') }), /AGENT_PACKS_UNSAFE_OUTPUT/)
+  await assert.rejects(assertSafeOutput(guarded, f.source, { home: path.join(guarded, 'home') }), /AGENT_PACKS_UNSAFE_OUTPUT/)
+  const existing = path.join(f.root, 'existing')
+  await mkdir(existing)
+  await assert.rejects(assertSafeOutput(existing, f.source), /AGENT_PACKS_OUTPUT_EXISTS/)
+})
+
+test('assertSafeOutput only allows cleanup inside temp/agent-packs', async () => {
+  const f = await fixture()
+  const packsRoot = path.join(root, 'temp/agent-packs')
+  await mkdir(packsRoot, { recursive: true })
+  await assert.doesNotReject(assertSafeOutput(packsRoot, f.source))
+  const child = await mkdtemp(path.join(packsRoot, 'mc-safe-'))
+  try {
+    await assert.doesNotReject(assertSafeOutput(child, f.source))
+  } finally {
+    await rm(child, { recursive: true, force: true })
+  }
+})
+
+test('stage refuses a symlinked source root', async () => {
+  const f = await fixture()
+  const linkedSource = path.join(f.root, 'linked-source')
+  await linkDirectory(f.source, linkedSource)
+  await assert.rejects(stageAgentPacks({ source: linkedSource, output: f.output }), /AGENT_PACKS_UNSAFE_ENTRY/)
+  assert.equal(existsSync(f.output), false)
+})
+
+test('validator refuses a symlinked input root', async () => {
+  const f = await staged()
+  const linkedRoot = path.join(f.root, 'linked-root')
+  await linkDirectory(f.output, linkedRoot)
+  assert.throws(() => validateAgentPacks(linkedRoot), /root: .*junction\/symlink is not allowed/)
+})
+
+test('validator refuses a symlinked pack directory', async () => {
+  const f = await staged()
+  const moved = path.join(f.root, 'gemini-moved')
+  await rename(path.join(f.output, 'gemini-cli'), moved)
+  await linkDirectory(moved, path.join(f.output, 'gemini-cli'))
+  assert.throws(() => validateAgentPacks(f.output), /gemini-cli: junction\/symlink is not allowed/)
+})
+
+test('requires licenses and assets to be present and registered', async () => {
+  const f = await staged()
+  const manifestFile = path.join(f.output, 'gemini-cli', 'pack.json')
+  const manifest = await readJson(manifestFile)
+  await rm(path.join(f.output, 'gemini-cli', 'LICENSE'))
+  await rm(path.join(f.output, 'gemini-cli', 'assets', 'modcrafting.png'))
+  delete manifest.files.LICENSE
+  delete manifest.files['assets/modcrafting.png']
+  await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`)
+  assert.throws(() => validateAgentPacks(f.output), (error) => /gemini-cli: missing LICENSE/.test(error.message) && /gemini-cli: missing assets\/modcrafting\.png/.test(error.message))
+})
+
+test('stage rejects unsafe starter rules before creating the output', async () => {
+  const f = await fixture()
+  const starter = { host: 'starter-test', id: 'starter-test', kind: 'starter', template: null, required: [], rules: '../evil.md', commands: null }
+  PACKS.push(starter)
+  try {
+    await assert.rejects(stageAgentPacks({ source: f.source, output: f.output }), /AGENT_PACKS_STARTER_RULES: starter-test/)
+  } finally {
+    PACKS.splice(PACKS.indexOf(starter), 1)
+  }
   assert.equal(existsSync(f.output), false)
 })

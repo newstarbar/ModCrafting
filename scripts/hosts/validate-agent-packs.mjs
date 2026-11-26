@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Structural validation for staged Agent Packs. No host login is performed. */
-import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
+import { lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -57,13 +57,15 @@ function isTomlCommand(pack, relative) {
 function scanText(pack, target, relative, problems) {
   if (!TEXT.test(relative)) return
   const text = readFileSync(path.join(target, relative), 'utf8')
-  if (isTomlCommand(pack, relative)) {
-    if (text.includes('$ARGUMENTS')) problems.push(`${relative}: TOML command still contains $ARGUMENTS`)
+  if (isTomlCommand(pack, relative) && text.includes('$ARGUMENTS')) {
+    problems.push(`${pack.id}: ${relative}: TOML command still contains $ARGUMENTS`)
   }
   const remaining = isTomlCommand(pack, relative) ? stripTokens(text, ['{{args}}']) : text
-  if (remaining.includes('{{')) problems.push(`${relative}: unresolved template token`)
-  if (!PERSONAL_PATH.test(text)) return
-  if (PERSONAL_PATH.test(stripTokens(text, ALLOWED_TOKENS))) problems.push(`${relative}: contains a personal absolute path`)
+  if (remaining.includes('{{')) problems.push(`${pack.id}: ${relative}: unresolved template token`)
+  // URLs may legitimately contain /Users/ or /home/; only local paths are personal.
+  const local = text.replace(/https?:\/\/[^\s)"']+/g, '')
+  if (!PERSONAL_PATH.test(local)) return
+  if (PERSONAL_PATH.test(stripTokens(local, ALLOWED_TOKENS))) problems.push(`${pack.id}: ${relative}: contains a personal absolute path`)
 }
 
 function checkJson(packId, target, name, problems) {
@@ -78,10 +80,38 @@ function checkJson(packId, target, name, problems) {
 
 export function validateAgentPacks(directory) {
   const problems = []
-  for (const pack of PACKS) {
+  let skipPacks = false
+  let inputStat
+  try {
+    inputStat = lstatSync(directory)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+  if (inputStat?.isSymbolicLink()) {
+    problems.push(`root: ${directory}: junction/symlink is not allowed`)
+    skipPacks = true
+  } else if (inputStat && !inputStat.isDirectory()) {
+    problems.push(`root: ${directory}: not a directory`)
+    skipPacks = true
+  }
+  if (!skipPacks) for (const pack of PACKS) {
     const target = path.join(directory, pack.id)
-    if (!existsSync(target)) {
+    let targetStat
+    try {
+      targetStat = lstatSync(target)
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+    if (!targetStat) {
       problems.push(`${pack.id}: missing directory`)
+      continue
+    }
+    if (targetStat.isSymbolicLink()) {
+      problems.push(`${pack.id}: junction/symlink is not allowed`)
+      continue
+    }
+    if (!targetStat.isDirectory()) {
+      problems.push(`${pack.id}: not a directory`)
       continue
     }
     for (const relative of pack.required) if (!regularFile(path.join(target, relative))) problems.push(`${pack.id}: missing ${relative}`)
@@ -121,7 +151,13 @@ export function validateAgentPacks(directory) {
       if (!regularFile(file)) continue
       if (sha256(readFileSync(file)) !== expected) problems.push(`${pack.id}: hash mismatch ${relative}`)
     }
-    const runtime = ['dist/mcp-server.js', ...SKILL_NAMES.map((name) => `skills/${name}/SKILL.md`)]
+    const runtime = [
+      'dist/mcp-server.js',
+      'LICENSE',
+      'THIRD_PARTY_NOTICES.txt',
+      'assets/modcrafting.png',
+      ...SKILL_NAMES.map((name) => `skills/${name}/SKILL.md`)
+    ]
     if (pack.commands) {
       for (const template of COMMAND_TEMPLATES) {
         runtime.push(`${pack.commands.directory}/${template.name}.${pack.commands.format === 'toml' ? 'toml' : 'md'}`)
