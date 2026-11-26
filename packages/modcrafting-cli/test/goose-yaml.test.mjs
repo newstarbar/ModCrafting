@@ -13,6 +13,21 @@ function assertUnsafeYaml(text) {
   assert.throws(() => removeGooseExtension(text), isConflict, text)
 }
 
+/** One extensions section and one managed entry survive an idempotent upsert. */
+function assertUpsertsCleanly(original, expectedRemoved = original) {
+  const next = upsertGooseExtension(original, values)
+  assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1, original)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1, original)
+  assert.equal(gooseHasExtension(next), true, original)
+  assert.equal(upsertGooseExtension(next, values), next, original)
+  assert.equal(removeGooseExtension(next), expectedRemoved, original)
+  if (original.includes('cmd: old')) {
+    assert.equal(next.includes('cmd: old'), false, original)
+    assert.equal(next.includes('cmd: "C:/node/node.exe"'), true, original)
+  }
+  return next
+}
+
 test('appends an extensions block when missing', () => {
   const text = upsertGooseExtension('GOOSE_PROVIDER: openai\n', values)
   assert.match(text, /extensions:\n  modcrafting-fabric:/)
@@ -430,6 +445,118 @@ test('tracks plain continuations at deeper indentation and after key-line commen
     assert.equal(upsertGooseExtension(next, values), next, original)
     assert.equal(removeGooseExtension(next), original, original)
   }
+})
+
+test('tracks bare plain values after an empty key', () => {
+  const closingQuote = 'KEY:\n  first\n    "second\nextensions:\n  other:\n    type: stdio\n    note: text"\n'
+  const quoteNext = assertUpsertsCleanly(closingQuote)
+  assert.equal(quoteNext.startsWith(closingQuote), true)
+
+  for (const prefix of PLAIN_CONTINUATION_PREFIXES) {
+    const original = `KEY:\n  first\n  ${prefix}second\nextensions:\n  other:\n    type: stdio\n`
+    const next = assertUpsertsCleanly(original)
+    assert.equal(next.startsWith(original), true, prefix)
+  }
+})
+
+test('tracks bare plain values inside extension sections and sequence items', () => {
+  const nestedPlain =
+    'extensions:\n' +
+    '  other:\n' +
+    '    description:\n' +
+    '      first\n' +
+    '        "second\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n'
+  const plainNext = assertUpsertsCleanly(nestedPlain, removeGooseExtension(nestedPlain))
+  assert.equal(plainNext.includes('    description:\n      first\n        "second\n'), true)
+
+  const nestedSequence =
+    'extensions:\n' +
+    '  other:\n' +
+    '  - first\n' +
+    '    [second\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n' +
+    '  after:\n' +
+    '    note: text]\n'
+  const sequenceNext = assertUpsertsCleanly(nestedSequence, removeGooseExtension(nestedSequence))
+  assert.equal(sequenceNext.includes('  - first\n    [second\n'), true)
+  assert.equal(sequenceNext.includes('  after:\n    note: text]\n'), true)
+})
+
+test('tracks bare block scalar content from the parent key indent', () => {
+  for (const marker of ['|', '>']) {
+    for (const content of ['[text', '{text', '"text', '!tag [text']) {
+      for (const indicatorIndent of [2, 4]) {
+        const original = `KEY:\n${' '.repeat(indicatorIndent)}${marker}\n  ${content}\nextensions:\n  other:\n    note: text]\n`
+        const next = assertUpsertsCleanly(original)
+        assert.equal(next.startsWith(original), true, `${marker} ${content} ${indicatorIndent}`)
+      }
+    }
+  }
+})
+
+test('tracks nested bare block scalars below empty keys', () => {
+  const nestedKey = 'X:\n    KEY:\n        |\n      text\nextensions:\n  other:\n    type: stdio\n'
+  const nestedNext = assertUpsertsCleanly(nestedKey)
+  assert.equal(nestedNext.startsWith(nestedKey), true)
+
+  for (const marker of ['|', '>']) {
+    for (const contentIndent of [5, 6]) {
+      const original =
+        'extensions:\n' +
+        '  other:\n' +
+        '    description:\n' +
+        `      ${marker}\n` +
+        `${' '.repeat(contentIndent)}[text\n` +
+        '  modcrafting-fabric:\n' +
+        '    type: stdio\n' +
+        '    cmd: old\n' +
+        '  after:\n' +
+        '    note: text]\n'
+      const next = assertUpsertsCleanly(original, removeGooseExtension(original))
+      assert.equal(next.includes(`      ${marker}\n${' '.repeat(contentIndent)}[text\n`), true)
+      assert.equal(next.includes('  after:\n    note: text]\n'), true)
+    }
+  }
+})
+
+test('keeps a bare parent across node properties and empty sequence dashes', () => {
+  const fixtures = [
+    {
+      original: 'KEY:\n  &a\n    |\n [text\nextensions:\n  other:\n    note: text]\n',
+      managed: false
+    },
+    {
+      original:
+        'extensions:\n  other:\n  -\n    |\n   [text\n  modcrafting-fabric:\n    type: stdio\n    cmd: old\n  after:\n    note: text]\n',
+      managed: true
+    },
+    {
+      original:
+        'extensions:\n  other:\n  - &a\n    first\n   [second\n  modcrafting-fabric:\n    type: stdio\n    cmd: old\n  after:\n    note: text]\n',
+      managed: true
+    },
+    {
+      original:
+        'extensions:\n  other:\n    description:\n      -\n        first\n       [second\n  modcrafting-fabric:\n    type: stdio\n    cmd: old\n  after:\n    note: text]\n',
+      managed: true
+    }
+  ]
+  for (const fixture of fixtures) {
+    const expectedRemoved = fixture.managed ? removeGooseExtension(fixture.original) : fixture.original
+    const next = assertUpsertsCleanly(fixture.original, expectedRemoved)
+    assert.equal(next.startsWith(fixture.original), !fixture.managed, fixture.original)
+  }
+})
+
+test('keeps an empty key parent across blank and comment lines', () => {
+  const original = 'KEY:\n\n# note\n  first\n  [second\nextensions:\n  other:\n    type: stdio\n'
+  const next = assertUpsertsCleanly(original)
+  assert.equal(next.startsWith(original), true)
 })
 
 test('refuses a document marker inside a multiline quoted scalar', () => {

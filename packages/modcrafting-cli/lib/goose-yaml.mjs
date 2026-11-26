@@ -215,20 +215,25 @@ function skipNodeProperties(text, index) {
 
 /**
  * Strip sequence dashes and an optional explicit-key marker from a logical line.
- * The offset is the key column relative to the line's indentation.
+ * `offset` is the key column relative to the line's indentation; `dashOffset`
+ * is the last sequence dash's column; `explicitKey` records a `?` marker.
  */
 function stripNodePrefix(content) {
   let text = content
   let sequence = false
+  let dashOffset = 0
   for (;;) {
     if (text[0] !== '-' || (text.length > 1 && text[1] !== ' ' && text[1] !== '\t')) break
     sequence = true
+    dashOffset = content.length - text.length
     text = text.slice(skipSpaces(text, 1))
   }
+  let explicitKey = false
   if (text[0] === '?' && (text.length === 1 || text[1] === ' ' || text[1] === '\t')) {
+    explicitKey = true
     text = text.slice(skipSpaces(text, 1))
   }
-  return { text, sequence, offset: content.length - text.length }
+  return { text, sequence, offset: content.length - text.length, dashOffset, explicitKey }
 }
 
 /** Scan inside an already-open quoted scalar; report the closing quote if present. */
@@ -261,6 +266,12 @@ function assertQuotedTail(line, end) {
   }
 }
 
+/** True when a mapping value is empty (only whitespace or a comment follows). */
+function isEmptyValue(valueText) {
+  const index = skipNodeProperties(valueText, 0)
+  return index >= valueText.length || valueText[index] === '#'
+}
+
 /** Inspect a mapping value after its colon and open a data state if needed. */
 function valueState(valueText, parentIndent) {
   const index = skipNodeProperties(valueText, 0)
@@ -279,33 +290,67 @@ function valueState(valueText, parentIndent) {
   return { type: 'plain', indent: parentIndent }
 }
 
-/** Inspect a structural line and open a multiline flow, quote, block or plain state. */
-function contentState(line) {
+/** Parent column for bare content: the last dash, pending parent, or line indent - 1. */
+function bareParentIndent(lineIndent, sequence, dashOffset, pendingParent) {
+  if (sequence) return lineIndent + dashOffset
+  if (pendingParent !== undefined && lineIndent > pendingParent) return pendingParent
+  return lineIndent - 1
+}
+
+/**
+ * Inspect a structural line. Returns the data state to track and, when a value
+ * starts on a later line, the parent column that bare content inherits.
+ */
+function contentState(line, pendingParent) {
   const lineIndent = indentOf(line)
-  const { text, sequence, offset } = stripNodePrefix(line.slice(lineIndent))
-  if (!text) return null
+  const { text, sequence, offset, dashOffset, explicitKey } = stripNodePrefix(line.slice(lineIndent))
+  if (!text) {
+    return { state: null, pending: !explicitKey && sequence ? lineIndent + dashOffset : undefined }
+  }
   const parentIndent = lineIndent + offset
   const start = skipNodeProperties(text, 0)
-  if (start >= text.length || text[start] === '#') return null
+  if (start >= text.length || text[start] === '#') {
+    if (explicitKey) return { state: null }
+    if (sequence) return { state: null, pending: lineIndent + dashOffset }
+    return {
+      state: null,
+      pending: pendingParent !== undefined && lineIndent > pendingParent ? pendingParent : undefined
+    }
+  }
   const rest = text.slice(start)
   const char = rest[0]
   if (char === '[' || char === '{') {
     const state = scanFlowLine(rest, 0, { depth: 0, quote: null })
-    return state.depth > 0 ? { type: 'flow', ...state } : null
+    return { state: state.depth > 0 ? { type: 'flow', ...state } : null }
   }
-  if (char === '|' || char === '>') return { type: 'block', indent: lineIndent }
+  if (char === '|' || char === '>') {
+    return { state: { type: 'block', indent: bareParentIndent(lineIndent, sequence, dashOffset, pendingParent) } }
+  }
   if (char === ':' && (rest.length === 1 || rest[1] === ' ' || rest[1] === '\t')) {
-    return valueState(rest.slice(1), parentIndent)
+    const valueText = rest.slice(1)
+    return {
+      state: valueState(valueText, parentIndent),
+      pending: isEmptyValue(valueText) ? parentIndent : undefined
+    }
   }
   const parsed = parseMappingKey(rest)
-  if (parsed) return valueState(rest.slice(parsed.colon + 1), parentIndent)
-  if (char !== '"' && char !== "'") return null
-  const quote = char === '"' ? 'double' : 'single'
-  if (scanQuotedText(rest, 1, quote).closed) return null
-  if (!sequence && lineIndent <= 2) {
-    throw conflict('Goose config.yaml 的多行引号键或标量位于顶层或 extensions 子项，安装器无法安全定位。')
+  if (parsed) {
+    const valueText = rest.slice(parsed.colon + 1)
+    return {
+      state: valueState(valueText, parentIndent),
+      pending: isEmptyValue(valueText) ? parentIndent : undefined
+    }
   }
-  return { type: 'quote', quote }
+  if (char === '"' || char === "'") {
+    const quote = char === '"' ? 'double' : 'single'
+    if (scanQuotedText(rest, 1, quote).closed) return { state: null }
+    if (!sequence && lineIndent <= 2) {
+      throw conflict('Goose config.yaml 的多行引号键或标量位于顶层或 extensions 子项，安装器无法安全定位。')
+    }
+    return { state: { type: 'quote', quote } }
+  }
+  if (explicitKey) return { state: null }
+  return { state: { type: 'plain', indent: bareParentIndent(lineIndent, sequence, dashOffset, pendingParent) } }
 }
 
 /**
@@ -317,6 +362,7 @@ function scanDocumentStructure(lines) {
   const data = lines.map(() => false)
   let documentStart = false
   let contentSeen = false
+  let pendingParent = undefined
   let state = null
 
   for (let index = 0; index < lines.length; index += 1) {
@@ -356,7 +402,9 @@ function scanDocumentStructure(lines) {
     }
     if (!line.trim() || line.trimStart().startsWith('#')) continue
     contentSeen = true
-    state = contentState(line)
+    const result = contentState(line, pendingParent)
+    pendingParent = result.pending
+    state = result.state
   }
   if (state?.type === 'flow' || state?.type === 'quote') {
     throw conflict('Goose config.yaml 的多行引号或 flow 结构未闭合，安装器无法安全定位。')
