@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { makeHome } from './helpers.mjs'
 import { backupsDir } from '../lib/paths.mjs'
-import { installCommands, removeCommands, renderCommand, commandsStatus } from '../lib/host-commands.mjs'
+import { COMMAND_TEMPLATES, installCommands, removeCommands, renderCommand, commandsStatus } from '../lib/host-commands.mjs'
 
 process.env.MODCRAFTING_HOME = makeHome('commands-backups')
 
@@ -47,6 +47,36 @@ test('toml commands use a triple-quoted prompt', () => {
   assert.match(text, /prompt = """/)
 })
 
+test('toml uses {{args}} while markdown keeps $ARGUMENTS', () => {
+  const template = { name: 'x', description: 'd', argumentHint: 'h', prompt: 'use $ARGUMENTS here' }
+  const toml = renderCommand(template, 'toml')
+  assert.ok(toml.includes('use {{args}} here'))
+  assert.equal(toml.includes('$ARGUMENTS'), false)
+  const markdown = renderCommand(template, 'markdown')
+  assert.ok(markdown.includes('use $ARGUMENTS here'))
+  assert.equal(markdown.includes('{{args}}'), false)
+  const custom = renderCommand(template, 'toml', '<<ARGS>>')
+  assert.ok(custom.includes('use <<ARGS>> here'))
+  assert.equal(custom.includes('$ARGUMENTS'), false)
+})
+
+test('toml rendering escapes quotes, backslashes, CR and tabs', () => {
+  const text = renderCommand(
+    { name: 'x', description: 'say "hi" \\ path', argumentHint: 'h', prompt: 'C:\\Users\\me\r\nline "two"\ttab' },
+    'toml'
+  )
+  assert.equal(text.split('\n')[0], 'description = "say \\"hi\\" \\\\ path"')
+  assert.equal(text.includes('\r'), false)
+  assert.ok(text.includes('C:\\\\Users\\\\me\\nline \\"two\\"\ttab'))
+  assert.equal((text.match(/"""/g) ?? []).length, 2)
+  for (const template of COMMAND_TEMPLATES) {
+    const rendered = renderCommand(template, 'toml')
+    assert.equal((rendered.match(/"""/g) ?? []).length, 2)
+    assert.equal(rendered.includes('\r'), false)
+    assert.match(rendered, /^description = "/)
+  }
+})
+
 test('modified command files are kept', () => {
   const home = makeHome('commands-kept'), dir = path.join(home, 'commands'), commandsHost = host(dir)
   const records = installCommands(commandsHost, ctx(home), options)
@@ -56,7 +86,7 @@ test('modified command files are kept', () => {
   assert.equal(fs.readFileSync(path.join(dir, 'mc-build.md'), 'utf8'), 'changed')
 })
 
-test('a hard-linked command file is refused instead of replaced', () => {
+test('a hard-linked command file is refused without writing anything', () => {
   const home = makeHome('commands-hardlink'), dir = path.join(home, 'commands'), commandsHost = host(dir)
   fs.mkdirSync(dir, { recursive: true })
   const file = path.join(dir, 'mc-build.md')
@@ -66,6 +96,8 @@ test('a hard-linked command file is refused instead of replaced', () => {
     () => installCommands(commandsHost, ctx(home), options),
     (error) => error.code === 'UNSAFE_PATH'
   )
+  assert.equal(fs.existsSync(path.join(dir, 'mc-inspect.md')), false)
+  assert.equal(fs.existsSync(path.join(dir, 'mc-test.md')), false)
   assert.equal(fs.readFileSync(file, 'utf8'), 'original\n')
 })
 
@@ -141,15 +173,55 @@ test('unchanged reinstall creates no backups', () => {
   assert.equal(fs.readFileSync(path.join(dir, 'mc-build.md'), 'utf8'), content)
 })
 
+test('an edited command is updated with a backup, then stays unchanged', () => {
+  const home = makeHome('commands-update'), dir = path.join(home, 'commands')
+  const commandsHost = { ...host(dir), id: 'commands-update-host' }
+  installCommands(commandsHost, ctx(home), options)
+  const file = path.join(dir, 'mc-build.md')
+  fs.writeFileSync(file, 'user edit\n')
+  const updated = installCommands(commandsHost, ctx(home), options)
+  assert.equal(updated.find((item) => item.file === file).action, 'updated')
+  const backupDir = path.join(backupsDir(), commandsHost.id)
+  const backups = () => fs.readdirSync(backupDir).filter((name) => name.startsWith('mc-build.md.') && name.endsWith('.bak'))
+  assert.equal(backups().length, 1)
+  assert.equal(fs.readFileSync(path.join(backupDir, backups()[0]), 'utf8'), 'user edit\n')
+  const mtime = fs.statSync(file).mtimeMs
+  const again = installCommands(commandsHost, ctx(home), options)
+  assert.equal(again.find((item) => item.file === file).action, 'unchanged')
+  assert.equal(fs.statSync(file).mtimeMs, mtime)
+  assert.equal(backups().length, 1)
+})
+
 test('toml host writes toml files and removes them', () => {
   const home = makeHome('commands-toml'), dir = path.join(home, 'commands'), commandsHost = host(dir, 'toml')
   const records = installCommands(commandsHost, ctx(home), options)
   assert.deepEqual(fs.readdirSync(dir).sort(), ['mc-build.toml', 'mc-inspect.toml', 'mc-test.toml'])
-  assert.match(fs.readFileSync(path.join(dir, 'mc-inspect.toml'), 'utf8'), /^description = "/)
+  const inspect = fs.readFileSync(path.join(dir, 'mc-inspect.toml'), 'utf8')
+  assert.match(inspect, /^description = "/)
+  assert.ok(inspect.includes('{{args}}'))
+  assert.equal(inspect.includes('$ARGUMENTS'), false)
   assert.equal(fs.existsSync(path.join(dir, 'mc-build.md')), false)
   const result = removeCommands(records)
   assert.equal(result.removed.length, 3)
   assert.equal(fs.existsSync(dir), false)
+})
+
+test('host argsPlaceholder overrides the format default', () => {
+  const home = makeHome('commands-args'), dir = path.join(home, 'commands')
+  const base = host(dir, 'toml')
+  const commandsHost = {
+    ...base,
+    capabilities: {
+      ...base.capabilities,
+      commands: { ...base.capabilities.commands, argsPlaceholder: '<<ARGS>>' }
+    }
+  }
+  installCommands(commandsHost, ctx(home), options)
+  const text = fs.readFileSync(path.join(dir, 'mc-build.toml'), 'utf8')
+  assert.ok(text.includes('<<ARGS>>'))
+  assert.equal(text.includes('{{args}}'), false)
+  assert.equal(text.includes('$ARGUMENTS'), false)
+  assert.equal(commandsStatus(commandsHost, ctx(home), options).every((item) => item.current), true)
 })
 
 test('documented host with a missing parent is skipped without creating it', () => {
@@ -189,4 +261,49 @@ test('project scope installs into the directory returned by capability.project',
   assert.equal(result[0].file, path.join(projectDir, 'mc-inspect.md'))
   assert.equal(fs.existsSync(path.join(projectDir, 'mc-build.md')), true)
   assert.equal(fs.existsSync(globalDir), false)
+})
+
+test('relative project paths are stored absolute and removable from another cwd', () => {
+  const home = makeHome('commands-relative'), project = path.join(home, 'project')
+  fs.mkdirSync(project, { recursive: true })
+  const base = host(path.join(home, 'unused'))
+  const commandsHost = {
+    ...base,
+    capabilities: {
+      ...base.capabilities,
+      commands: { global: () => path.join(home, 'unused'), project: () => '.commands', format: 'markdown', createParents: true }
+    }
+  }
+  const previous = process.cwd()
+  let records
+  try {
+    process.chdir(project)
+    records = installCommands(commandsHost, ctx(home), projectOptions)
+  } finally {
+    process.chdir(previous)
+  }
+  assert.equal(records[0].file, path.join(project, '.commands', 'mc-inspect.md'))
+  assert.equal(fs.existsSync(path.join(project, '.commands', 'mc-inspect.md')), true)
+  const result = removeCommands(records)
+  assert.equal(result.removed.length, 3)
+  assert.equal(fs.existsSync(path.join(project, '.commands')), false)
+})
+
+test('commandsStatus reports a user-edited command as stale', () => {
+  const home = makeHome('commands-stale'), dir = path.join(home, 'commands'), commandsHost = host(dir)
+  installCommands(commandsHost, ctx(home), options)
+  fs.appendFileSync(path.join(dir, 'mc-test.md'), '\nedited\n')
+  const status = commandsStatus(commandsHost, ctx(home), options)
+  const testCommand = status.find((item) => item.name === 'mc-test')
+  assert.equal(testCommand.installed, true)
+  assert.equal(testCommand.current, false)
+  assert.equal(status.filter((item) => item.current).length, 2)
+})
+
+test('commandsStatus ignores a directory at the command path', () => {
+  const home = makeHome('commands-status-dir'), dir = path.join(home, 'commands')
+  fs.mkdirSync(path.join(dir, 'mc-test.md'), { recursive: true })
+  const testCommand = commandsStatus(host(dir), ctx(home), options).find((item) => item.name === 'mc-test')
+  assert.equal(testCommand.installed, false)
+  assert.equal(testCommand.current, false)
 })

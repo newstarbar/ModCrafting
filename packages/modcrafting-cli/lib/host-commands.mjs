@@ -5,6 +5,9 @@ import { capabilitiesOf, statusOf } from './host-capabilities.mjs'
 import { assertWritablePath, atomicWrite, backupFile, ensureDir, exists, readText, removeIfEmpty, sha256, statSafe } from './fsx.mjs'
 import { backupsDir } from './paths.mjs'
 
+/** Canonical placeholder used by every template; rendered per host format. */
+const ARGUMENTS_TOKEN = '$ARGUMENTS'
+
 export const COMMAND_TEMPLATES = [
   {
     name: 'mc-inspect',
@@ -26,51 +29,91 @@ export const COMMAND_TEMPLATES = [
   }
 ]
 
-function escapeToml(value) {
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+/** Markdown hosts read `$ARGUMENTS`; TOML hosts (Gemini/Qwen-style) read `{{args}}`. */
+function defaultArgsPlaceholder(format) {
+  return format === 'toml' ? '{{args}}' : ARGUMENTS_TOKEN
 }
 
-export function renderCommand(template, format) {
-  if (format === 'toml') {
-    return `description = "${escapeToml(template.description)}"\nprompt = """\n${template.prompt.replace(/"""/g, '\\"\\"\\"')}\n"""\n`
-  }
-  return `---\ndescription: ${template.description}\nargument-hint: ${template.argumentHint}\n---\n\n${template.prompt}\n`
+/**
+ * Escape a value for a TOML basic string. Backslashes are doubled first so the
+ * escapes inserted afterwards are never escaped twice; every quote is escaped,
+ * which also neutralises `"""` inside a multiline prompt. Carriage returns
+ * become the `\n` escape (never a raw CR), and remaining C0 controls become
+ * `\uXXXX`. Single-line mode additionally escapes literal newlines and tabs.
+ */
+function escapeTomlString(value, { multiline = false } = {}) {
+  let text = String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\r\n/g, '\\n')
+    .replace(/\r/g, '\\n')
+  if (!multiline) text = text.replace(/\n/g, '\\n').replace(/\t/g, '\\t')
+  return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`)
 }
 
 function extensionFor(format) {
   return format === 'toml' ? 'toml' : 'md'
 }
 
+/** YAML double-quoted scalar; JSON string syntax is a safe subset for these values. */
+function yamlString(value) {
+  return JSON.stringify(value ?? '')
+}
+
+export function renderCommand(template, format, argsPlaceholder = defaultArgsPlaceholder(format)) {
+  const prompt = String(template.prompt ?? '').replaceAll(ARGUMENTS_TOKEN, argsPlaceholder)
+  if (format === 'toml') {
+    return `description = "${escapeTomlString(template.description)}"\nprompt = """\n${escapeTomlString(prompt, { multiline: true })}\n"""\n`
+  }
+  return `---\ndescription: ${yamlString(template.description)}\nargument-hint: ${yamlString(template.argumentHint)}\n---\n\n${prompt}\n`
+}
+
+/** Host descriptors may return project-relative directories; records must be absolute. */
+function resolveDirectory(raw) {
+  return path.isAbsolute(raw) ? raw : path.resolve(raw)
+}
+
+function placeholderOf(capability) {
+  return capability.argsPlaceholder ?? defaultArgsPlaceholder(capability.format)
+}
+
 export function installCommands(host, ctx, options) {
   const capability = capabilitiesOf(host).commands
   if (!capability) return []
   const scope = options.flags.has('project') ? 'project' : 'global'
-  const directory = capability[scope]?.(ctx)
-  if (!directory) return []
+  const raw = capability[scope]?.(ctx)
+  if (!raw) return []
+  const directory = resolveDirectory(raw)
   const dryRun = options.flags.has('dry-run')
   const parent = path.dirname(directory)
   if (!exists(parent) && !(capability.createParents === true && statusOf(host) === 'verified') && scope === 'global') {
     return [{ file: directory, scope, action: 'skipped', reason: `目录不存在：${parent}` }]
   }
-  const records = []
-  for (const template of COMMAND_TEMPLATES) {
+  const argsPlaceholder = placeholderOf(capability)
+  // Pass 1: validate and render every command before touching disk. A refused
+  // target (symlink, hard link, directory) must not leave a partial install.
+  const planned = COMMAND_TEMPLATES.map((template) => {
     const file = path.join(directory, `${template.name}.${extensionFor(capability.format)}`)
     assertWritablePath(file)
-    const text = renderCommand(template, capability.format)
+    const text = renderCommand(template, capability.format, argsPlaceholder)
     const existing = readText(file)
     const action = !existing.exists ? 'created' : existing.text === text ? 'unchanged' : 'updated'
-    const record = { file, scope, sha256: sha256(Buffer.from(text)), action }
+    return { record: { file, scope, sha256: sha256(Buffer.from(text)), action }, text, existing }
+  })
+  // Pass 2: write.
+  const records = []
+  for (const { record, text, existing } of planned) {
     if (dryRun) {
       records.push({ ...record, preview: text })
       continue
     }
-    if (action === 'unchanged') {
+    if (record.action === 'unchanged') {
       records.push(record)
       continue
     }
     ensureDir(directory)
-    if (existing.exists) backupFile(file, path.join(backupsDir(), host.id))
-    atomicWrite(file, text)
+    if (existing.exists) backupFile(record.file, path.join(backupsDir(), host.id))
+    atomicWrite(record.file, text)
     records.push(record)
   }
   return records
@@ -102,11 +145,20 @@ export function commandsStatus(host, ctx, options) {
   const capability = capabilitiesOf(host).commands
   if (!capability) return []
   const scope = options.flags.has('project') ? 'project' : 'global'
-  const directory = capability[scope]?.(ctx)
-  if (!directory) return []
+  const raw = capability[scope]?.(ctx)
+  if (!raw) return []
+  const directory = resolveDirectory(raw)
+  const argsPlaceholder = placeholderOf(capability)
   return COMMAND_TEMPLATES.map((template) => {
     const file = path.join(directory, `${template.name}.${extensionFor(capability.format)}`)
-    const installed = exists(file)
-    return { file, scope, name: template.name, installed, current: installed && sha256(fs.readFileSync(file)) === sha256(Buffer.from(renderCommand(template, capability.format))) }
+    // Only a regular file counts; never read a directory or symlink as a command.
+    const installed = Boolean(statSafe(file)?.isFile())
+    return {
+      file,
+      scope,
+      name: template.name,
+      installed,
+      current: installed && sha256(fs.readFileSync(file)) === sha256(Buffer.from(renderCommand(template, capability.format, argsPlaceholder)))
+    }
   })
 }
