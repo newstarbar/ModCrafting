@@ -26,23 +26,26 @@ ModCrafting 给 Codex、Claude Code、Cursor 等外部 Agent 装上 36 个 MCP �
 
 ## 支持的 Agent 宿主
 
-| 宿主 | `--host` | 状态 |
-|---|---|---|
-| OpenAI Codex CLI | `codex` | 已验证 |
-| Claude Code | `claude` | 已验证 |
-| Cursor | `cursor` | 已验证 |
-| Devin CLI | `devin` | 已验证 |
-| Devin Desktop (Windsurf) | `devin-desktop` | 已验证 |
-| OpenCode | `opencode` | 已验证 |
-| Pi | `pi` | 已验证 |
-| ZCode | `zcode` | 已验证 |
-| Qoder | `qoder` | 已验证 |
-| WorkBuddy | `workbuddy` | 已验证 |
-| CodeBuddy Code | `codebuddy` | 已验证 |
-| GitHub Copilot CLI | `copilot` | 已验证 |
-| Trae | `trae` | 部分验证 |
-| Kimi Code CLI | `kimi` | 部分验证（仅 MCP） |
-| DeepSeek Harness | `dsh` | 通过官方命令委派 |
+<!-- hosts:begin -->
+| 宿主 | `--host` | MCP | Skills | Rules | Commands | Hooks | Native | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| OpenAI Codex CLI | `codex` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| Claude Code | `claude` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| Cursor | `cursor` | ✓ | ✓ | — | — | — | — | 已验证 |
+| Devin CLI | `devin` | ✓ | ✓ | — | — | — | — | 已验证 |
+| Devin Desktop (Windsurf) | `devin-desktop` | ✓ | ✓ | — | — | — | — | 已验证 |
+| OpenCode | `opencode` | ✓ | ✓ | — | — | — | — | 已验证 |
+| Pi | `pi` | ✓ | ✓ | — | — | — | — | 已验证 |
+| ZCode | `zcode` | ✓ | ✓ | — | — | — | — | 已验证 |
+| DeepSeek Harness (dsh) | `dsh` | 官方命令 | — | — | — | — | ✓ | 官方命令 |
+| Qoder | `qoder` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| Trae | `trae` | ✓ | ✓ | — | — | — | — | 按文档核对 |
+| WorkBuddy | `workbuddy` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| CodeBuddy Code | `codebuddy` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| GitHub Copilot CLI | `copilot` | ✓ | ✓ | — | — | — | — | 已验证 |
+| Kimi Code CLI | `kimi` | ✓ | — | — | — | — | — | 按文档核对 |
+| 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
+<!-- hosts:end -->
 
 已验证 = 配置路径与字段按官方文档核对过；部分验证 = 只在目录已存在时写入，不创建猜测路径。完整路径、技能目录与排错见 [安装指南](docs/install.md)。
 

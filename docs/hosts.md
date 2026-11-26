@@ -1,0 +1,167 @@
+# 宿主矩阵
+
+此文件由 `pnpm run hosts:matrix` 从宿主目录生成；`pnpm run hosts:check` 在 CI 拦截漂移。
+
+| 宿主 | `--host` | MCP | Skills | Rules | Commands | Hooks | Native | 状态 |
+|---|---|---|---|---|---|---|---|---|
+| OpenAI Codex CLI | `codex` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| Claude Code | `claude` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| Cursor | `cursor` | ✓ | ✓ | — | — | — | — | 已验证 |
+| Devin CLI | `devin` | ✓ | ✓ | — | — | — | — | 已验证 |
+| Devin Desktop (Windsurf) | `devin-desktop` | ✓ | ✓ | — | — | — | — | 已验证 |
+| OpenCode | `opencode` | ✓ | ✓ | — | — | — | — | 已验证 |
+| Pi | `pi` | ✓ | ✓ | — | — | — | — | 已验证 |
+| ZCode | `zcode` | ✓ | ✓ | — | — | — | — | 已验证 |
+| DeepSeek Harness (dsh) | `dsh` | 官方命令 | — | — | — | — | ✓ | 官方命令 |
+| Qoder | `qoder` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| Trae | `trae` | ✓ | ✓ | — | — | — | — | 按文档核对 |
+| WorkBuddy | `workbuddy` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| CodeBuddy Code | `codebuddy` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| GitHub Copilot CLI | `copilot` | ✓ | ✓ | — | — | — | — | 已验证 |
+| Kimi Code CLI | `kimi` | ✓ | — | — | — | — | — | 按文档核对 |
+| 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
+
+## 安装与排错
+
+### OpenAI Codex CLI (`codex`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host codex`
+- 重启：重启 Codex 会话（或用 /mcp 查看连接状态）
+- 官方文档：https://developers.openai.com/codex/
+- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 注意：写入 ~/.codex/config.toml 的 [mcp_servers.modcrafting-fabric] 块，保留其它内容
+
+### Claude Code (`claude`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host claude`
+- 重启：重启 claude 会话；用 /mcp 确认已连接
+- 官方文档：https://code.claude.com/docs
+- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 注意：~/.claude.json 同时保存会话状态，文件较大或刚被写入时改用 claude mcp add -s user
+
+### Cursor (`cursor`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host cursor`
+- 重启：重启 Cursor（或 Settings → MCP 里重新加载）
+- 官方文档：https://cursor.com/docs
+- 原生包：无
+- 注意：Cursor 要求条目显式声明 "type": "stdio"；GUI 启动，配置里写 node 绝对路径
+
+### Devin CLI (`devin`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host devin`
+- 重启：重启 devin 会话，或用 devin mcp list 检查
+- 官方文档：https://docs.devin.ai/cli
+- 原生包：无
+- 注意：Windows 下配置在 %APPDATA%\devin，其它平台在 ~/.config/devin
+
+### Devin Desktop (Windsurf) (`devin-desktop`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host devin-desktop`
+- 重启：完全退出并重新打开 Devin Desktop
+- 官方文档：https://docs.devin.ai
+- 原生包：无
+
+### OpenCode (`opencode`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host opencode`
+- 重启：重启 opencode（新会话会自动加载 MCP）
+- 官方文档：https://opencode.ai/docs/mcp-servers/
+- 原生包：无
+- 注意：OpenCode 的 command 是数组，环境变量键名是 environment
+
+### Pi (`pi`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host pi`
+- 重启：重启 pi（/reload 也可重载配置）
+- 官方文档：https://pi.dev/docs/latest/configuration
+- 原生包：无
+- 注意：Pi 的核心不带 MCP，需要先安装适配器：pi install npm:pi-mcp-adapter
+
+### ZCode (`zcode`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host zcode`
+- 重启：重启 ZCode 会话
+- 官方文档：https://zcode.z.ai/docs/mcp-services
+- 原生包：无
+- 注意：.zcode 里已有 MCP 配置时不会再读 ~/.agents/mcp.json
+
+### DeepSeek Harness (dsh) (`dsh`)
+
+- 状态：官方命令
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host dsh`
+- 重启：必须完整重启 dsh web（插件与 MCP 只在启动时加载）
+- 官方文档：https://github.com/deepseek-ai/deepseek-harness
+- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 注意：dsh 的扩展全部是插件，安装通过 dsh plugin / dsh mcp add 命令完成，不直写 profile 文件
+
+### Qoder (`qoder`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host qoder`
+- 重启：重启 Qoder 或新建会话
+- 官方文档：https://docs.qoder.com/cli/mcp-reference
+- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 注意：MCP 直写与 Qoder 插件二选一，同时存在会重复注册工具
+
+### Trae (`trae`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host trae`
+- 重启：重启 Trae；项目级配置需在 设置 → MCP 打开「项目级 MCP」
+- 官方文档：https://docs.trae.ai/ide/add-mcp-servers
+- 原生包：无
+- 注意：国际版与国内版（Trae CN）目录不同，只写已存在的那个
+
+### WorkBuddy (`workbuddy`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host workbuddy`
+- 重启：重启 WorkBuddy（钩子与技能在启动时加载）
+- 官方文档：https://www.workbuddy.cn/docs/workbuddy/Overview
+- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 注意：完整能力（钩子、命令、专家卡）走插件包；直写 MCP 只提供工具与技能
+
+### CodeBuddy Code (`codebuddy`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host codebuddy`
+- 重启：重启 codebuddy 会话
+- 官方文档：http://www.codebuddy.cn/docs/cli/codebuddy-dir
+- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 注意：官方已把全局 MCP 文件改为 ~/.codebuddy/.mcp.json，旧 mcp.json 仅作回退
+
+### GitHub Copilot CLI (`copilot`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host copilot`
+- 重启：重启 copilot 会话；用 /mcp 查看服务器
+- 官方文档：https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli
+- 原生包：无
+- 注意：CLI 条目需要 "type": "local" 与 tools: ["*"]；VS Code 扩展读 .vscode/mcp.json（servers 键），不在本安装器范围
+
+### Kimi Code CLI (`kimi`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host kimi`
+- 重启：重启 kimi，用 /mcp 查看连接
+- 官方文档：https://moonshotai.github.io/kimi-cli/zh/customization/mcp.html
+- 原生包：无
+- 注意：Kimi 的 skills 目录未验证，只写 MCP 配置
+
+### 其它 MCP 客户端 (`generic`)
+
+- 状态：按文档核对
+- 安装：`modcrafting install --host generic --config-path <JSON 文件>`
+- 重启：重启你的客户端
+- 官方文档：https://modelcontextprotocol.io
+- 原生包：无
+- 注意：必须用 --config-path 指定 JSON 配置文件
