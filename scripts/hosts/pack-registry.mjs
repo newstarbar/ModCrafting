@@ -16,6 +16,15 @@ export const PACKS = [
     required: ['POWER.md', 'mcp.json', 'steering/modcrafting.md'],
     install: 'Kiro > Powers > Add Power from Local Path',
     commands: null
+  },
+  {
+    host: 'qwen',
+    id: 'qwen-code',
+    kind: 'installable',
+    template: 'plugins/modcrafting-agent-packs/qwen-code',
+    required: ['qwen-extension.json', 'QWEN.md'],
+    install: 'qwen extensions install <this directory>',
+    commands: { format: 'toml', directory: 'commands' }
   }
 ]
 

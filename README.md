@@ -46,6 +46,10 @@ ModCrafting 给 Codex、Claude Code、Cursor 等外部 Agent 装上 36 个 MCP �
 | Kimi Code CLI | `kimi` | ✓ | — | — | — | — | — | 按文档核对 |
 | Gemini CLI | `gemini` | ✓ | ✓ | ✓ | ✓ | — | ✓ | 按文档核对 |
 | Kiro | `kiro` | ✓ | ✓ | ✓ | — | ✓ | ✓ | 按文档核对 |
+| Qwen Code | `qwen` | ✓ | ✓ | ✓ | ✓ | — | ✓ | 按文档核对 |
+| Amazon Q Developer CLI | `amazon-q` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Goose | `goose` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Crush | `crush` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
 | 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
 <!-- hosts:end -->
 

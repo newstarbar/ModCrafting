@@ -7,6 +7,7 @@ import path from 'node:path'
 import { CliError, EXIT } from './args.mjs'
 import { SERVER_NAME } from './hosts.mjs'
 import { capabilitiesOf, statusOf } from './host-capabilities.mjs'
+import { gooseHasExtension, removeGooseExtension, renderGooseExtension, upsertGooseExtension } from './goose-yaml.mjs'
 import {
   assertWritablePath, atomicWrite, backupFile, deepEqual, detectIndent, ensureDir,
   exists, readJson, readText, serializeJson, stripBom
@@ -120,6 +121,7 @@ export function readEntry(host, ctx, options) {
   const file = pickConfigFile(configCandidates(host, ctx, options))
   if (!exists(file)) return { file, entry: undefined }
   if (configOf(host).kind === 'toml') return { file, block: readServerBlock(stripBom(readText(file).text), SERVER_NAME) }
+  if (configOf(host).kind === 'yaml') return { file, block: readText(file).text }
   return { file, entry: entryAt(host, readJson(file).data) }
 }
 
@@ -127,6 +129,7 @@ export function snippet(host, ctx) {
   const config = configOf(host)
   const entry = config.entry(ctx)
   if (config.kind === 'toml') return renderServerBlock(SERVER_NAME, entry)
+  if (config.kind === 'yaml') return renderGooseExtension({ node: ctx.node, script: ctx.script, dataDir: ctx.dataDir })
   const build = (keys, value) => (keys.length === 1 ? { [keys[0]]: value } : { [keys[0]]: build(keys.slice(1), value) })
   return JSON.stringify(build([...config.rootKey], { [SERVER_NAME]: entry }), null, 2)
 }
@@ -153,6 +156,16 @@ export function applyMcp(host, ctx, options, state) {
     if (dryRun) return { host: host.id, file, action: document.exists ? 'update' : 'create', entry, preview: result.text }
     const backup = backupFile(file, path.join(backupsDir(), host.id))
     atomicWrite(file, result.text)
+    return { host: host.id, file, action: document.exists ? 'updated' : 'created', backup, entry }
+  }
+
+  if (config.kind === 'yaml') {
+    const document = exists(file) ? readText(file) : { exists: false, text: '' }
+    const next = upsertGooseExtension(document.text, { node: ctx.node, script: ctx.script, dataDir: ctx.dataDir })
+    if (document.exists && next === document.text) return { host: host.id, file, action: 'unchanged', entry }
+    if (dryRun) return { host: host.id, file, action: document.exists ? 'update' : 'create', entry, preview: next }
+    const backup = document.exists ? backupFile(file, path.join(backupsDir(), host.id)) : undefined
+    atomicWrite(file, next)
     return { host: host.id, file, action: document.exists ? 'updated' : 'created', backup, entry }
   }
 
@@ -187,6 +200,15 @@ export function removeMcp(host, ctx, options) {
     return { host: host.id, file, action: 'removed', backup }
   }
 
+  if (config.kind === 'yaml') {
+    const text = readText(file).text
+    if (!gooseHasExtension(text)) return { host: host.id, file, action: 'absent' }
+    if (dryRun) return { host: host.id, file, action: 'remove' }
+    const backup = backupFile(file, path.join(backupsDir(), host.id))
+    atomicWrite(file, removeGooseExtension(text))
+    return { host: host.id, file, action: 'removed', backup }
+  }
+
   const document = readJson(file)
   const next = structuredClone(document.data)
   if (!deletePath(next, [...config.rootKey, SERVER_NAME])) return { host: host.id, file, action: 'absent' }
@@ -203,6 +225,7 @@ export function configStatus(host, ctx, options) {
   if (!exists(file)) return { file, exists: false, readable: true }
   try {
     if (config.kind === 'toml') return { file, exists: true, readable: true, hasEntry: Boolean(readServerBlock(stripBom(readText(file).text), SERVER_NAME)) }
+    if (config.kind === 'yaml') return { file, exists: true, readable: true, hasEntry: gooseHasExtension(stripBom(readText(file).text)) }
     return { file, exists: true, readable: true, hasEntry: entryAt(host, readJson(file).data) !== undefined }
   } catch (error) {
     return { file, exists: true, readable: false, error: error.message }

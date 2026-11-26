@@ -49,11 +49,12 @@ async function staged(options = {}) {
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'))
 const linkDirectory = (target, link) => symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir')
 
-test('stages and validates Gemini and Kiro packs', async () => {
+test('stages and validates Gemini, Kiro and Qwen packs', async () => {
   const f = await staged()
-  assert.equal(f.result.packs.length, 2)
+  assert.equal(f.result.packs.length, 3)
   assert.equal(existsSync(path.join(f.output, 'gemini-cli', 'gemini-extension.json')), true)
   assert.equal(existsSync(path.join(f.output, 'kiro', 'POWER.md')), true)
+  assert.equal(existsSync(path.join(f.output, 'qwen-code', 'qwen-extension.json')), true)
   const pack = await readJson(path.join(f.output, 'gemini-cli', 'pack.json'))
   assert.equal(pack.version, '0.2.2')
   assert.equal(pack.host, 'gemini')

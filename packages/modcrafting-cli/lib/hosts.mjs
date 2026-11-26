@@ -415,6 +415,90 @@ export const HOSTS = [
     }
   },
   {
+    id: 'qwen',
+    aliases: ['qwen-code'],
+    label: 'Qwen Code',
+    docsUrl: 'https://github.com/QwenLM/qwen-code',
+    status: 'documented',
+    restartHint: '重启 Qwen Code 会话',
+    detect: { env: ['QWEN_HOME', 'QWEN_CODE'], paths: (ctx) => [path.join(ctx.home, '.qwen')] },
+    quirks: ['扩展包走 Agent-Packs；父目录不存在时不写配置'],
+    capabilities: {
+      mcp: { kind: 'json', entryShape: 'mcpServers', paths: (ctx) => [path.join(ctx.home, '.qwen', 'settings.json')], rootKey: ['mcpServers'], createParents: false, entry: (ctx) => stdioEntry(ctx) },
+      skills: { global: (ctx) => [path.join(ctx.home, '.qwen', 'skills')], project: () => '.qwen/skills' },
+      rules: {
+        global: [{ file: (ctx) => path.join(ctx.home, '.qwen', 'QWEN.md'), block: false }],
+        project: [{ file: () => 'QWEN.md', block: false }]
+      },
+      commands: { global: (ctx) => path.join(ctx.home, '.qwen', 'commands'), project: () => '.qwen/commands', format: 'toml', createParents: false },
+      hooks: null,
+      native: { kind: 'qwen-extension', template: 'plugins/modcrafting-agent-packs/qwen-code' }
+    }
+  },
+  {
+    id: 'amazon-q',
+    aliases: ['amazonq', 'q'],
+    label: 'Amazon Q Developer CLI',
+    docsUrl: 'https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/command-line.html',
+    status: 'documented',
+    restartHint: '重启 q 会话',
+    detect: { env: ['AMAZONQ_HOME'], paths: (ctx) => [path.join(ctx.home, '.aws', 'amazonq')] },
+    quirks: ['只写已存在的 ~/.aws/amazonq 目录'],
+    capabilities: {
+      mcp: { kind: 'json', entryShape: 'mcpServers', paths: (ctx) => [path.join(ctx.home, '.aws', 'amazonq', 'mcp.json')], rootKey: ['mcpServers'], createParents: false, entry: (ctx) => stdioEntry(ctx) },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: [{ file: (ctx) => path.join(ctx.home, '.aws', 'amazonq', 'AGENTS.md'), block: false }],
+        project: [{ file: () => 'AGENTS.md', block: true }]
+      },
+      commands: null,
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
+    id: 'goose',
+    aliases: [],
+    label: 'Goose',
+    docsUrl: 'https://block.github.io/goose/docs/getting-started/using-extensions',
+    status: 'documented',
+    restartHint: '重启 goose 会话',
+    detect: { env: ['GOOSE_HOME', 'GOOSE_PROVIDER'], paths: (ctx) => [path.join(ctx.configHome, 'goose')] },
+    quirks: ['config.yaml 使用定位式补丁；flow 写法/锚点会拒绝写入'],
+    capabilities: {
+      mcp: { kind: 'yaml', entryShape: 'goose.extensions', paths: (ctx) => [path.join(ctx.configHome, 'goose', 'config.yaml')], rootKey: ['extensions'], createParents: false, entry: (ctx) => stdioEntry(ctx) },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: [{ file: (ctx) => path.join(ctx.configHome, 'goose', 'AGENTS.md'), block: false }],
+        project: [{ file: () => 'AGENTS.md', block: true }]
+      },
+      commands: null,
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
+    id: 'crush',
+    aliases: [],
+    label: 'Crush',
+    docsUrl: 'https://github.com/charmbracelet/crush',
+    status: 'documented',
+    restartHint: '重启 crush 会话',
+    detect: { env: ['CRUSH_HOME', 'CRUSH_CONFIG'], paths: (ctx) => [path.join(ctx.configHome, 'crush')] },
+    quirks: ['MCP 条目写在 mcp 键下'],
+    capabilities: {
+      mcp: { kind: 'json', entryShape: 'crush.mcp', paths: (ctx) => [path.join(ctx.configHome, 'crush', 'crush.json')], rootKey: ['mcp'], createParents: false, entry: (ctx) => stdioEntry(ctx, { type: 'stdio' }) },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: [{ file: (ctx) => path.join(ctx.configHome, 'crush', 'CRUSH.md'), block: false }],
+        project: [{ file: () => 'CRUSH.md', block: true }]
+      },
+      commands: null,
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
     id: 'generic',
     aliases: [],
     label: '其它 MCP 客户端',

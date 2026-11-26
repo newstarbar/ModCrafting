@@ -21,6 +21,10 @@
 | Kimi Code CLI | `kimi` | ✓ | — | — | — | — | — | 按文档核对 |
 | Gemini CLI | `gemini` | ✓ | ✓ | ✓ | ✓ | — | ✓ | 按文档核对 |
 | Kiro | `kiro` | ✓ | ✓ | ✓ | — | ✓ | ✓ | 按文档核对 |
+| Qwen Code | `qwen` | ✓ | ✓ | ✓ | ✓ | — | ✓ | 按文档核对 |
+| Amazon Q Developer CLI | `amazon-q` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Goose | `goose` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Crush | `crush` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
 | 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
 
 ## 安装与排错
@@ -176,6 +180,42 @@
 - 官方文档：https://kiro.dev/docs
 - 原生包：有（随发布包提供）
 - 注意：钩子默认不装；--hooks 写入全局 SessionStart 提醒（IDE 与 CLI V3 会话启动时触发，CLI 未实测）；MCP、skills 与 steering 只写入 KIRO_HOME（默认 ~/.kiro）下已存在的 settings、skills 与 steering 目录；全新安装请先启动一次 Kiro
+
+### Qwen Code (`qwen`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host qwen`
+- 重启：重启 Qwen Code 会话
+- 官方文档：https://github.com/QwenLM/qwen-code
+- 原生包：有（随发布包提供）
+- 注意：扩展包走 Agent-Packs；父目录不存在时不写配置
+
+### Amazon Q Developer CLI (`amazon-q`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host amazon-q`
+- 重启：重启 q 会话
+- 官方文档：https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/command-line.html
+- 原生包：有（随发布包提供）
+- 注意：只写已存在的 ~/.aws/amazonq 目录
+
+### Goose (`goose`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host goose`
+- 重启：重启 goose 会话
+- 官方文档：https://block.github.io/goose/docs/getting-started/using-extensions
+- 原生包：有（随发布包提供）
+- 注意：config.yaml 使用定位式补丁；flow 写法/锚点会拒绝写入
+
+### Crush (`crush`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host crush`
+- 重启：重启 crush 会话
+- 官方文档：https://github.com/charmbracelet/crush
+- 原生包：有（随发布包提供）
+- 注意：MCP 条目写在 mcp 键下
 
 ### 其它 MCP 客户端 (`generic`)
 
