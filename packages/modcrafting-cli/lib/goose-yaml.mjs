@@ -13,6 +13,12 @@ const CANONICAL_HEADER = /^ {2}modcrafting-fabric:(?:[ \t]+(#[^\n]*))?[ \t]*$/
 const EXTENSIONS_KEY = /^(?:"extensions"|'extensions'|extensions)[ \t]*:/
 /** Any line whose YAML key normalises to our server name. */
 const MANAGED_KEY = /^(?:"modcrafting-fabric"|'modcrafting-fabric'|modcrafting-fabric)[ \t]*:/
+/** A single leading YAML document start marker. */
+const DOCUMENT_START = /^---(?:[ \t]+#.*)?[ \t]*$/
+/** Column-0 forms that cannot begin a block-mapping document. */
+const INVALID_ROOT_START = /^[\[\]{&*!?%>|@`,:-]/
+/** A column-0 block-mapping key, quoted or plain. */
+const BLOCK_MAPPING_KEY = /^(?:"[^"]*"|'[^']*'|[^:\s][^:]*?):(?:[ \t]|$)/
 
 function conflict(message) {
   return new CliError(
@@ -60,12 +66,61 @@ function restore(body, bom, eol) {
 }
 
 /**
+ * Refuse documents whose root is not a plain block mapping. Appending an
+ * extensions block to a sequence, flow node or multi-document file would
+ * create invalid YAML, so those shapes are conflicts even before locating keys.
+ */
+function assertBlockMappingRoot(lines) {
+  let documentStart = false
+  let contentSeen = false
+  let mappingSeen = false
+  for (const line of lines) {
+    if (!line.trim() || line.trimStart().startsWith('#')) continue
+    if (/^\.\.\.(?:[ \t]|$)/.test(line)) throw conflict('Goose config.yaml 包含文档结束标记，安装器无法安全定位。')
+    if (DOCUMENT_START.test(line)) {
+      if (documentStart || contentSeen) throw conflict('Goose config.yaml 包含多个文档或位于内容之后的 --- 标记，安装器无法安全定位。')
+      documentStart = true
+      continue
+    }
+    if (/^[ \t]/.test(line)) {
+      if (!contentSeen) throw conflict('Goose config.yaml 的顶层不是块状映射，安装器无法安全定位。')
+      contentSeen = true
+      continue
+    }
+    contentSeen = true
+    if (INVALID_ROOT_START.test(line)) throw conflict('Goose config.yaml 的顶层使用了序列、流式或显式节点写法，安装器无法安全定位。')
+    if (!BLOCK_MAPPING_KEY.test(line)) throw conflict('Goose config.yaml 的顶层不是块状映射，安装器无法安全定位。')
+    mappingSeen = true
+  }
+  if (contentSeen && !mappingSeen) throw conflict('Goose config.yaml 的顶层不是块状映射，安装器无法安全定位。')
+}
+
+/** Any sibling-depth line naming our entry, including non-canonical YAML spellings. */
+function managedLookalike(line) {
+  const trimmed = line.trimStart()
+  if (!trimmed.includes(SERVER_NAME)) return false
+  return /^[&*!?-]/.test(trimmed) || MANAGED_KEY.test(trimmed)
+}
+
+/** Indent of the next non-blank, non-comment line, or undefined at section end. */
+function nextContentIndent(lines, start, end) {
+  for (let index = start; index < end; index += 1) {
+    const line = lines[index]
+    const trimmed = line.trimStart()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    return /^ */.exec(line)[0].length
+  }
+  return undefined
+}
+
+/**
  * Locate the single top-level extensions section and, inside it, our managed
  * key. Every non-canonical but legal YAML spelling is a conflict rather than a
  * guess, so a patch can never duplicate a key or orphan children.
  */
 function locate(body) {
   const lines = body.split('\n')
+  assertBlockMappingRoot(lines)
   const extensionLines = []
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]
@@ -109,9 +164,12 @@ function locate(body) {
     const line = lines[index]
     const trimmed = line.trimStart()
     if (!trimmed || trimmed.startsWith('#')) continue
-    if (!MANAGED_KEY.test(trimmed)) continue
-    if (/^ */.exec(line)[0].length !== 2 || !CANONICAL_HEADER.test(line)) {
-      throw conflict('Goose config.yaml 里的 modcrafting-fabric 条目使用了 flow 写法、锚点或非标准写法，安装器无法安全定位。')
+    const indent = /^ */.exec(line)[0].length
+    // Nested values mentioning the server name cannot collide with our sibling key.
+    if (indent > 2) continue
+    if (!managedLookalike(line)) continue
+    if (indent !== 2 || !CANONICAL_HEADER.test(line)) {
+      throw conflict('Goose config.yaml 里的 modcrafting-fabric 条目使用了 flow 写法、锚点、标签或非标准写法，安装器无法安全定位。')
     }
     headers.push(index)
   }
@@ -122,24 +180,29 @@ function locate(body) {
   let blockEnd = header + 1
   while (blockEnd < end) {
     const line = lines[blockEnd]
-    if (/^[ \t]*$/.test(line)) {
-      let next = blockEnd + 1
-      while (next < end && /^[ \t]*$/.test(lines[next])) next += 1
-      if (next < end && /^ {4}/.test(lines[next])) {
+    const trimmed = line.trimStart()
+    if (!trimmed) {
+      const nextIndent = nextContentIndent(lines, blockEnd + 1, end)
+      if (nextIndent !== undefined && nextIndent !== 0 && nextIndent !== 2) {
         throw conflict('modcrafting-fabric 块内出现空白行，安装器无法安全定位。')
       }
       break
     }
     const indent = /^ */.exec(line)[0].length
+    if (trimmed.startsWith('#')) {
+      // The block cannot absorb a comment without risking its deletion on remove.
+      if (indent !== 0) throw conflict('modcrafting-fabric 块内包含缩进注释，安装器无法安全定位。')
+      const nextIndent = nextContentIndent(lines, blockEnd + 1, end)
+      if (nextIndent !== undefined && nextIndent !== 0 && nextIndent !== 2) {
+        throw conflict('modcrafting-fabric 块内包含缩进内容，安装器无法安全定位。')
+      }
+      break
+    }
     if (indent >= 4) {
       blockEnd += 1
       continue
     }
-    if (indent === 2) {
-      // A two-space comment could belong to the block or to the next sibling.
-      if (/^ {2}#/.test(line)) throw conflict('modcrafting-fabric 块后的两空格注释归属不明，安装器无法安全定位。')
-      break
-    }
+    if (indent === 2) break
     if (indent === 0) break
     throw conflict(`modcrafting-fabric 块内出现 ${indent} 空格缩进，安装器无法安全定位。`)
   }

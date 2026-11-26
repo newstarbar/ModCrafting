@@ -8,14 +8,10 @@ import { HELP } from '../lib/args.mjs'
 
 const bundle = makeBundle('new-hosts')
 
-/**
- * helpers.mjs redirects XDG_CONFIG_HOME on every platform, so on macOS the
- * CLI's ctx.configHome is <home>/.config during tests.
- */
-function gooseFile(home) {
+/** helpers.mjs sets XDG_CONFIG_HOME to <home>/.config by default. */
+function gooseFile(home, env = {}) {
   if (process.platform === 'win32') return path.join(home, 'AppData', 'Roaming', 'Block', 'goose', 'config', 'config.yaml')
-  if (process.platform === 'darwin') return path.join(home, '.config', 'Block', 'goose', 'config.yaml')
-  return path.join(home, '.config', 'goose', 'config.yaml')
+  return path.join(env.XDG_CONFIG_HOME || path.join(home, '.config'), 'goose', 'config.yaml')
 }
 
 function crushFile(home) {
@@ -455,12 +451,15 @@ test('goose and crush config dirs follow the platform and absolute overrides', (
   const home = path.resolve('virtual-home')
   const base = { env: {}, home, appData: path.join(home, 'appdata'), configHome: path.join(home, 'config-home') }
   assert.equal(gooseConfigDir({ ...base, platform: 'win32' }), path.join(base.appData, 'Block', 'goose', 'config'))
-  const macConfig = path.join(home, 'Library', 'Application Support')
-  assert.equal(gooseConfigDir({ ...base, platform: 'darwin', configHome: macConfig }), path.join(macConfig, 'Block', 'goose'))
-  assert.equal(gooseConfigDir({ ...base, platform: 'linux' }), path.join(base.configHome, 'goose'))
+  const xdg = path.join(home, 'xdg-config')
+  assert.equal(gooseConfigDir({ ...base, platform: 'darwin', configHome: path.join(home, 'Library', 'Application Support') }), path.join(home, '.config', 'goose'))
+  assert.equal(gooseConfigDir({ ...base, platform: 'darwin', env: { XDG_CONFIG_HOME: xdg } }), path.join(xdg, 'goose'))
+  assert.equal(gooseConfigDir({ ...base, platform: 'linux' }), path.join(home, '.config', 'goose'))
+  assert.equal(gooseConfigDir({ ...base, platform: 'linux', env: { XDG_CONFIG_HOME: xdg } }), path.join(xdg, 'goose'))
   const gooseRoot = path.resolve('goose-root')
   assert.equal(gooseConfigDir({ ...base, platform: 'linux', env: { GOOSE_PATH_ROOT: gooseRoot } }), path.join(gooseRoot, 'config'))
-  assert.equal(gooseConfigDir({ ...base, platform: 'linux', env: { GOOSE_PATH_ROOT: 'relative' } }), path.join(base.configHome, 'goose'))
+  assert.equal(gooseConfigDir({ ...base, platform: 'linux', env: { GOOSE_PATH_ROOT: 'relative' } }), path.join(home, '.config', 'goose'))
+  assert.equal(gooseConfigDir({ ...base, platform: 'darwin', env: { XDG_CONFIG_HOME: 'relative' } }), path.join(home, '.config', 'goose'))
 
   assert.equal(crushConfigDir({ ...base, platform: 'linux', env: {} }), path.join(home, '.config', 'crush'))
   assert.equal(crushConfigDir({ ...base, platform: 'win32', env: { XDG_CONFIG_HOME: path.join(home, 'xdg') } }), path.join(home, 'xdg', 'crush'))
@@ -511,6 +510,23 @@ test('goose installs under the platform dir and honours GOOSE_PATH_ROOT', () => 
   assert.equal(relative.status, 0, relative.stderr)
   assert.equal(fs.existsSync(gooseFile(relativeHome)), true)
   assert.equal(fs.existsSync(path.join(process.cwd(), 'relative-goose')), false)
+})
+
+test('goose follows an absolute XDG_CONFIG_HOME on macOS and Linux', { skip: process.platform === 'win32' }, () => {
+  const home = makeHome('goose-xdg')
+  const xdg = path.join(home, 'xdg-config')
+  const configFile = path.join(xdg, 'goose', 'config.yaml')
+  fs.mkdirSync(path.dirname(configFile), { recursive: true })
+  const installed = run(['install', '--host', 'goose', '--bundle-dir', bundle, '--json'], { home, env: { XDG_CONFIG_HOME: xdg } })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.match(fs.readFileSync(configFile, 'utf8'), /modcrafting-fabric/)
+  assert.equal(fs.existsSync(path.join(path.dirname(configFile), '.goosehints')), true)
+  assert.equal(fs.existsSync(gooseFile(home)), false)
+
+  const doctor = run(['doctor', '--host', 'goose', '--json'], { home, env: { XDG_CONFIG_HOME: xdg } })
+  assert.equal(doctor.status, 0, doctor.stderr)
+  assert.equal(doctor.json.hosts[0].config.file, configFile)
+  assert.equal(doctor.json.hosts[0].config.hasEntry, true)
 })
 
 test('crush uses the XDG config dir and honours CRUSH_GLOBAL_CONFIG', () => {

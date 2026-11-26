@@ -192,7 +192,7 @@ plugin:build → plugin:stage → bundle:stage
 | Gemini CLI (`gemini`) | `~/.gemini/settings.json` → `mcpServers` | 核对后写入扩展/技能目录 | `GEMINI.md` | `~/.gemini/commands/*.toml` | Gemini 扩展包 | documented |
 | Qwen Code (`qwen`) | `~/.qwen/settings.json` → `mcpServers` | 核对后写入 | `QWEN.md` | `~/.qwen/commands/*.md`（Markdown，`{{args}}`；TOML 已弃用） | Qwen 扩展包 | documented |
 | Amazon Q Developer CLI (`amazon-q`) | `~/.aws/amazonq/mcp.json` | — | 项目级 `.amazonq/rules/*.md`（无官方全局规则） | — | CLI 配置 starter pack | documented |
-| Goose (`goose`) | Windows `%APPDATA%\Block\goose\config\config.yaml`；macOS `~/Library/Application Support/Block/goose/config.yaml`；Linux `$XDG_CONFIG_HOME/goose/config.yaml`；绝对 `GOOSE_PATH_ROOT` 覆盖为 `<root>/config/config.yaml` | — | 全局 `.goosehints`；项目 `AGENTS.md` | — | Goose starter pack | documented |
+| Goose (`goose`) | Windows `%APPDATA%\Block\goose\config\config.yaml`；macOS `$XDG_CONFIG_HOME/goose/config.yaml` 或 `~/.config/goose/config.yaml`；Linux 同 macOS；绝对 `GOOSE_PATH_ROOT` 覆盖为 `<root>/config/config.yaml` | — | 全局 `.goosehints`；项目 `AGENTS.md` | — | Goose starter pack | documented |
 | Crush (`crush`) | `$XDG_CONFIG_HOME/crush/crush.json` → `mcp`（Windows 默认 `%USERPROFILE%\.config\crush`；JSON 旧格式已弃用，新格式为 crushrc） | — | `CRUSH.md`（全局配置目录 + 项目） | — | Crush starter pack | documented |
 | Cline (`cline`) | VS Code globalStorage 的 `cline_mcp_settings.json`；新版本 `~/.cline/` 若存在则优先 | 核对后写入 | `.clinerules` | `.clinerules/workflows/*.md` | Cline 规则+工作流包 | documented |
 | Roo Code (`roo`) | globalStorage `mcp_settings.json`；项目级 `.roo/mcp.json` | 核对后写入 | `.roo/rules/*.md` | `.roo/commands/*.md` | Roo 规则+命令包 | documented |

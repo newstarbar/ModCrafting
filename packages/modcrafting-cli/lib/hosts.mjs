@@ -36,17 +36,18 @@ const kiroHome = (ctx) => {
 }
 
 /**
- * Goose uses the OS app-config strategy (`top_level_domain: Block`,
- * `app_name: goose`): Windows `%APPDATA%\Block\goose\config`, macOS
- * `~/Library/Application Support/Block/goose`, Linux `$XDG_CONFIG_HOME/goose`.
+ * Goose uses the OS app-config strategy on Windows
+ * (`%APPDATA%\Block\goose\config`) and the XDG strategy on macOS and Linux
+ * (`$XDG_CONFIG_HOME/goose` or `~/.config/goose`).
  * An absolute `GOOSE_PATH_ROOT` replaces that root.
  */
 export function gooseConfigDir(ctx) {
   const configured = ctx.env?.GOOSE_PATH_ROOT
   if (configured && path.isAbsolute(configured)) return path.join(path.resolve(configured), 'config')
   if (ctx.platform === 'win32') return path.join(ctx.appData, 'Block', 'goose', 'config')
-  if (ctx.platform === 'darwin') return path.join(ctx.configHome, 'Block', 'goose')
-  return path.join(ctx.configHome, 'goose')
+  const xdg = ctx.env?.XDG_CONFIG_HOME
+  const configHome = xdg && path.isAbsolute(xdg) ? path.resolve(xdg) : path.join(ctx.home, '.config')
+  return path.join(configHome, 'goose')
 }
 
 /** Crush reads `$XDG_CONFIG_HOME/crush`; an absolute `CRUSH_GLOBAL_CONFIG` points at that directory. */

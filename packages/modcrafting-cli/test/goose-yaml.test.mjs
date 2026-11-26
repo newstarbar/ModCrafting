@@ -3,6 +3,14 @@ import assert from 'node:assert/strict'
 import { removeGooseExtension, renderGooseExtension, upsertGooseExtension, gooseHasExtension } from '../lib/goose-yaml.mjs'
 
 const values = { node: 'C:/node/node.exe', script: 'C:/bundle/dist/mcp-server.js', dataDir: 'C:/data' }
+const isConflict = (error) => error.code === 'CONFIG_CONFLICT'
+
+/** Unsafe YAML must fail closed for upsert, status and removal alike. */
+function assertUnsafeYaml(text) {
+  assert.throws(() => upsertGooseExtension(text, values), isConflict, text)
+  assert.throws(() => gooseHasExtension(text), isConflict, text)
+  assert.throws(() => removeGooseExtension(text), isConflict, text)
+}
 
 test('appends an extensions block when missing', () => {
   const text = upsertGooseExtension('GOOSE_PROVIDER: openai\n', values)
@@ -94,7 +102,7 @@ test('refuses non-canonical top-level extensions spellings', () => {
     '  extensions:\n    other: {}\n',
     'extensions:# no space\n  other: {}\n'
   ]
-  for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), /flow|锚点/, text)
+  for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), isConflict, text)
 })
 
 test('detects a duplicate extensions key after a column-0 comment', () => {
@@ -123,6 +131,87 @@ test('refuses ambiguous indentation and blank lines inside the managed block', (
     'extensions:\n  modcrafting-fabric:\n    type: stdio\n  # ambiguous\n'
   ]
   for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), /缩进|空白行|归属/, text)
+})
+
+test('refuses a column-0 comment that splits the managed block', () => {
+  assertUnsafeYaml('extensions:\n  modcrafting-fabric:\n# managed entry\n    type: stdio\n    cmd: old\n    enabled: true\n')
+})
+
+test('refuses blank lines and indented comments inside the managed block', () => {
+  const bad = [
+    'extensions:\n  modcrafting-fabric:\n\n  # managed entry\n    type: stdio\n    cmd: old\n    enabled: true\n',
+    'extensions:\n  modcrafting-fabric:\n    # managed entry\n    type: stdio\n',
+    'extensions:\n  modcrafting-fabric:\n    type: stdio\n    # managed entry\n    cmd: old\n'
+  ]
+  for (const text of bad) assertUnsafeYaml(text)
+})
+
+test('keeps column-0 comments before a two-space sibling or top-level key', () => {
+  const sibling = 'extensions:\n  modcrafting-fabric:\n    type: stdio\n    cmd: old\n# managed entry\n  other:\n    type: stdio\n'
+  const next = upsertGooseExtension(sibling, values)
+  assert.match(next, /enabled: true\n# managed entry\n {2}other:/)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(gooseHasExtension(next), true)
+  assert.equal(removeGooseExtension(next), 'extensions:\n# managed entry\n  other:\n    type: stdio\n')
+
+  const topLevel = upsertGooseExtension('extensions:\n  modcrafting-fabric:\n    type: stdio\n# note\nGOOSE_PROVIDER: openai\n', values)
+  assert.match(topLevel, /enabled: true\n# note\nGOOSE_PROVIDER: openai\n$/)
+  assert.equal(removeGooseExtension(topLevel), 'extensions:\n# note\nGOOSE_PROVIDER: openai\n')
+})
+
+test('refuses anchored, tagged, explicit and flow root documents', () => {
+  const bad = [
+    '&ext extensions:\n  other:\n    type: stdio\n',
+    '? extensions\n  other: {}\n',
+    '!!map extensions:\n  other:\n    type: stdio\n',
+    '{extensions: {other: {type: stdio}}}\n'
+  ]
+  for (const text of bad) assertUnsafeYaml(text)
+})
+
+test('refuses document markers, sequences and non-mapping roots', () => {
+  const bad = [
+    '...\n',
+    '---\nextensions:\n  other:\n    type: stdio\n---\nGOOSE_PROVIDER: openai\n',
+    '---\n---\n',
+    '- item\n',
+    'hello\n',
+    '  - item\n'
+  ]
+  for (const text of bad) assertUnsafeYaml(text)
+})
+
+test('allows a single leading document start marker', () => {
+  const original = '---\nGOOSE_PROVIDER: openai\n'
+  const first = upsertGooseExtension(original, values)
+  assert.match(first, /^---\nGOOSE_PROVIDER: openai\nextensions:/)
+  assert.equal(gooseHasExtension(first), true)
+  assert.equal(upsertGooseExtension(first, values), first)
+  const removed = removeGooseExtension(first)
+  assert.match(removed, /^---\nGOOSE_PROVIDER: openai\nextensions:\n$/)
+  assert.equal(removed.includes('modcrafting-fabric'), false)
+  assert.equal(removeGooseExtension(removed), removed)
+})
+
+test('refuses anchored, tagged and explicit managed keys after a sibling', () => {
+  const bad = [
+    'extensions:\n  other:\n    type: stdio\n  &mc modcrafting-fabric:\n    type: stdio\n',
+    'extensions:\n  other:\n    type: stdio\n  !!str modcrafting-fabric:\n    type: stdio\n',
+    'extensions:\n  other:\n    type: stdio\n  ? modcrafting-fabric\n    type: stdio\n',
+    'extensions:\n  other:\n    type: stdio\n  - modcrafting-fabric\n',
+    'extensions:\n  other:\n    type: stdio\n  *modcrafting-fabric\n'
+  ]
+  for (const text of bad) assertUnsafeYaml(text)
+})
+
+test('ignores nested values mentioning the server name', () => {
+  const original = 'extensions:\n  other:\n    description: modcrafting-fabric\n    note: modcrafting-fabric: literal\n'
+  const next = upsertGooseExtension(original, values)
+  assert.match(next, /^  modcrafting-fabric:$/m)
+  assert.match(next, /    description: modcrafting-fabric/)
+  assert.match(next, /    note: modcrafting-fabric: literal/)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), original)
 })
 
 test('leaves a following sibling intact when replacing and removing', () => {
