@@ -17,7 +17,7 @@ export class CliError extends Error {
 
 export const COMMANDS = ['install', 'mcp', 'skills', 'doctor', 'update', 'uninstall', 'versions', 'version']
 
-const BOOLEAN = new Set(['auto', 'all-detected', 'dry-run', 'json', 'no-network', 'project', 'force', 'delegate', 'print-snippet', 'remove', 'help', 'quiet', 'offline', 'create-dirs', 'yes'])
+const BOOLEAN = new Set(['auto', 'all-detected', 'dry-run', 'json', 'no-network', 'project', 'force', 'delegate', 'print-snippet', 'remove', 'hooks', 'help', 'quiet', 'offline', 'create-dirs', 'yes'])
 const REPEATABLE = new Set(['host'])
 const VALUE = new Set(['host', 'from-zip', 'bundle-dir', 'node', 'data-root', 'config-path', 'bundle-version', 'profile', 'timeout'])
 
@@ -135,7 +135,8 @@ export const HELP = `ModCrafting Fabric 安装器
   --config-path <file>     generic 宿主的配置文件路径
   --node <path>            覆盖写入配置的 node 可执行文件
   --data-root <abs>        覆盖 MODCRAFTING_DATA（默认 ~/.modcrafting/data/<host>）
-  --project                技能装到当前项目的项目级目录
+  --hooks                  安装宿主可选钩子（当前仅 Kiro，默认关闭）
+  --project                技能、规则与命令装到当前项目的项目级目录
 
 退出码：0 成功｜1 用法错误｜2 宿主歧义或未检测到｜3 配置冲突｜4 下载或校验失败｜5 宿主不支持
 `

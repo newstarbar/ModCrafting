@@ -353,6 +353,47 @@ export const HOSTS = [
     }
   },
   {
+    id: 'kiro',
+    aliases: [],
+    label: 'Kiro',
+    docsUrl: 'https://kiro.dev/docs',
+    status: 'documented',
+    restartHint: '重启 Kiro 会话',
+    detect: { env: ['KIRO_HOME', 'KIRO_SESSION'], paths: (ctx) => [path.join(ctx.home, '.kiro')] },
+    quirks: ['钩子默认不装；--hooks 才写入 agentSpawn 提醒'],
+    capabilities: {
+      mcp: {
+        kind: 'json',
+        entryShape: 'mcpServers',
+        paths: (ctx) => [path.join(ctx.home, '.kiro', 'settings', 'mcp.json')],
+        rootKey: ['mcpServers'],
+        createParents: false,
+        entry: (ctx) => stdioEntry(ctx)
+      },
+      skills: { global: (ctx) => [path.join(ctx.home, '.kiro', 'skills')], project: () => '.kiro/skills' },
+      rules: {
+        global: [{ file: (ctx) => path.join(ctx.home, '.kiro', 'steering', 'modcrafting.md'), block: false }],
+        project: [{ file: () => '.kiro/steering/modcrafting.md', block: false }]
+      },
+      commands: null,
+      hooks: {
+        global: [{
+          file: (ctx) => path.join(ctx.home, '.kiro', 'hooks', 'modcrafting-session.kiro.hook'),
+          createParents: true,
+          content: `${JSON.stringify({
+            name: 'ModCrafting Session Start',
+            version: '1.0.0',
+            description: 'Remind the agent to create or resume a ModCrafting session.',
+            when: { type: 'agentSpawn' },
+            then: { type: 'askAgent', prompt: '在调用 ModCrafting 工具前，先创建或恢复 modcrafting_session，并确认 sessionId。' }
+          }, null, 2)}\n`
+        }],
+        project: []
+      },
+      native: { kind: 'kiro-power', template: 'plugins/modcrafting-agent-packs/kiro' }
+    }
+  },
+  {
     id: 'generic',
     aliases: [],
     label: '其它 MCP 客户端',
