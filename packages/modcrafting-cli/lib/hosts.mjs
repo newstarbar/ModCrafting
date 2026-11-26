@@ -57,6 +57,38 @@ export function crushConfigDir(ctx) {
   return path.join(ctx.env?.XDG_CONFIG_HOME || path.join(ctx.home, '.config'), 'crush')
 }
 
+/** Cline moved its state root to `~/.cline`; an absolute `CLINE_DIR` replaces it. */
+export function clineRoot(ctx) {
+  const configured = ctx.env?.CLINE_DIR
+  if (configured && path.isAbsolute(configured)) return path.resolve(configured)
+  return path.join(ctx.home, '.cline')
+}
+
+/** Cline stores MCP under `<root>/data`; an absolute `CLINE_DATA_DIR` replaces that data root. */
+export function clineDataRoot(ctx) {
+  const configured = ctx.env?.CLINE_DATA_DIR
+  if (configured && path.isAbsolute(configured)) return path.resolve(configured)
+  return path.join(clineRoot(ctx), 'data')
+}
+
+/** Cline and Roo Code are VS Code extensions; older installs keep MCP in globalStorage. */
+function vscodeGlobalStorageDirs(ctx, extension) {
+  return ['Code', 'Code - Insiders', 'VSCodium'].map((flavor) =>
+    path.join(ctx.appData, flavor, 'User', 'globalStorage', extension))
+}
+
+/** Junie keeps MCP under `<home>/mcp`; an absolute `JUNIE_HOME` replaces the root. */
+export function junieHome(ctx) {
+  const configured = ctx.env?.JUNIE_HOME
+  if (configured && path.isAbsolute(configured)) return path.resolve(configured)
+  return path.join(ctx.home, '.junie')
+}
+
+/** Zed uses `%APPDATA%\Zed` on Windows and the XDG config directory elsewhere. */
+export function zedConfigDir(ctx) {
+  return ctx.platform === 'win32' ? path.join(ctx.appData, 'Zed') : path.join(ctx.configHome, 'zed')
+}
+
 export const HOSTS = [
   {
     id: 'codex',
@@ -514,6 +546,171 @@ export const HOSTS = [
       rules: {
         global: [{ file: (ctx) => path.join(crushConfigDir(ctx), 'CRUSH.md'), block: false }],
         project: [{ file: () => 'CRUSH.md', block: true }]
+      },
+      commands: null,
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
+    id: 'cline',
+    aliases: [],
+    label: 'Cline',
+    docsUrl: 'https://docs.cline.bot/mcp/configuring-mcp-servers',
+    status: 'documented',
+    restartHint: '重启 VS Code，或在 Cline 的 MCP 面板重新加载',
+    detect: { env: ['CLINE_DIR', 'CLINE_DATA_DIR', 'CLINE_MCP_SETTINGS_PATH'], paths: (ctx) => [clineRoot(ctx), ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev')] },
+    quirks: [
+      '~/.cline 是当前根目录，MCP 配置在 data/settings 下',
+      'VS Code / Insiders / VSCodium 的旧 globalStorage 配置仅作回退',
+      'workflows 不替换 $ARGUMENTS，命令正文用自然语言说明参数'
+    ],
+    capabilities: {
+      mcp: {
+        kind: 'json',
+        entryShape: 'mcpServers',
+        paths: (ctx) => [
+          path.join(clineDataRoot(ctx), 'settings', 'cline_mcp_settings.json'),
+          ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev').map((directory) => path.join(directory, 'settings', 'cline_mcp_settings.json'))
+        ],
+        rootKey: ['mcpServers'],
+        createParents: false,
+        entry: (ctx) => stdioEntry(ctx)
+      },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: [{ file: (ctx) => path.join(clineRoot(ctx), 'rules', 'modcrafting.md'), block: false }],
+        project: [{ file: () => '.cline/rules/modcrafting.md', block: false }]
+      },
+      commands: {
+        global: (ctx) => path.join(clineRoot(ctx), 'workflows'),
+        project: () => '.cline/workflows',
+        format: 'markdown',
+        argsPlaceholder: '本次消息中说明的工程路径或需求',
+        argumentHint: false,
+        createParents: true
+      },
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
+    id: 'roo',
+    aliases: ['roo-code'],
+    label: 'Roo Code',
+    docsUrl: 'https://docs.roocode.com/features/mcp/using-mcp-in-roo',
+    status: 'documented',
+    restartHint: '重启 VS Code，或在 Roo Code 的 MCP 面板重新加载',
+    detect: { env: [], paths: (ctx) => vscodeGlobalStorageDirs(ctx, 'rooveterinaryinc.roo-cline') },
+    quirks: ['项目级 MCP 使用 .roo/mcp.json，安装器写全局 globalStorage'],
+    capabilities: {
+      mcp: {
+        kind: 'json',
+        entryShape: 'mcpServers',
+        paths: (ctx) => vscodeGlobalStorageDirs(ctx, 'rooveterinaryinc.roo-cline').map((directory) => path.join(directory, 'settings', 'mcp_settings.json')),
+        rootKey: ['mcpServers'],
+        createParents: false,
+        entry: (ctx) => stdioEntry(ctx)
+      },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: [{ file: (ctx) => path.join(ctx.home, '.roo', 'rules', 'modcrafting.md'), block: false }],
+        project: [{ file: () => '.roo/rules/modcrafting.md', block: false }]
+      },
+      commands: {
+        global: (ctx) => path.join(ctx.home, '.roo', 'commands'),
+        project: () => '.roo/commands',
+        format: 'markdown',
+        createParents: true
+      },
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
+    id: 'junie',
+    aliases: [],
+    label: 'Junie',
+    docsUrl: 'https://www.jetbrains.com/help/junie/get-started-junie.html',
+    status: 'documented',
+    restartHint: '重启 Junie 会话',
+    detect: { env: ['JUNIE_HOME'], paths: (ctx) => [junieHome(ctx), path.join(junieHome(ctx), 'mcp')] },
+    quirks: ['guidelines.md 已弃用，改用 AGENTS.md', 'MCP 的 mcp 父目录不存在时不写'],
+    capabilities: {
+      mcp: {
+        kind: 'json',
+        entryShape: 'mcpServers',
+        paths: (ctx) => [path.join(junieHome(ctx), 'mcp', 'mcp.json')],
+        rootKey: ['mcpServers'],
+        createParents: false,
+        entry: (ctx) => stdioEntry(ctx)
+      },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: [{ file: (ctx) => path.join(junieHome(ctx), 'AGENTS.md'), block: false }],
+        project: [{ file: () => '.junie/AGENTS.md', block: false }]
+      },
+      commands: null,
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
+    id: 'zed',
+    aliases: [],
+    label: 'Zed',
+    docsUrl: 'https://zed.dev/docs/ai/mcp',
+    status: 'documented',
+    restartHint: '重启 Zed',
+    detect: { env: [], paths: (ctx) => [zedConfigDir(ctx)] },
+    quirks: [
+      'settings.json 是 JSONC；含注释或尾逗号时安装器拒绝写入（CONFIG_INVALID），请手动合并或用 --print-snippet',
+      'context_servers 条目必须是扁平的 source/command/args/env，不是 command 对象'
+    ],
+    capabilities: {
+      mcp: {
+        kind: 'json',
+        entryShape: 'zed.context_servers',
+        paths: (ctx) => [path.join(zedConfigDir(ctx), 'settings.json')],
+        rootKey: ['context_servers'],
+        createParents: false,
+        entry: (ctx) => ({ source: 'custom', command: ctx.node, args: [ctx.script, ...ctx.flags], env: { MODCRAFTING_DATA: ctx.dataDir } })
+      },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: [{ file: (ctx) => path.join(zedConfigDir(ctx), 'AGENTS.md'), block: false }],
+        project: [{ file: () => '.rules', block: false }]
+      },
+      commands: null,
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
+    id: 'warp',
+    aliases: [],
+    label: 'Warp',
+    docsUrl: 'https://docs.warp.dev/knowledge-and-collaboration/mcp',
+    status: 'documented',
+    restartHint: '重启 Warp，或在 MCP 设置里重新加载',
+    detect: { env: [], paths: (ctx) => [path.join(ctx.home, '.warp')] },
+    quirks: [
+      '全局 MCP 写 ~/.warp/.mcp.json，项目级也可用 .warp/.mcp.json',
+      '全局规则在 Settings → AI → Rules（Warp Drive）中维护，没有文件路径'
+    ],
+    capabilities: {
+      mcp: {
+        kind: 'json',
+        entryShape: 'mcpServers',
+        paths: (ctx) => [path.join(ctx.home, '.warp', '.mcp.json')],
+        rootKey: ['mcpServers'],
+        createParents: false,
+        entry: (ctx) => stdioEntry(ctx)
+      },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: null,
+        project: [{ file: () => 'WARP.md', block: false }]
       },
       commands: null,
       hooks: null,

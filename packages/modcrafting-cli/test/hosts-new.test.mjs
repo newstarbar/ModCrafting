@@ -18,6 +18,19 @@ function crushFile(home) {
   return path.join(home, '.config', 'crush', 'crush.json')
 }
 
+/** Zed uses the roaming AppData directory on Windows and XDG config elsewhere. */
+function zedConfigDirectory(home) {
+  return process.platform === 'win32' ? path.join(home, 'AppData', 'Roaming', 'Zed') : path.join(home, '.config', 'zed')
+}
+
+function clineStorageSettings(home, flavor = 'Code') {
+  return path.join(home, 'AppData', 'Roaming', flavor, 'User', 'globalStorage', 'saoudrizwan.claude-dev', 'settings')
+}
+
+function rooStorageSettings(home, flavor = 'Code') {
+  return path.join(home, 'AppData', 'Roaming', flavor, 'User', 'globalStorage', 'rooveterinaryinc.roo-cline', 'settings')
+}
+
 test('gemini installs MCP, rules and commands idempotently', () => {
   const home = makeHome('gemini')
   fs.mkdirSync(path.join(home, '.gemini'), { recursive: true })
@@ -653,4 +666,178 @@ test('an identical pre-existing command file is not claimed and survives uninsta
   const removed = run(['uninstall', '--host', 'gemini', '--json'], { home })
   assert.equal(removed.status, 0, removed.stderr)
   assert.equal(fs.existsSync(buildFile), true)
+})
+
+test('cline writes MCP under ~/.cline/data and creates workflows only', () => {
+  const home = makeHome('cline')
+  const dataSettings = path.join(home, '.cline', 'data', 'settings')
+  fs.mkdirSync(dataSettings, { recursive: true })
+  const mcpFile = path.join(dataSettings, 'cline_mcp_settings.json')
+
+  const first = run(['install', '--host', 'cline', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(first.status, 0, first.stderr)
+  const document = JSON.parse(fs.readFileSync(mcpFile, 'utf8'))
+  const entry = document.mcpServers['modcrafting-fabric']
+  assert.ok(entry)
+  assert.equal(entry.command, 'node')
+  assert.deepEqual(entry.args, [path.join(bundle, 'dist', 'mcp-server.js')])
+  assert.equal(entry.env.MODCRAFTING_DATA, path.join(home, '.modcrafting', 'data', 'cline'))
+  assert.equal(entry.type, undefined)
+
+  const workflow = path.join(home, '.cline', 'workflows', 'mc-build.md')
+  assert.equal(fs.existsSync(workflow), true)
+  const workflowText = fs.readFileSync(workflow, 'utf8')
+  assert.ok(workflowText.includes('本次消息中说明的工程路径或需求'))
+  assert.equal(workflowText.includes('$ARGUMENTS'), false)
+  assert.equal(workflowText.includes('{{args}}'), false)
+  assert.equal(workflowText.includes('argument-hint'), false)
+  // The rules directory does not exist yet, so documented Cline must not create it.
+  assert.equal(fs.existsSync(path.join(home, '.cline', 'rules')), false)
+
+  const second = run(['install', '--host', 'cline', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(second.status, 0, second.stderr)
+  assert.equal(second.json.hosts[0].config.action, 'unchanged')
+  assert.equal(second.json.hosts[0].commands[0].action, 'unchanged')
+
+  const removed = run(['uninstall', '--host', 'cline', '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(fs.readFileSync(mcpFile, 'utf8').includes('modcrafting-fabric'), false)
+  assert.equal(fs.existsSync(workflow), false)
+})
+
+test('cline falls back to an existing VS Code globalStorage file', () => {
+  const home = makeHome('cline-fallback')
+  const settings = clineStorageSettings(home)
+  fs.mkdirSync(settings, { recursive: true })
+  const fallbackFile = path.join(settings, 'cline_mcp_settings.json')
+  fs.writeFileSync(fallbackFile, `${JSON.stringify({ mcpServers: { other: { command: 'other' } } }, null, 2)}\n`)
+
+  const installed = run(['install', '--host', 'cline', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  const document = JSON.parse(fs.readFileSync(fallbackFile, 'utf8'))
+  assert.ok(document.mcpServers['modcrafting-fabric'])
+  assert.ok(document.mcpServers.other)
+  assert.equal(fs.existsSync(path.join(home, '.cline', 'data', 'settings', 'cline_mcp_settings.json')), false)
+})
+
+test('cline honours an absolute CLINE_DATA_DIR', () => {
+  const home = makeHome('cline-data')
+  const dataRoot = path.join(home, 'custom-cline-data')
+  fs.mkdirSync(path.join(dataRoot, 'settings'), { recursive: true })
+
+  const installed = run(['install', '--host', 'cline', '--bundle-dir', bundle, '--json'], { home, env: { CLINE_DATA_DIR: dataRoot } })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dataRoot, 'settings', 'cline_mcp_settings.json'), 'utf8')).mcpServers['modcrafting-fabric'])
+  assert.equal(fs.existsSync(path.join(home, '.cline', 'data', 'settings', 'cline_mcp_settings.json')), false)
+})
+
+test('roo writes globalStorage MCP and project rules only', () => {
+  const home = makeHome('roo')
+  const settings = rooStorageSettings(home)
+  fs.mkdirSync(settings, { recursive: true })
+  const mcpFile = path.join(settings, 'mcp_settings.json')
+
+  const installed = run(['install', '--host', 'roo', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.ok(JSON.parse(fs.readFileSync(mcpFile, 'utf8')).mcpServers['modcrafting-fabric'])
+  // ~/.roo does not exist; documented Roo must not create its rules directory.
+  assert.equal(fs.existsSync(path.join(home, '.roo', 'rules')), false)
+
+  const project = makeHome('roo-project')
+  const projectInstall = run(['install', '--host', 'roo', '--bundle-dir', bundle, '--project', '--json'], { home, cwd: project })
+  assert.equal(projectInstall.status, 0, projectInstall.stderr)
+  const rulesFile = path.join(project, '.roo', 'rules', 'modcrafting.md')
+  assert.equal(fs.existsSync(rulesFile), true)
+  assert.match(fs.readFileSync(rulesFile, 'utf8'), /modcrafting:begin/)
+
+  const removed = run(['uninstall', '--host', 'roo', '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(fs.readFileSync(mcpFile, 'utf8').includes('modcrafting-fabric'), false)
+  assert.equal(!fs.existsSync(rulesFile) || !fs.readFileSync(rulesFile, 'utf8').includes('modcrafting:begin'), true)
+})
+
+test('junie writes ~/.junie/mcp/mcp.json and AGENTS.md, honouring JUNIE_HOME', () => {
+  const home = makeHome('junie')
+  fs.mkdirSync(path.join(home, '.junie', 'mcp'), { recursive: true })
+  const installed = run(['install', '--host', 'junie', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.ok(JSON.parse(fs.readFileSync(path.join(home, '.junie', 'mcp', 'mcp.json'), 'utf8')).mcpServers['modcrafting-fabric'])
+  const agentsFile = path.join(home, '.junie', 'AGENTS.md')
+  assert.equal(fs.existsSync(agentsFile), true)
+  assert.match(fs.readFileSync(agentsFile, 'utf8'), /modcrafting:begin/)
+  assert.equal(fs.existsSync(path.join(home, '.junie', 'guidelines.md')), false)
+
+  const overrideHome = makeHome('junie-home')
+  const custom = path.join(overrideHome, 'custom', 'junie')
+  fs.mkdirSync(path.join(custom, 'mcp'), { recursive: true })
+  const overridden = run(['install', '--host', 'junie', '--bundle-dir', bundle, '--json'], { home: overrideHome, env: { JUNIE_HOME: custom } })
+  assert.equal(overridden.status, 0, overridden.stderr)
+  assert.ok(JSON.parse(fs.readFileSync(path.join(custom, 'mcp', 'mcp.json'), 'utf8')).mcpServers['modcrafting-fabric'])
+  assert.match(fs.readFileSync(path.join(custom, 'AGENTS.md'), 'utf8'), /modcrafting:begin/)
+  assert.equal(fs.existsSync(path.join(overrideHome, '.junie', 'mcp', 'mcp.json')), false)
+})
+
+test('zed preserves settings, writes flat context_servers and creates AGENTS.md', () => {
+  const home = makeHome('zed')
+  const configDir = zedConfigDirectory(home)
+  fs.mkdirSync(configDir, { recursive: true })
+  const settingsFile = path.join(configDir, 'settings.json')
+  fs.writeFileSync(settingsFile, `${JSON.stringify({ theme: 'One Dark' }, null, 2)}\n`)
+
+  const installed = run(['install', '--host', 'zed', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  const document = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
+  assert.equal(document.theme, 'One Dark')
+  const entry = document.context_servers['modcrafting-fabric']
+  assert.equal(entry.source, 'custom')
+  assert.equal(entry.command, 'node')
+  assert.deepEqual(entry.args, [path.join(bundle, 'dist', 'mcp-server.js')])
+  assert.equal(entry.env.MODCRAFTING_DATA, path.join(home, '.modcrafting', 'data', 'zed'))
+  assert.equal(entry.command?.path, undefined)
+  const agentsFile = path.join(configDir, 'AGENTS.md')
+  assert.equal(fs.existsSync(agentsFile), true)
+  assert.match(fs.readFileSync(agentsFile, 'utf8'), /modcrafting:begin/)
+
+  const removed = run(['uninstall', '--host', 'zed', '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  const after = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
+  assert.equal(after.theme, 'One Dark')
+  assert.equal(after.context_servers?.['modcrafting-fabric'], undefined)
+})
+
+test('zed refuses comment-bearing JSONC without touching the file', () => {
+  const home = makeHome('zed-jsonc')
+  const configDir = zedConfigDirectory(home)
+  fs.mkdirSync(configDir, { recursive: true })
+  const settingsFile = path.join(configDir, 'settings.json')
+  const original = '{\n  // Zed 设置允许注释\n  "theme": "One Dark"\n}\n'
+  fs.writeFileSync(settingsFile, original)
+
+  const failed = run(['install', '--host', 'zed', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(failed.status, 3)
+  assert.equal(failed.json.code, 'CONFIG_INVALID')
+  assert.equal(fs.readFileSync(settingsFile, 'utf8'), original)
+  assert.equal(fs.existsSync(path.join(configDir, 'AGENTS.md')), false)
+})
+
+test('warp writes ~/.warp/.mcp.json and project WARP.md', () => {
+  const home = makeHome('warp')
+  fs.mkdirSync(path.join(home, '.warp'), { recursive: true })
+  const mcpFile = path.join(home, '.warp', '.mcp.json')
+
+  const installed = run(['install', '--host', 'warp', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.ok(JSON.parse(fs.readFileSync(mcpFile, 'utf8')).mcpServers['modcrafting-fabric'])
+
+  const project = makeHome('warp-project')
+  const projectInstall = run(['install', '--host', 'warp', '--bundle-dir', bundle, '--project', '--json'], { home, cwd: project })
+  assert.equal(projectInstall.status, 0, projectInstall.stderr)
+  const rulesFile = path.join(project, 'WARP.md')
+  assert.equal(fs.existsSync(rulesFile), true)
+  assert.match(fs.readFileSync(rulesFile, 'utf8'), /modcrafting:begin/)
+
+  const removed = run(['uninstall', '--host', 'warp', '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(fs.readFileSync(mcpFile, 'utf8').includes('modcrafting-fabric'), false)
+  assert.equal(!fs.existsSync(rulesFile) || !fs.readFileSync(rulesFile, 'utf8').includes('modcrafting:begin'), true)
 })

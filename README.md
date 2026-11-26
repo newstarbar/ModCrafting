@@ -50,6 +50,11 @@ ModCrafting 给 Codex、Claude Code、Cursor 等外部 Agent 装上 36 个 MCP �
 | Amazon Q Developer CLI | `amazon-q` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
 | Goose | `goose` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
 | Crush | `crush` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Cline | `cline` | ✓ | — | ✓ | ✓ | — | ✓ | 按文档核对 |
+| Roo Code | `roo` | ✓ | — | ✓ | ✓ | — | ✓ | 按文档核对 |
+| Junie | `junie` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Zed | `zed` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Warp | `warp` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
 | 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
 <!-- hosts:end -->
 

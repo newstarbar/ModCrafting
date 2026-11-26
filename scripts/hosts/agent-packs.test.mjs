@@ -51,13 +51,21 @@ const linkDirectory = (target, link) => symlink(target, link, process.platform =
 
 test('stages and validates installable and starter packs', async () => {
   const f = await staged()
-  assert.equal(f.result.packs.length, 6)
+  assert.equal(f.result.packs.length, 11)
   assert.equal(existsSync(path.join(f.output, 'gemini-cli', 'gemini-extension.json')), true)
   assert.equal(existsSync(path.join(f.output, 'kiro', 'POWER.md')), true)
   assert.equal(existsSync(path.join(f.output, 'qwen-code', 'qwen-extension.json')), true)
   assert.equal(existsSync(path.join(f.output, 'amazon-q', '.amazonq', 'rules', 'modcrafting.md')), true)
   assert.equal(existsSync(path.join(f.output, 'goose', 'AGENTS.md')), true)
   assert.equal(existsSync(path.join(f.output, 'crush', 'CRUSH.md')), true)
+  assert.equal(existsSync(path.join(f.output, 'cline', '.cline', 'rules', 'modcrafting.md')), true)
+  assert.equal(existsSync(path.join(f.output, 'cline', '.cline', 'workflows', 'mc-build.md')), true)
+  assert.equal(existsSync(path.join(f.output, 'roo-code', '.roo', 'rules', 'modcrafting.md')), true)
+  assert.equal(existsSync(path.join(f.output, 'roo-code', '.roo', 'commands', 'mc-build.md')), true)
+  assert.equal(existsSync(path.join(f.output, 'junie', '.junie', 'AGENTS.md')), true)
+  assert.equal(existsSync(path.join(f.output, 'zed', '.rules')), true)
+  assert.equal(existsSync(path.join(f.output, 'zed', 'settings-snippet.json')), true)
+  assert.equal(existsSync(path.join(f.output, 'warp', 'WARP.md')), true)
   const pack = await readJson(path.join(f.output, 'gemini-cli', 'pack.json'))
   assert.equal(pack.version, '0.2.2')
   assert.equal(pack.host, 'gemini')
@@ -99,9 +107,59 @@ test('rejects the wrong placeholder in a Qwen Markdown command', async () => {
   assert.throws(() => validateAgentPacks(f.output), /qwen-code: commands\/mc-build\.md: command still contains \$ARGUMENTS/)
 })
 
+test('cline pack carries Markdown workflows without argument substitution', async () => {
+  const f = await staged()
+  const pack = await readJson(path.join(f.output, 'cline', 'pack.json'))
+  for (const name of ['mc-inspect', 'mc-build', 'mc-test']) {
+    const relative = `.cline/workflows/${name}.md`
+    const text = await readFile(path.join(f.output, 'cline', relative), 'utf8')
+    assert.ok(text.includes('本次消息中说明的工程路径或需求'), `missing Cline phrase in ${relative}`)
+    assert.doesNotMatch(text, /\$ARGUMENTS/)
+    assert.doesNotMatch(text, /\{\{args\}\}/)
+    assert.doesNotMatch(text, /argument-hint/)
+    assert.ok(pack.files[relative], `manifest missing ${relative}`)
+  }
+  assert.equal(Object.keys(pack.files).filter((file) => file.startsWith('.cline/workflows/')).length, 3)
+  validateAgentPacks(f.output)
+})
+
+test('roo pack carries Markdown commands with the runtime placeholder', async () => {
+  const f = await staged()
+  const pack = await readJson(path.join(f.output, 'roo-code', 'pack.json'))
+  for (const name of ['mc-inspect', 'mc-build', 'mc-test']) {
+    const relative = `.roo/commands/${name}.md`
+    const text = await readFile(path.join(f.output, 'roo-code', relative), 'utf8')
+    assert.match(text, /\$ARGUMENTS/)
+    assert.doesNotMatch(text, /\{\{args\}\}/)
+    assert.match(text, /argument-hint/)
+    assert.ok(pack.files[relative], `manifest missing ${relative}`)
+  }
+  assert.equal(Object.keys(pack.files).filter((file) => file.startsWith('.roo/commands/')).length, 3)
+  validateAgentPacks(f.output)
+})
+
+test('rejects both placeholders in a Cline workflow', async () => {
+  const args = await staged()
+  await writeFile(path.join(args.output, 'cline', '.cline', 'workflows', 'mc-build.md'), '---\ndescription: "x"\n---\n\n$ARGUMENTS\n')
+  assert.throws(() => validateAgentPacks(args.output), /cline: \.cline\/workflows\/mc-build\.md: command still contains \$ARGUMENTS/)
+  const templated = await staged()
+  await writeFile(path.join(templated.output, 'cline', '.cline', 'workflows', 'mc-build.md'), '---\ndescription: "x"\n---\n\n{{args}}\n')
+  assert.throws(() => validateAgentPacks(templated.output), /cline: \.cline\/workflows\/mc-build\.md: command still contains \{\{args\}\}/)
+})
+
 test('starter packs register their rules file', async () => {
   const f = await staged()
-  for (const [id, rules] of [['amazon-q', '.amazonq/rules/modcrafting.md'], ['goose', 'AGENTS.md'], ['crush', 'CRUSH.md']]) {
+  const cases = [
+    ['amazon-q', '.amazonq/rules/modcrafting.md'],
+    ['goose', 'AGENTS.md'],
+    ['crush', 'CRUSH.md'],
+    ['cline', '.cline/rules/modcrafting.md'],
+    ['roo-code', '.roo/rules/modcrafting.md'],
+    ['junie', '.junie/AGENTS.md'],
+    ['zed', '.rules'],
+    ['warp', 'WARP.md']
+  ]
+  for (const [id, rules] of cases) {
     const pack = await readJson(path.join(f.output, id, 'pack.json'))
     assert.equal(pack.kind, 'starter')
     assert.ok(pack.files[rules], `${id} manifest missing ${rules}`)
@@ -113,6 +171,20 @@ test('starter packs register their rules file', async () => {
   assert.match(crush, /CRUSH\.md/)
   const amazon = await readFile(path.join(f.output, 'amazon-q', 'README.md'), 'utf8')
   assert.match(amazon, /没有官方全局规则机制/)
+  validateAgentPacks(f.output)
+})
+
+test('starter READMEs point at global rules or explain the UI-only path', async () => {
+  const f = await staged()
+  const warp = await readFile(path.join(f.output, 'warp', 'README.md'), 'utf8')
+  assert.match(warp, /Settings → AI → Rules/)
+  assert.match(warp, /Warp Drive/)
+  assert.doesNotMatch(warp, /没有官方全局规则机制/)
+  const junie = await readFile(path.join(f.output, 'junie', 'README.md'), 'utf8')
+  assert.ok(junie.includes('~/.junie/AGENTS.md'))
+  const zed = await readFile(path.join(f.output, 'zed', 'README.md'), 'utf8')
+  assert.ok(zed.includes('~/.config/zed/AGENTS.md'))
+  assert.ok(zed.includes('%APPDATA%\\Zed\\AGENTS.md'))
   validateAgentPacks(f.output)
 })
 
@@ -141,7 +213,40 @@ test('starter snippets use each host’s native MCP shape', async () => {
       }
     }
   })
-  for (const [id, file] of [['amazon-q', 'mcp-snippet.json'], ['goose', 'config-snippet.yaml'], ['crush', 'config-snippet.json']]) {
+  const zed = await readJson(path.join(f.output, 'zed', 'settings-snippet.json'))
+  assert.deepEqual(zed, {
+    context_servers: {
+      'modcrafting-fabric': {
+        source: 'custom',
+        command: 'npx',
+        args: ['-y', 'modcrafting-mcp@0.2.2'],
+        env: { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
+      }
+    }
+  })
+  const mcpServersShape = {
+    mcpServers: {
+      'modcrafting-fabric': {
+        command: 'npx',
+        args: ['-y', 'modcrafting-mcp@0.2.2'],
+        env: { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
+      }
+    }
+  }
+  for (const id of ['cline', 'roo-code', 'junie', 'warp']) {
+    assert.deepEqual(await readJson(path.join(f.output, id, 'mcp-snippet.json')), mcpServersShape, `${id} snippet shape`)
+  }
+  const files = [
+    ['amazon-q', 'mcp-snippet.json'],
+    ['goose', 'config-snippet.yaml'],
+    ['crush', 'config-snippet.json'],
+    ['cline', 'mcp-snippet.json'],
+    ['roo-code', 'mcp-snippet.json'],
+    ['junie', 'mcp-snippet.json'],
+    ['zed', 'settings-snippet.json'],
+    ['warp', 'mcp-snippet.json']
+  ]
+  for (const [id, file] of files) {
     const pack = await readJson(path.join(f.output, id, 'pack.json'))
     assert.ok(pack.files[file], `${id} manifest missing ${file}`)
     assert.ok((await readFile(path.join(f.output, id, 'README.md'), 'utf8')).includes(`\`${file}\``), `${id} README missing ${file}`)
@@ -256,7 +361,7 @@ test('--host limits staging and unknown hosts fail with the available list', asy
   assert.equal(existsSync(path.join(f.output, 'kiro')), false)
   await assert.rejects(
     stageAgentPacks({ source: f.source, output: path.join(f.root, 'other'), hosts: ['nope'] }),
-    /AGENT_PACKS_UNKNOWN_HOST: nope\. Available hosts: gemini, kiro, qwen, amazon-q, goose, crush/
+    /AGENT_PACKS_UNKNOWN_HOST: nope\. Available hosts: gemini, kiro, qwen, amazon-q, goose, crush, cline, roo, junie, zed, warp/
   )
 })
 

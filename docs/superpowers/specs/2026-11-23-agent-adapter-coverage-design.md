@@ -194,19 +194,19 @@ plugin:build → plugin:stage → bundle:stage
 | Amazon Q Developer CLI (`amazon-q`) | `~/.aws/amazonq/mcp.json` | — | 项目级 `.amazonq/rules/*.md`（无官方全局规则） | — | CLI 配置 starter pack | documented |
 | Goose (`goose`) | Windows `%APPDATA%\Block\goose\config\config.yaml`；macOS `$XDG_CONFIG_HOME/goose/config.yaml` 或 `~/.config/goose/config.yaml`；Linux 同 macOS；绝对 `GOOSE_PATH_ROOT` 覆盖为 `<root>/config/config.yaml` | — | 全局 `.goosehints`；项目 `AGENTS.md` | — | Goose starter pack | documented |
 | Crush (`crush`) | `$XDG_CONFIG_HOME/crush/crush.json` → `mcp`（Windows 默认 `%USERPROFILE%\.config\crush`；JSON 旧格式已弃用，新格式为 crushrc） | — | `CRUSH.md`（全局配置目录 + 项目） | — | Crush starter pack | documented |
-| Cline (`cline`) | VS Code globalStorage 的 `cline_mcp_settings.json`；新版本 `~/.cline/` 若存在则优先 | 核对后写入 | `.clinerules` | `.clinerules/workflows/*.md` | Cline 规则+工作流包 | documented |
-| Roo Code (`roo`) | globalStorage `mcp_settings.json`；项目级 `.roo/mcp.json` | 核对后写入 | `.roo/rules/*.md` | `.roo/commands/*.md` | Roo 规则+命令包 | documented |
+| Cline (`cline`) | `~/.cline/data/settings/cline_mcp_settings.json`（绝对 `CLINE_DIR` / `CLINE_DATA_DIR` 覆盖）；旧 VS Code globalStorage 仅在文件已存在时回退 | — | 全局 `~/.cline/rules/modcrafting.md`；项目 `.cline/rules/modcrafting.md` | `~/.cline/workflows/*.md`、`.cline/workflows/*.md`（不替换 `$ARGUMENTS`） | Cline 规则+工作流包 | documented |
+| Roo Code (`roo`) | VS Code globalStorage `.../rooveterinaryinc.roo-cline/settings/mcp_settings.json`；项目级 `.roo/mcp.json` | — | 全局 `~/.roo/rules/*.md`；项目 `.roo/rules/*.md` | 全局 `~/.roo/commands/*.md`；项目 `.roo/commands/*.md` | Roo 规则+命令包 | documented |
 | Kiro (`kiro`) | `~/.kiro/settings/mcp.json`（尊重 `KIRO_HOME`） | 核对后写入 | `.kiro/steering/*.md` | — | Kiro Power（steering + MCP）与可选全局 hooks | documented |
-| Junie (`junie`) | `~/.junie/mcp.json`（核对后） | — | `.junie/guidelines.md` | — | Junie guidelines 包 | documented |
-| Zed (`zed`) | `settings.json` → `context_servers` | 核对后写入 | `.rules` | — | Zed 配置包 | documented |
-| Warp (`warp`) | 无稳定文件路径时标 `manual` | — | `WARP.md` | — | Warp 规则包 | documented |
+| Junie (`junie`) | `~/.junie/mcp/mcp.json`（尊重 `JUNIE_HOME`） | — | 全局 `~/.junie/AGENTS.md`；项目 `.junie/AGENTS.md`（`guidelines.md` 已弃用） | — | Junie starter pack | documented |
+| Zed (`zed`) | Windows `%APPDATA%\Zed\settings.json`，其它平台 `$XDG_CONFIG_HOME/zed/settings.json` → 扁平 `context_servers`（JSONC；含注释/尾逗号时拒绝写入） | — | 全局 `<zed 配置目录>/AGENTS.md`；项目 `.rules` | — | Zed 配置包 | documented |
+| Warp (`warp`) | `~/.warp/.mcp.json`（项目级也可用 `.warp/.mcp.json`）→ `mcpServers` | — | 项目 `WARP.md`；全局规则只在 Settings → AI → Rules（Warp Drive）中维护 | — | Warp starter pack | documented |
 
 能力边界：
 
-- **MCP**：JSON/TOML 走通用写入器；Goose 增加零依赖 YAML 定位式补丁；Warp 等无稳定路径的宿主标 `manual`，`install` 输出片段和步骤，不伪报成功。
+- **MCP**：JSON/TOML 走通用写入器；Goose 增加零依赖 YAML 定位式补丁；Cline/Roo 的 VS Code globalStorage 只写已存在的文件，不猜测创建深层目录；Warp 写 `~/.warp/.mcp.json`。父目录不存在时保持 `documented` 的“不创建”语义。
 - **Skills**：只对官方确认有技能目录的宿主直接安装；未确认的宿主把 3 个 `SKILL.md` 放进原生包，由 rules 文件指向包内路径，不创建猜测目录。
-- **Rules**：优先写宿主专用文件；必须写共享 `AGENTS.md` 时用托管块。默认只装全局，`--project` 才写当前工程。
-- **Commands**：只给有明确命令机制的 4 个宿主（Gemini、Qwen、Cline workflows、Roo commands），内容复用 Qoder 的 `build` / `inspect` / `test` 三命令，不另写一套。Gemini 用 TOML + `{{args}}`，Qwen 用 Markdown + `{{args}}`（省略 `argument-hint`）。
+- **Rules**：优先写宿主专用文件；必须写共享 `AGENTS.md` 时用托管块。默认只装全局，`--project` 才写当前工程。Cline 用 `~/.cline/rules/` 与 `.cline/rules/`，Roo 用 `~/.roo/rules/` 与 `.roo/rules/`，Junie 用 `AGENTS.md`，Zed 用配置目录 `AGENTS.md` 与项目 `.rules`；Warp 只有项目级 `WARP.md`，全局规则在 Warp Drive UI 中维护。
+- **Commands**：只给有明确命令机制的 4 个宿主（Gemini、Qwen、Cline workflows、Roo commands），内容复用 Qoder 的 `build` / `inspect` / `test` 三命令，不另写一套。Gemini 用 TOML + `{{args}}`，Qwen 用 Markdown + `{{args}}`（省略 `argument-hint`），Roo 用 Markdown + `$ARGUMENTS`，Cline workflows 不替换参数，正文使用自然语言说明占位短语且不带 `argument-hint`。
 - **Hooks**：第一批为 Kiro 提供一个可选的 standalone 全局 `v1` 钩子（`SessionStart`，IDE 与 CLI V3 会话启动时触发；CLI 未实测，提示创建/恢复 session），默认不启用；其他宿主不装钩子。
 - **原生包**：真正可安装的只有 Gemini 扩展、Qwen 扩展、Kiro Power；其余是“规则 + 命令 + MCP 片段 + README”的 starter pack，文档必须区分，不把复制目录说成安装。
 - **别名**：新增宿主至少提供 `gemini-cli`、`qwen-code`、`q` / `amazonq`、`roo-code`；别名与 id 一样参与 `--host` 解析和文档矩阵。
@@ -219,14 +219,14 @@ agent-packs/
   gemini-cli/   gemini-extension.json, GEMINI.md, commands/, skills/, pack.json, README.md
   qwen-code/    qwen-extension.json, QWEN.md, commands/*.md（Markdown）, skills/, pack.json, README.md
   kiro/         POWER.md, mcp.json, steering/, hooks/（可选）, pack.json, README.md
-  cline/        .clinerules/, workflows/, mcp-snippet.json, skills/, pack.json, README.md
-  roo-code/     .roo/rules/, .roo/commands/, mcp-snippet.json, skills/, pack.json, README.md
+  cline/        .cline/rules/modcrafting.md, .cline/workflows/*.md, mcp-snippet.json, skills/, pack.json, README.md
+  roo-code/     .roo/rules/modcrafting.md, .roo/commands/*.md, mcp-snippet.json, skills/, pack.json, README.md
   amazon-q/     mcp-snippet.json, .amazonq/rules/modcrafting.md, pack.json, README.md
   goose/        config-snippet.yaml, AGENTS.md（项目规则）, pack.json, README.md（全局 .goosehints 见 README）
   crush/        config-snippet.json, CRUSH.md, pack.json, README.md
-  junie/        guidelines/, mcp-snippet.json, pack.json, README.md
-  zed/          settings-snippet.json, rules/, pack.json, README.md
-  warp/         rules/, mcp-snippet.json, pack.json, README.md
+  junie/        .junie/AGENTS.md, mcp-snippet.json, pack.json, README.md
+  zed/          settings-snippet.json, .rules, pack.json, README.md
+  warp/         WARP.md, mcp-snippet.json, pack.json, README.md
 ```
 
 手写模板放在 `plugins/modcrafting-agent-packs/<host>/`，与 `plugins/modcrafting-workbuddy/` 的“手写部分 + 共享产物”模式一致；生成器只复制和替换版本/指纹。
@@ -318,7 +318,7 @@ agent-packs/
 | 测试 | 内容 |
 |---|---|
 | 宿主目录契约 | 26 个具名宿主 + generic 的 id/别名唯一、能力描述完整、状态合法、重定向 HOME/APPDATA 路径可用 |
-| 写入器单测 | rules 专用文件与共享块（插入、幂等、CRLF、用户改块保留）、commands 增删改、Goose YAML 合并与拒写、Zed `context_servers`、Cline/Roo globalStorage 候选、Warp manual |
+| 写入器单测 | rules 专用文件与共享块（插入、幂等、CRLF、用户改块保留）、commands 增删改、Goose YAML 合并与拒写、Zed `context_servers` 与 JSONC 拒绝写入、Cline `~/.cline`/`CLINE_DATA_DIR` 与 globalStorage 回退、Roo globalStorage、Junie `JUNIE_HOME`、Warp `~/.warp/.mcp.json` 与项目 `WARP.md` |
 | CLI 端到端 | 全部可直写宿主：安装 → 第二次 `unchanged` → 卸载无残留；旧 state 可读 |
 | 发布包 | 每个 Agent Pack 清单存在、无绝对路径/`../`、占位符已替换、bundle 指纹一致、skills 齐全 |
 | 文档漂移 | `hosts:check` 比对生成内容与仓库文件 |
@@ -338,7 +338,7 @@ agent-packs/
 | P0 基础层 | 宿主目录重构、状态三档迁移、`verified === 'yes'` 判断迁移、矩阵生成器 | 现有 15 宿主行为不变，测试全绿 |
 | P1 写入器 | rules/commands/state/doctor；Gemini CLI 与 Kiro 试点 | 安装→幂等→卸载闭环通过 |
 | P2 CLI 组 | Amazon Q、Goose（YAML）、Crush；Gemini/Qwen 扩展包 | 5 个 CLI 宿主可安装，扩展包结构校验通过 |
-| P3 IDE 组 | Cline、Roo Code、Junie、Zed、Warp；starter pack | 6 个 IDE 宿主可安装/可 manual，包校验通过 |
+| P3 IDE 组 | Cline、Roo Code、Junie、Zed、Warp；starter pack | 6 个 IDE 宿主可安装（Cline/Roo/Junie/Zed/Warp 均按文件写入），starter pack 校验通过 |
 | P4 发布 | Agent-Packs ZIP、Multi-Host 扩宿主、Release-Info/校验和/说明 | 本地发布包含新资产且校验通过 |
 | P5 验收 | 全量测试、包校验、宿主侧验证清单；按版本规则递增 | CI 全绿，版本与候选包就绪 |
 
@@ -350,8 +350,8 @@ agent-packs/
 |---|---|
 | 宿主配置格式随版本变化 | 新宿主一律 `documented`，父目录不存在不写；`doctor` 显示路径与官方文档链接；`--print-snippet` 永远可用 |
 | YAML 无零依赖安全解析 | Goose 只做定位式文本补丁；遇锚点、流式写法、重复键退出 3 并给手工片段，不整体重写 |
-| VS Code 衍生版本路径不同 | Cline/Roo 检测 Code、Insiders、VSCodium 等已存在目录；找不到就 manual，不创建猜测路径 |
-| Warp/Junie 路径不确定 | 先 manual/documented，真实布局确认后再升 `verified` |
+| VS Code 衍生版本路径不同 | Cline/Roo 检测 Code、Insiders、VSCodium 等已存在目录；globalStorage 只在文件已存在时回退，不创建猜测路径 |
+| IDE 配置格式与路径随版本变化 | Cline/Roo 按已存在目录写入；Zed 遇 JSONC 拒绝（退出码 3）并提示手动合并或 `--print-snippet`；Junie/Warp 保持 `documented`，真实布局确认后再升 `verified` |
 | 技能目录未验证 | 不直接装进宿主，先放原生包并由 rules 指向；确认后再升级为直接安装 |
 | 共享 `AGENTS.md` 被用户修改 | 只用托管块，块外不动；块内变更保留并告警 |
 | 发布资产契约被破坏 | 既有资产名与 `bundle.json` 不变；新资产只增不改；校验和覆盖新资产 |

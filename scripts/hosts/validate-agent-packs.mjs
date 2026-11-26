@@ -66,10 +66,14 @@ function scanText(pack, target, relative, problems) {
   let remaining = text
   if (isCommandFile(pack, relative)) {
     const expected = expectedPlaceholder(pack)
-    const opposite = expected === '{{args}}' ? '$ARGUMENTS' : '{{args}}'
-    if (text.includes(opposite)) {
+    // A custom phrase is not a placeholder at all, so both known tokens are wrong.
+    const rejected = expected === '{{args}}'
+      ? ['$ARGUMENTS']
+      : expected === '$ARGUMENTS' ? ['{{args}}'] : ['$ARGUMENTS', '{{args}}']
+    for (const token of rejected) {
+      if (!text.includes(token)) continue
       const label = pack.commands.format === 'toml' ? 'TOML command' : 'command'
-      problems.push(`${pack.id}: ${relative}: ${label} still contains ${opposite}`)
+      problems.push(`${pack.id}: ${relative}: ${label} still contains ${token}`)
     }
     // Only the expected placeholder is exempt from the unresolved-token scan.
     remaining = stripTokens(text, [expected])
@@ -128,7 +132,7 @@ export function validateAgentPacks(directory) {
       continue
     }
     for (const relative of pack.required) if (!regularFile(path.join(target, relative))) problems.push(`${pack.id}: missing ${relative}`)
-    for (const name of ['gemini-extension.json', 'mcp.json']) checkJson(pack.id, target, name, problems)
+    for (const name of ['gemini-extension.json', 'mcp.json', 'mcp-snippet.json', 'settings-snippet.json']) checkJson(pack.id, target, name, problems)
     const manifestFile = path.join(target, 'pack.json')
     if (!regularFile(manifestFile)) {
       problems.push(`${pack.id}: missing pack.json`)

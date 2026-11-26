@@ -25,6 +25,11 @@
 | Amazon Q Developer CLI | `amazon-q` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
 | Goose | `goose` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
 | Crush | `crush` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Cline | `cline` | ✓ | — | ✓ | ✓ | — | ✓ | 按文档核对 |
+| Roo Code | `roo` | ✓ | — | ✓ | ✓ | — | ✓ | 按文档核对 |
+| Junie | `junie` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Zed | `zed` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
+| Warp | `warp` | ✓ | — | ✓ | — | — | ✓ | 按文档核对 |
 | 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
 
 ## 安装与排错
@@ -216,6 +221,51 @@
 - 官方文档：https://github.com/charmbracelet/crush
 - 原生包：有（随发布包提供）
 - 注意：MCP 条目写在 mcp 键下；JSON 旧格式仍支持但已弃用；新格式为 crushrc
+
+### Cline (`cline`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host cline`
+- 重启：重启 VS Code，或在 Cline 的 MCP 面板重新加载
+- 官方文档：https://docs.cline.bot/mcp/configuring-mcp-servers
+- 原生包：有（随发布包提供）
+- 注意：~/.cline 是当前根目录，MCP 配置在 data/settings 下；VS Code / Insiders / VSCodium 的旧 globalStorage 配置仅作回退；workflows 不替换 $ARGUMENTS，命令正文用自然语言说明参数
+
+### Roo Code (`roo`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host roo`
+- 重启：重启 VS Code，或在 Roo Code 的 MCP 面板重新加载
+- 官方文档：https://docs.roocode.com/features/mcp/using-mcp-in-roo
+- 原生包：有（随发布包提供）
+- 注意：项目级 MCP 使用 .roo/mcp.json，安装器写全局 globalStorage
+
+### Junie (`junie`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host junie`
+- 重启：重启 Junie 会话
+- 官方文档：https://www.jetbrains.com/help/junie/get-started-junie.html
+- 原生包：有（随发布包提供）
+- 注意：guidelines.md 已弃用，改用 AGENTS.md；MCP 的 mcp 父目录不存在时不写
+
+### Zed (`zed`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host zed`
+- 重启：重启 Zed
+- 官方文档：https://zed.dev/docs/ai/mcp
+- 原生包：有（随发布包提供）
+- 注意：settings.json 是 JSONC；含注释或尾逗号时安装器拒绝写入（CONFIG_INVALID），请手动合并或用 --print-snippet；context_servers 条目必须是扁平的 source/command/args/env，不是 command 对象
+
+### Warp (`warp`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host warp`
+- 重启：重启 Warp，或在 MCP 设置里重新加载
+- 官方文档：https://docs.warp.dev/knowledge-and-collaboration/mcp
+- 原生包：有（随发布包提供）
+- 注意：全局 MCP 写 ~/.warp/.mcp.json，项目级也可用 .warp/.mcp.json；全局规则在 Settings → AI → Rules（Warp Drive）中维护，没有文件路径
 
 ### 其它 MCP 客户端 (`generic`)
 

@@ -30,6 +30,9 @@ function starterReadme(pack, version) {
   ]
   if (pack.globalRules) {
     lines.push(`4. 全局规则：把同样内容复制到宿主全局配置目录的 \`${pack.globalRules}\`（保留现有内容）。`)
+    if (pack.snippet?.kind === 'zed') lines.push('   Windows 下的全局规则路径为 `%APPDATA%\\Zed\\AGENTS.md`。')
+  } else if (pack.globalRulesNote) {
+    lines.push(`4. 全局规则：${pack.globalRulesNote}`)
   } else {
     lines.push('4. 全局规则：该宿主没有官方全局规则机制，只使用项目级规则。')
   }
@@ -148,7 +151,7 @@ function starterRulesProblem(rules) {
 }
 
 /** Each starter snippet is rendered in the host's native MCP configuration shape. */
-const SNIPPET_KINDS = ['mcpServers', 'goose', 'crush']
+const SNIPPET_KINDS = ['mcpServers', 'goose', 'crush', 'zed']
 
 function starterSnippetProblem(snippet) {
   if (!snippet || typeof snippet !== 'object') return 'must declare a snippet descriptor'
@@ -166,6 +169,13 @@ function starterSnippet(pack, version) {
     return `${JSON.stringify({
       mcp: {
         'modcrafting-fabric': { type: 'stdio', command: 'npx', args, env }
+      }
+    }, null, 2)}\n`
+  }
+  if (pack.snippet.kind === 'zed') {
+    return `${JSON.stringify({
+      context_servers: {
+        'modcrafting-fabric': { source: 'custom', command: 'npx', args, env }
       }
     }, null, 2)}\n`
   }
