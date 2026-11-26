@@ -7,6 +7,8 @@ import { capabilitiesOf, legacyVerifiedOf, statusOf } from './host-capabilities.
 import { detectHosts, selectHosts } from './detect.mjs'
 import { applyMcp, buildContext, configStatus, removeMcp, snippet } from './configs.mjs'
 import { installSkills, removeSkills, skillsStatus } from './skills.mjs'
+import { installRules, removeRules, rulesStatus } from './rules.mjs'
+import { installCommands, removeCommands, commandsStatus } from './host-commands.mjs'
 import { cachedVersions, resolveBundle, verifyBundle } from './bundle.mjs'
 import { readState, writeState, recordHost, forgetHost, installedHosts } from './state.mjs'
 import { appData, configHome, rootDir, stateFile, userHome } from './paths.mjs'
@@ -93,12 +95,18 @@ export async function install(options) {
     }
     if (!entry.config) entry.config = applyMcp(host, ctx, options, state)
     entry.skills = installSkills(bundle, host, ctx, options)
+    const rules = installRules(host, ctx, options)
+    const commands = installCommands(host, ctx, options)
+    entry.rules = rules
+    entry.commands = commands
     if (!dryRun) {
       recordHost(state, host.id, {
         bundleVersion: bundle.manifest.version,
         configFile: entry.config.file,
         entry: entry.config.entry,
-        skills: entry.skills.filter((item) => item.action !== 'unchanged')
+        skills: entry.skills.filter((item) => item.action !== 'skipped'),
+        rules: rules.filter((item) => item.action !== 'skipped'),
+        commands: commands.filter((item) => item.action !== 'skipped')
       })
     }
     reports.push(entry)
@@ -185,6 +193,10 @@ export async function doctor(options) {
     try {
       skills = bundleDir ? skillsStatus(host, ctx, options, bundleDir) : skillsStatus(host, ctx, options)
     } catch { skills = [] }
+    let rules = []
+    let commands = []
+    try { rules = rulesStatus(host, ctx, options) } catch { rules = [] }
+    try { commands = commandsStatus(host, ctx, options) } catch { commands = [] }
     const status = statusOf(host)
     report.push({
       host: host.id,
@@ -194,6 +206,17 @@ export async function doctor(options) {
       detected: detected.find((item) => item.id === host.id) ?? null,
       config,
       skills: skills.map(({ name, installed, current, file }) => ({ name, installed, current, file })),
+      rules: rules.map(({ file, installed, current }) => ({ file, installed, current })),
+      commands: commands.map(({ file, name, installed, current }) => ({ file, name, installed, current })),
+      capabilities: {
+        mcp: { supported: capabilitiesOf(host).mcp.kind !== 'none', installed: config.hasEntry, file: config.file },
+        // capabilitiesOf() always normalises skills, so support is inferred from the actual paths.
+        skills: { supported: skills.length > 0, installed: skills.filter((item) => item.installed).length, total: skills.length },
+        rules: { supported: Boolean(capabilitiesOf(host).rules), installed: rules.filter((item) => item.installed).length, total: rules.length, current: rules.every((item) => item.current) },
+        commands: { supported: Boolean(capabilitiesOf(host).commands), installed: commands.filter((item) => item.installed).length, total: commands.length, current: commands.every((item) => item.current) },
+        hooks: { supported: Boolean(capabilitiesOf(host).hooks), installed: (installation?.hooks ?? []).length },
+        native: { available: Boolean(capabilitiesOf(host).native), installHint: host.restartHint }
+      },
       installedVersion: installation?.bundleVersion,
       restartHint: host.restartHint,
       docsUrl: host.docsUrl,
@@ -206,6 +229,8 @@ export async function doctor(options) {
   for (const item of report) {
     if (item.config.exists && !item.config.readable) problems.push(`${item.host} 配置无法解析：${item.config.error}`)
     if (item.installedVersion && !item.config.hasEntry) problems.push(`${item.host} 已安装但配置里找不到条目`)
+    if (item.rules.some((rule) => rule.installed && !rule.current)) problems.push(`${item.host} 规则文件不是最新版本`)
+    if (item.commands.some((command) => command.installed && !command.current)) problems.push(`${item.host} 命令文件不是最新版本`)
   }
   return {
     ok: problems.length === 0,
@@ -237,13 +262,20 @@ export function uninstall(options) {
   const results = []
   for (const host of selected.hosts) {
     const ctx = { platform: process.platform, env: process.env, home: userHome(), appData: appData(), configHome: configHome(), node: 'node', script: '', flags: [], bundleDir: '', dataDir: '' }
-    const config = removeMcp(host, ctx, options)
-    const skills = removeSkills(state.installs[host.id]?.skills, { dryRun })
-    if (!dryRun) forgetHost(state, host.id)
-    results.push({ host: host.id, label: host.label, config, skills })
+    try {
+      const commands = removeCommands(state.installs[host.id]?.commands, { dryRun })
+      const rules = removeRules(state.installs[host.id]?.rules, { dryRun })
+      const skills = removeSkills(state.installs[host.id]?.skills, { dryRun })
+      const config = removeMcp(host, ctx, options)
+      if (!dryRun) forgetHost(state, host.id)
+      results.push({ host: host.id, label: host.label, config, skills, rules, commands })
+    } catch (error) {
+      // One host's conflict must not abort the others or lose its state record.
+      results.push({ host: host.id, label: host.label, error: error.message, code: error.code ?? 'ERROR' })
+    }
   }
   if (!dryRun) writeState(state)
-  return { ok: true, command: 'uninstall', dryRun, hosts: results }
+  return { ok: !results.some((item) => item.error), command: 'uninstall', dryRun, hosts: results }
 }
 
 export function versions() {

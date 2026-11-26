@@ -44,6 +44,7 @@ ModCrafting 给 Codex、Claude Code、Cursor 等外部 Agent 装上 36 个 MCP �
 | CodeBuddy Code | `codebuddy` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
 | GitHub Copilot CLI | `copilot` | ✓ | ✓ | — | — | — | — | 已验证 |
 | Kimi Code CLI | `kimi` | ✓ | — | — | — | — | — | 按文档核对 |
+| Gemini CLI | `gemini` | ✓ | ✓ | ✓ | ✓ | — | ✓ | 按文档核对 |
 | 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
 <!-- hosts:end -->
 

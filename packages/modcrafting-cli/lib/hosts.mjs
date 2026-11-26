@@ -23,6 +23,16 @@ function stdioEntry(ctx, extra = {}) {
   return { command: ctx.node, args: [ctx.script, ...ctx.flags], env: { MODCRAFTING_DATA: ctx.dataDir }, ...extra }
 }
 
+/** Gemini CLI reads MCP servers from ~/.gemini/settings.json. */
+const geminiMcp = {
+  kind: 'json',
+  entryShape: 'mcpServers',
+  paths: (ctx) => [path.join(ctx.home, '.gemini', 'settings.json')],
+  rootKey: ['mcpServers'],
+  createParents: false,
+  entry: (ctx) => stdioEntry(ctx)
+}
+
 export const HOSTS = [
   {
     id: 'codex',
@@ -318,6 +328,34 @@ export const HOSTS = [
     plugin: null,
     detect: { env: ['KIMI_CODE_HOME', 'KIMI_SESSION_ID'], paths: (ctx) => [path.join(ctx.home, '.kimi-code'), path.join(ctx.home, '.kimi')] },
     quirks: ['Kimi 的 skills 目录未验证，只写 MCP 配置']
+  },
+  {
+    id: 'gemini',
+    aliases: ['gemini-cli'],
+    label: 'Gemini CLI',
+    docsUrl: 'https://github.com/google-gemini/gemini-cli',
+    status: 'documented',
+    restartHint: '重启 Gemini CLI 会话',
+    detect: { env: ['GEMINI_CLI', 'GEMINI_HOME'], paths: (ctx) => [path.join(ctx.home, '.gemini')] },
+    quirks: ['父目录不存在时不写配置；扩展包走 Agent-Packs'],
+    // Legacy alias kept for the pre-capability host harness; capabilitiesOf prefers capabilities.mcp.
+    config: geminiMcp,
+    capabilities: {
+      mcp: geminiMcp,
+      skills: { global: (ctx) => [path.join(ctx.home, '.gemini', 'skills')], project: () => '.gemini/skills' },
+      rules: {
+        global: [{ file: (ctx) => path.join(ctx.home, '.gemini', 'GEMINI.md'), block: false }],
+        project: [{ file: () => 'GEMINI.md', block: false }]
+      },
+      commands: {
+        global: (ctx) => path.join(ctx.home, '.gemini', 'commands'),
+        project: () => '.gemini/commands',
+        format: 'toml',
+        createParents: false
+      },
+      hooks: null,
+      native: { kind: 'gemini-extension', template: 'plugins/modcrafting-agent-packs/gemini-cli' }
+    }
   },
   {
     id: 'generic',

@@ -19,6 +19,7 @@
 | CodeBuddy Code | `codebuddy` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
 | GitHub Copilot CLI | `copilot` | ✓ | ✓ | — | — | — | — | 已验证 |
 | Kimi Code CLI | `kimi` | ✓ | — | — | — | — | — | 按文档核对 |
+| Gemini CLI | `gemini` | ✓ | ✓ | ✓ | ✓ | — | ✓ | 按文档核对 |
 | 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
 
 ## 安装与排错
@@ -156,6 +157,15 @@
 - 官方文档：https://moonshotai.github.io/kimi-cli/zh/customization/mcp.html
 - 原生包：无
 - 注意：Kimi 的 skills 目录未验证，只写 MCP 配置
+
+### Gemini CLI (`gemini`)
+
+- 状态：按文档核对
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host gemini`
+- 重启：重启 Gemini CLI 会话
+- 官方文档：https://github.com/google-gemini/gemini-cli
+- 原生包：有（随发布包提供）
+- 注意：父目录不存在时不写配置；扩展包走 Agent-Packs
 
 ### 其它 MCP 客户端 (`generic`)
 
