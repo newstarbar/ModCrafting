@@ -3168,3 +3168,18 @@ git commit -m "chore(release): prepare v0.2.3"
 - **Spec coverage:** 能力描述符（Task 1）、矩阵生成（Task 2、12）、rules/commands/hooks（Task 4、5、7）、Gemini/Kiro 试点（Task 6、7）、剩余 CLI 宿组（Task 9）、剩余 IDE 宿组（Task 10）、Agent Packs（Task 8、10）、Multi-Host 扩展（Task 11）、文档与验证边界（Task 12）、版本与候选包（Task 13）均有对应任务。
 - **Placeholder scan:** 计划中没有 TBD/TODO；版本号、命令、文件路径均为具体值。
 - **Type consistency:** `capabilitiesOf`、`statusOf`、`installRules`、`installCommands`、`installHooks`、`removeRules`、`removeCommands`、`removeHooks`、`stageAgentPacks`、`validateAgentPacks` 的签名在各任务中一致。
+
+---
+
+## 评审遗留（非阻塞，发布后跟进）
+
+以下条目经 Task 7 / Task 8 复审确认不影响合并，记录在此避免遗漏：
+
+- `uninstall` 的 MCP 清理仍按当前 env 重新计算配置路径（`configs.mjs`），未使用 state 里的 `configFile`；对 `KIRO_HOME` 等 env-root 宿主，若卸载时环境变化会在旧 profile 留下条目。建议后续让 `removeMcp` 优先使用 `state.installs[host.id]?.configFile`。
+- Kiro 旧格式 `.kiro.hook` 迁移：仅存在于未发布的 a60920c，reinstall 不清理旧记录；若该提交从未发布可忽略。
+- `hooksStatus` 对目录/symlink 报 `installed:false`，`removeHooks` 对非普通文件静默跳过；建议给 reason 并在 doctor 告警。
+- install 人类输出对 skipped 钩子显示「无变化」，建议与 rules/commands 一起区分「跳过 N 个（原因）」。
+- `hooks.mjs` 与 `commands.mjs`/`rules.mjs` 的 install/remove 循环重复且有分叉，可抽共享 managed-file helper。
+- `docs/hosts.md` 的 Kiro caveat 可补一句：无效 `KIRO_HOME`（盘根/主目录/祖先）会被忽略并回退 `~/.kiro`。
+- Agent Packs：validator 只校验路径末段是否为链接，未检查祖先 junction；模板/shared 无文件白名单，dotfile/未知扩展名会被登记但不扫描 token；starter rules 未防与共享/生成文件重名；URL 剥离为大小写敏感启发式；`packVersion`/`kind`/`hostLabel` 与扩展 JSON 版本未交叉校验。均为防御性收紧项。
+- CI 的 `hosts:test` 已包含 agent-packs 测试，`agent-packs:test` 步骤重复执行（约 0.3s，可接受）；`docs/commands.md` 尚未记录 `agent-packs:*`。
