@@ -1,36 +1,79 @@
 #!/usr/bin/env node
 /** Structural validation for staged Agent Packs. No host login is performed. */
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inside } from '../../packages/modcrafting-cli/lib/paths.mjs'
+import { SKILL_NAMES } from '../../packages/modcrafting-cli/lib/hosts.mjs'
+import { COMMAND_TEMPLATES } from '../../packages/modcrafting-cli/lib/host-commands.mjs'
 import { PACKS } from './pack-registry.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
-const PERSONAL_PATH = /(?:^|[^A-Za-z])[A-Za-z]:[\\/]|\/home\/[^/]+\//
+const PERSONAL_PATH = /(?:^|[^A-Za-z])[A-Za-z]:[\\/]|\/(?:home|Users)\/[^/\\]+\/|\/root\/|\\\\[^\\/\s]+\\[^\\/\s]+/
 const ALLOWED_TOKENS = ['${extensionPath}', '${powerPath}', '${CODEBUDDY_PLUGIN_ROOT}', '<absolute path to a writable data directory>']
-// `{{args}}` is the runtime argument placeholder of TOML host commands; every other token must be rendered.
-const RUNTIME_TOKENS = ['{{args}}']
 const TEXT = /\.(json|md|toml|yaml|yml|txt)$/
 const stripTokens = (text, tokens) => tokens.reduce((value, token) => value.split(token).join(''), text)
 
-function walk(directory, prefix = '') {
+function regularFile(file) {
+  try {
+    return lstatSync(file).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** List ordinary files; junctions/symlinks and special files are reported, never followed. */
+function walk(directory, packId, problems, prefix = '') {
   const files = []
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const file = path.join(directory, entry.name), relative = `${prefix}${entry.name}`
-    if (entry.isDirectory()) files.push(...walk(file, `${relative}/`))
-    else if (entry.isFile()) files.push(relative)
+  for (const name of readdirSync(directory)) {
+    const file = path.join(directory, name), relative = `${prefix}${name}`
+    const stat = lstatSync(file)
+    if (stat.isSymbolicLink()) problems.push(`${packId}: ${relative}: junction/symlink is not allowed`)
+    else if (stat.isDirectory()) files.push(...walk(file, packId, problems, `${relative}/`))
+    else if (stat.isFile()) files.push(relative)
+    else problems.push(`${packId}: ${relative}: not an ordinary file`)
   }
   return files.sort()
 }
 
-function scanText(target, relative, problems) {
+/** Pack manifest keys must be plain relative POSIX paths inside the pack. */
+function manifestKeyProblem(target, key) {
+  if (key === 'pack.json') return 'must not list pack.json itself'
+  if (path.isAbsolute(key) || path.win32.isAbsolute(key)) return 'absolute path'
+  if (key.includes('\\')) return 'backslash'
+  if (key.split('/').some((segment) => !segment || segment === '.' || segment === '..')) return 'empty or dot segment'
+  if (!inside(target, path.resolve(target, key))) return 'escapes the pack directory'
+  return undefined
+}
+
+/** `{{args}}` is the runtime placeholder of known TOML command files only, never of other files. */
+function isTomlCommand(pack, relative) {
+  if (!pack.commands || pack.commands.format !== 'toml') return false
+  return COMMAND_TEMPLATES.some((template) => relative === `${pack.commands.directory}/${template.name}.toml`)
+}
+
+function scanText(pack, target, relative, problems) {
   if (!TEXT.test(relative)) return
   const text = readFileSync(path.join(target, relative), 'utf8')
-  if (stripTokens(text, RUNTIME_TOKENS).includes('{{')) problems.push(`${relative}: unresolved template token`)
+  if (isTomlCommand(pack, relative)) {
+    if (text.includes('$ARGUMENTS')) problems.push(`${relative}: TOML command still contains $ARGUMENTS`)
+  }
+  const remaining = isTomlCommand(pack, relative) ? stripTokens(text, ['{{args}}']) : text
+  if (remaining.includes('{{')) problems.push(`${relative}: unresolved template token`)
   if (!PERSONAL_PATH.test(text)) return
   if (PERSONAL_PATH.test(stripTokens(text, ALLOWED_TOKENS))) problems.push(`${relative}: contains a personal absolute path`)
+}
+
+function checkJson(packId, target, name, problems) {
+  const file = path.join(target, name)
+  if (!regularFile(file)) return
+  try {
+    JSON.parse(readFileSync(file, 'utf8'))
+  } catch (error) {
+    problems.push(`${packId}: ${name} 不是有效 JSON：${error.message}`)
+  }
 }
 
 export function validateAgentPacks(directory) {
@@ -41,20 +84,54 @@ export function validateAgentPacks(directory) {
       problems.push(`${pack.id}: missing directory`)
       continue
     }
-    for (const relative of pack.required) if (!existsSync(path.join(target, relative))) problems.push(`${pack.id}: missing ${relative}`)
+    for (const relative of pack.required) if (!regularFile(path.join(target, relative))) problems.push(`${pack.id}: missing ${relative}`)
+    for (const name of ['gemini-extension.json', 'mcp.json']) checkJson(pack.id, target, name, problems)
     const manifestFile = path.join(target, 'pack.json')
-    if (!existsSync(manifestFile)) {
+    if (!regularFile(manifestFile)) {
       problems.push(`${pack.id}: missing pack.json`)
       continue
     }
-    const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
-    if (manifest.host !== pack.host || !manifest.version || !manifest.install || !manifest.files) problems.push(`${pack.id}: invalid pack.json`)
-    for (const [relative, expected] of Object.entries(manifest.files)) {
-      const file = path.join(target, relative)
-      if (!existsSync(file)) problems.push(`${pack.id}: missing hashed file ${relative}`)
-      else if (sha256(readFileSync(file)) !== expected) problems.push(`${pack.id}: hash mismatch ${relative}`)
+    let manifest
+    try {
+      manifest = JSON.parse(readFileSync(manifestFile, 'utf8'))
+    } catch (error) {
+      problems.push(`${pack.id}: pack.json 不是有效 JSON：${error.message}`)
+      continue
     }
-    for (const relative of walk(target)) scanText(target, relative, problems)
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest) || manifest.host !== pack.host
+      || !manifest.version || !manifest.install || !manifest.files
+      || typeof manifest.files !== 'object' || Array.isArray(manifest.files)) {
+      problems.push(`${pack.id}: invalid pack.json`)
+      continue
+    }
+    const listed = Object.keys(manifest.files)
+    for (const key of listed) {
+      const reason = manifestKeyProblem(target, key)
+      if (reason) problems.push(`${pack.id}: unsafe pack.json key ${JSON.stringify(key)} (${reason})`)
+    }
+    const actualAll = walk(target, pack.id, problems)
+    const actual = actualAll.filter((relative) => relative !== 'pack.json').sort()
+    const registered = [...listed].sort()
+    for (const relative of actual) if (!registered.includes(relative)) problems.push(`${pack.id}: unregistered file ${relative}`)
+    for (const relative of registered) if (!actual.includes(relative)) problems.push(`${pack.id}: missing hashed file ${relative}`)
+    if (JSON.stringify(actual) !== JSON.stringify(registered)) problems.push(`${pack.id}: pack.json files do not cover the staged files exactly`)
+    for (const [relative, expected] of Object.entries(manifest.files)) {
+      if (manifestKeyProblem(target, relative)) continue
+      const file = path.join(target, relative)
+      if (!regularFile(file)) continue
+      if (sha256(readFileSync(file)) !== expected) problems.push(`${pack.id}: hash mismatch ${relative}`)
+    }
+    const runtime = ['dist/mcp-server.js', ...SKILL_NAMES.map((name) => `skills/${name}/SKILL.md`)]
+    if (pack.commands) {
+      for (const template of COMMAND_TEMPLATES) {
+        runtime.push(`${pack.commands.directory}/${template.name}.${pack.commands.format === 'toml' ? 'toml' : 'md'}`)
+      }
+    }
+    for (const relative of runtime) {
+      if (!regularFile(path.join(target, relative))) problems.push(`${pack.id}: missing ${relative}`)
+      else if (!listed.includes(relative)) problems.push(`${pack.id}: ${relative} is not registered in pack.json`)
+    }
+    for (const relative of actualAll) scanText(pack, target, relative, problems)
   }
   if (problems.length) throw new Error(`Agent Packs validation failed:\n- ${problems.join('\n- ')}`)
   return true
