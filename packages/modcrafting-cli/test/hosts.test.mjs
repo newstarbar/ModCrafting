@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { HOSTS } from '../lib/hosts.mjs'
+import { capabilitiesOf } from '../lib/host-capabilities.mjs'
 import { makeBundle, makeHome, run } from './helpers.mjs'
 
 const bundle = makeBundle('hosts')
@@ -15,12 +16,13 @@ function configFileFor(home, host) {
     appData: path.join(home, 'AppData', 'Roaming'),
     configHome: path.join(home, '.config')
   }
-  const candidates = host.config.paths(ctx)
+  const candidates = capabilitiesOf(host).mcp.paths(ctx)
   return candidates[0]
 }
 
 function prepare(home, host) {
-  if (host.config.createParents || !host.config.paths) return
+  const mcp = capabilitiesOf(host).mcp
+  if (mcp.createParents || typeof mcp.paths !== 'function') return
   const file = configFileFor(home, host)
   if (file) fs.mkdirSync(path.dirname(file), { recursive: true })
 }
