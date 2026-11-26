@@ -288,6 +288,89 @@ test('accepts block scalar content containing YAML indicators at indented lines'
   }
 })
 
+test('keeps multiline quoted values inside extensions intact', () => {
+  const originals = [
+    'extensions:\n  other:\n    type: builtin\n    name: other\n    description: "hello\nname: value"\n    enabled: true\n',
+    'extensions:\n  other:\n    type: builtin\n    name: other\n    description: "hello\n    modcrafting-fabric:\n    type: stdio\n    "\n    enabled: true\n'
+  ]
+  for (const original of originals) {
+    const next = upsertGooseExtension(original, values)
+    assert.equal(next.startsWith(original), true)
+    assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+    assert.equal(gooseHasExtension(next), true)
+    assert.equal(upsertGooseExtension(next, values), next)
+    assert.equal(removeGooseExtension(next), original)
+  }
+})
+
+test('keeps extensions text inside a multiline quoted root value opaque', () => {
+  const original = 'KEY: "hello\nextensions:\n  other: {}\n"\n'
+  const next = upsertGooseExtension(original, values)
+  assert.equal(next, `${original}${renderGooseExtension(values)}\n`)
+  assert.equal(gooseHasExtension(next), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+  // remove keeps the real, now-empty section header, as with other appended configs.
+  assert.equal(removeGooseExtension(next), `${original}extensions:\n`)
+})
+
+test('finds a real extensions section after a multiline quoted value', () => {
+  const original = 'KEY: "hello\n  world"\nextensions:\n  other:\n    type: stdio\n'
+  const next = upsertGooseExtension(original, values)
+  assert.equal(next.startsWith(original), true)
+  assert.match(next, /world"\nextensions:\n  other:\n    type: stdio\n+ {2}modcrafting-fabric:/)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), original)
+})
+
+test('ignores column-zero flow continuations inside the extensions section', () => {
+  const original = 'extensions:\n  other:\n    args: [\n"foo"\n]\n    type: stdio\n'
+  const next = upsertGooseExtension(original, values)
+  assert.equal(next.startsWith(original), true)
+  assert.match(next, /\]\n    type: stdio\n+ {2}modcrafting-fabric:/)
+  assert.equal(gooseHasExtension(next), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), original)
+})
+
+test('treats quotes and managed-looking keys inside block scalars as data', () => {
+  for (const marker of ['|', '>']) {
+    const original = `extensions:\n  other: ${marker}\n    "unclosed\n    modcrafting-fabric:\n  later:\n    type: stdio\n`
+    const next = upsertGooseExtension(original, values)
+    assert.equal(next.startsWith(original), true)
+    assert.match(next, /later:\n {4}type: stdio\n+ {2}modcrafting-fabric:/)
+    assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+    assert.equal(gooseHasExtension(next), true)
+    assert.equal(upsertGooseExtension(next, values), next)
+    assert.equal(removeGooseExtension(next), original)
+  }
+})
+
+test('treats block scalars after an explicit-key value indicator as data', () => {
+  const original = 'extensions:\n  other:\n  - ? key\n    : |\n      "unclosed\n  later:\n    type: stdio\n'
+  const next = upsertGooseExtension(original, values)
+  assert.equal(next.startsWith(original), true)
+  assert.match(next, /later:\n {4}type: stdio\n+ {2}modcrafting-fabric:/)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(gooseHasExtension(next), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), original)
+})
+
+test('refuses a document marker inside a multiline quoted scalar', () => {
+  assertUnsafeYaml('KEY: "hello\n---\nworld"\n')
+  assertUnsafeYaml("KEY: 'hello\n---\nworld'\n")
+})
+
+test('refuses trailing content after a multiline quoted value closes', () => {
+  assertUnsafeYaml('KEY: "hello\nworld" extra\n')
+})
+
+test('refuses scalar values directly under extensions', () => {
+  assertUnsafeYaml('extensions:\n  |\n    text\n')
+  assertUnsafeYaml('extensions:\n  foo\n')
+  assertUnsafeYaml('extensions:\n  "foo"\n')
+})
+
 test('refuses anchored, tagged and explicit managed keys after a sibling', () => {
   const bad = [
     'extensions:\n  other:\n    type: stdio\n  &mc modcrafting-fabric:\n    type: stdio\n',

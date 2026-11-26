@@ -192,41 +192,177 @@ function scanFlowLine(line, start, state) {
   return { depth, quote }
 }
 
-/** Classify a key's value, allowing indentationless sequence and flow values. */
-function keyValueState(line, parsed) {
-  const raw = line.slice(parsed.colon + 1)
-  const spaces = /^[ \t]*/.exec(raw)[0].length
-  const value = raw.slice(spaces)
-  const none = { pending: false, block: false, flow: { depth: 0, quote: null } }
-  if (!value || value.startsWith('#')) return { ...none, pending: true }
-  if (value.startsWith('[') || value.startsWith('{')) {
-    return { ...none, flow: scanFlowLine(line, parsed.colon + 1 + spaces, { depth: 0, quote: null }) }
-  }
-  if (value.startsWith('|') || value.startsWith('>')) return { ...none, block: true }
-  return none
+function indentOf(line) {
+  return /^ */.exec(line)[0].length
 }
 
-function assertNoDocumentMarker(line) {
-  if (/^[ \t]/.test(line)) return
-  if (DOCUMENT_END.test(line)) throw conflict('Goose config.yaml 包含文档结束标记，安装器无法安全定位。')
-  if (DOCUMENT_START.test(line)) throw conflict('Goose config.yaml 包含多个文档或位于内容之后的 --- 标记，安装器无法安全定位。')
+/** Skip spaces and tabs from index. */
+function skipSpaces(text, index) {
+  while (text[index] === ' ' || text[index] === '\t') index += 1
+  return index
+}
+
+/** Skip spaces and leading YAML anchor/tag properties. */
+function skipNodeProperties(text, index) {
+  let next = index
+  for (;;) {
+    next = skipSpaces(text, next)
+    if (text[next] !== '&' && text[next] !== '!') return next
+    next += 1
+    while (next < text.length && text[next] !== ' ' && text[next] !== '\t') next += 1
+  }
+}
+
+/** Strip sequence dashes and an optional explicit-key marker from a logical line. */
+function stripNodePrefix(content) {
+  let text = content
+  let sequence = false
+  for (;;) {
+    if (text[0] !== '-' || (text.length > 1 && text[1] !== ' ' && text[1] !== '\t')) break
+    sequence = true
+    text = text.slice(skipSpaces(text, 1))
+  }
+  if (text[0] === '?' && (text.length === 1 || text[1] === ' ' || text[1] === '\t')) {
+    text = text.slice(skipSpaces(text, 1))
+  }
+  return { text, sequence }
+}
+
+/** Scan inside an already-open quoted scalar; report the closing quote if present. */
+function scanQuotedText(text, start, quote) {
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index]
+    if (quote === 'double') {
+      if (char === '\\') {
+        index += 1
+        continue
+      }
+      if (char === '"') return { closed: true, end: index + 1 }
+      continue
+    }
+    if (char !== "'") continue
+    if (text[index + 1] === "'") {
+      index += 1
+      continue
+    }
+    return { closed: true, end: index + 1 }
+  }
+  return { closed: false }
+}
+
+/** After a multiline quoted scalar closes, only whitespace or a comment may follow. */
+function assertQuotedTail(line, end) {
+  const index = skipSpaces(line, end)
+  if (index < line.length && line[index] !== '#') {
+    throw conflict('Goose config.yaml 的多行引号标量闭合后还有内容，安装器无法安全定位。')
+  }
+}
+
+/** Inspect a mapping value after its colon and open a data state if needed. */
+function valueState(valueText, lineIndent) {
+  const index = skipNodeProperties(valueText, 0)
+  if (index >= valueText.length || valueText[index] === '#') return null
+  const char = valueText[index]
+  if (char === '[' || char === '{') {
+    const state = scanFlowLine(valueText, index, { depth: 0, quote: null })
+    return state.depth > 0 ? { type: 'flow', ...state } : null
+  }
+  if (char === '"' || char === "'") {
+    const quote = char === '"' ? 'double' : 'single'
+    if (scanQuotedText(valueText, index + 1, quote).closed) return null
+    return { type: 'quote', quote }
+  }
+  if (char === '|' || char === '>') return { type: 'block', indent: lineIndent }
+  return null
+}
+
+/** Inspect a structural line and open a multiline flow, quote or block scalar state. */
+function contentState(line) {
+  const lineIndent = indentOf(line)
+  const { text, sequence } = stripNodePrefix(line.slice(lineIndent))
+  if (!text) return null
+  const start = skipNodeProperties(text, 0)
+  if (start >= text.length || text[start] === '#') return null
+  const rest = text.slice(start)
+  const char = rest[0]
+  if (char === '[' || char === '{') {
+    const state = scanFlowLine(rest, 0, { depth: 0, quote: null })
+    return state.depth > 0 ? { type: 'flow', ...state } : null
+  }
+  if (char === '|' || char === '>') return { type: 'block', indent: lineIndent }
+  if (char === ':' && (rest.length === 1 || rest[1] === ' ' || rest[1] === '\t')) {
+    return valueState(rest.slice(1), lineIndent)
+  }
+  const parsed = parseMappingKey(rest)
+  if (parsed) return valueState(rest.slice(parsed.colon + 1), lineIndent)
+  if (char !== '"' && char !== "'") return null
+  const quote = char === '"' ? 'double' : 'single'
+  if (scanQuotedText(rest, 1, quote).closed) return null
+  if (!sequence && lineIndent <= 2) {
+    throw conflict('Goose config.yaml 的多行引号键或标量位于顶层或 extensions 子项，安装器无法安全定位。')
+  }
+  return { type: 'quote', quote }
+}
+
+/**
+ * Mark continuation lines of multiline quoted scalars, flow collections and
+ * block scalars. Structural lines stay false so callers can locate keys safely.
+ */
+function scanDocumentStructure(lines) {
+  const data = lines.map(() => false)
+  let documentStart = false
+  let contentSeen = false
+  let state = null
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
+    if (DOCUMENT_END.test(line)) throw conflict('Goose config.yaml 包含文档结束标记，安装器无法安全定位。')
+    if (DOCUMENT_START.test(line)) {
+      if (documentStart || contentSeen) throw conflict('Goose config.yaml 包含多个文档或位于内容之后的 --- 标记，安装器无法安全定位。')
+      documentStart = true
+      continue
+    }
+    if (state?.type === 'block') {
+      if (!line.trim() || indentOf(line) > state.indent) {
+        data[index] = true
+        continue
+      }
+      state = null
+    } else if (state?.type === 'flow') {
+      data[index] = true
+      const scan = scanFlowLine(line, 0, state)
+      state = scan.depth > 0 ? { type: 'flow', ...scan } : null
+      continue
+    } else if (state?.type === 'quote') {
+      data[index] = true
+      const closing = scanQuotedText(line, 0, state.quote)
+      if (closing.closed) {
+        assertQuotedTail(line, closing.end)
+        state = null
+      }
+      continue
+    }
+    if (!line.trim() || line.trimStart().startsWith('#')) continue
+    contentSeen = true
+    state = contentState(line)
+  }
+  if (state?.type === 'flow' || state?.type === 'quote') {
+    throw conflict('Goose config.yaml 的多行引号或 flow 结构未闭合，安装器无法安全定位。')
+  }
+  return { data }
 }
 
 /**
  * Refuse documents whose root is not a block mapping. Appending an extensions
  * block to a scalar, sequence or flow root, or to a multi-document file, would
- * create invalid YAML. Indentationless sequence/flow values and block scalars
- * are tracked so legal configurations are not rejected.
+ * create invalid YAML. Data lines are skipped so multiline values stay opaque.
  */
-function assertBlockMappingRoot(lines) {
+function assertBlockMappingRoot(lines, data) {
   const extensionLines = []
-  let documentStart = false
   let contentSeen = false
   let mappingSeen = false
   let pendingEmpty = false
   let sequence = false
-  let blockScalar = false
-  let flow = { depth: 0, quote: null }
 
   const applyKey = (line, index) => {
     const parsed = parseMappingKey(line)
@@ -237,32 +373,16 @@ function assertBlockMappingRoot(lines) {
       }
       extensionLines.push(index)
     }
-    const state = keyValueState(line, parsed)
-    pendingEmpty = state.pending
+    const raw = line.slice(parsed.colon + 1)
+    pendingEmpty = !raw.trim() || /^[ \t]*#/.test(raw)
     sequence = false
-    blockScalar = state.block
-    flow = state.flow
   }
 
   for (let index = 0; index < lines.length; index += 1) {
+    if (data[index]) continue
     const line = lines[index]
-    if (blockScalar) {
-      if (!line.trim() || /^[ \t]/.test(line)) continue
-      blockScalar = false
-    }
-    if (flow.depth > 0) {
-      assertNoDocumentMarker(line)
-      flow = scanFlowLine(line, 0, flow)
-      if (flow.depth === 0) pendingEmpty = false
-      continue
-    }
+    if (DOCUMENT_START.test(line)) continue
     if (!line.trim() || line.trimStart().startsWith('#')) continue
-    if (DOCUMENT_END.test(line)) throw conflict('Goose config.yaml 包含文档结束标记，安装器无法安全定位。')
-    if (DOCUMENT_START.test(line)) {
-      if (documentStart || contentSeen) throw conflict('Goose config.yaml 包含多个文档或位于内容之后的 --- 标记，安装器无法安全定位。')
-      documentStart = true
-      continue
-    }
     if (/^[ \t]/.test(line)) {
       if (!contentSeen) throw conflict('Goose config.yaml 的顶层不是块状映射，安装器无法安全定位。')
       pendingEmpty = false
@@ -288,7 +408,6 @@ function assertBlockMappingRoot(lines) {
     mappingSeen = true
     applyKey(line, index)
   }
-  if (flow.depth > 0 || flow.quote !== null) throw conflict('Goose config.yaml 的 flow 结构未闭合，安装器无法安全定位。')
   if (contentSeen && !mappingSeen) throw conflict('Goose config.yaml 的顶层不是块状映射，安装器无法安全定位。')
   return extensionLines
 }
@@ -319,7 +438,8 @@ function nextContentIndent(lines, start, end) {
  */
 function locate(body) {
   const lines = body.split('\n')
-  const extensionLines = assertBlockMappingRoot(lines)
+  const { data } = scanDocumentStructure(lines)
+  const extensionLines = assertBlockMappingRoot(lines, data)
   if (extensionLines.length > 1) throw conflict('Goose config.yaml 里有多个顶层 extensions 键，安装器无法安全定位。')
   if (!extensionLines.length) return { lines, section: undefined, header: undefined }
 
@@ -327,12 +447,19 @@ function locate(body) {
   let end = lines.length
   for (let index = start; index < lines.length; index += 1) {
     // Column-0 comments belong to the section, so a second key after them is still seen.
-    if (/^\S/.test(lines[index]) && !lines[index].startsWith('#')) {
+    if (!data[index] && /^\S/.test(lines[index]) && !lines[index].startsWith('#')) {
       end = index
       break
     }
   }
-  const firstContent = lines.slice(start, end).find((line) => line.trim() && !line.trimStart().startsWith('#'))
+  let firstContent
+  for (let index = start; index < end; index += 1) {
+    if (data[index]) continue
+    const line = lines[index]
+    if (!line.trim() || line.trimStart().startsWith('#')) continue
+    firstContent = line
+    break
+  }
   if (firstContent) {
     const content = firstContent.trim()
     if (/^[\[{&*]/.test(content)) {
@@ -341,18 +468,22 @@ function locate(body) {
     if (content.startsWith('-') || content.startsWith('?')) {
       throw conflict('Goose config.yaml 的 extensions 使用了序列或复杂键，安装器无法安全定位。')
     }
+    if (!parseMappingKey(content)) {
+      throw conflict('Goose config.yaml 的 extensions 不是块状映射，安装器无法安全定位。')
+    }
     // A sibling must sit at exactly two spaces; other indents make our insertion invalid YAML.
-    if (/^ */.exec(firstContent)[0].length !== 2) {
+    if (indentOf(firstContent) !== 2) {
       throw conflict('Goose config.yaml 的 extensions 子项缩进不是 2 空格，安装器无法安全插入条目。')
     }
   }
 
   const headers = []
   for (let index = start; index < end; index += 1) {
+    if (data[index]) continue
     const line = lines[index]
     const trimmed = line.trimStart()
     if (!trimmed || trimmed.startsWith('#')) continue
-    const indent = /^ */.exec(line)[0].length
+    const indent = indentOf(line)
     // Nested values mentioning the server name cannot collide with our sibling key.
     if (indent > 2) continue
     // Anchors, aliases, tags and explicit keys can hide any name at sibling depth.
@@ -372,6 +503,10 @@ function locate(body) {
   const header = headers[0]
   let blockEnd = header + 1
   while (blockEnd < end) {
+    if (data[blockEnd]) {
+      blockEnd += 1
+      continue
+    }
     const line = lines[blockEnd]
     const trimmed = line.trimStart()
     if (!trimmed) {
