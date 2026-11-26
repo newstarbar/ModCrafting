@@ -3,7 +3,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { CliError, EXIT, cliVersion } from './args.mjs'
 import { HOSTS, resolveHost } from './hosts.mjs'
-import { capabilitiesOf, statusOf } from './host-capabilities.mjs'
+import { capabilitiesOf, legacyVerifiedOf, statusOf } from './host-capabilities.mjs'
 import { detectHosts, selectHosts } from './detect.mjs'
 import { applyMcp, buildContext, configStatus, removeMcp, snippet } from './configs.mjs'
 import { installSkills, removeSkills, skillsStatus } from './skills.mjs'
@@ -77,7 +77,7 @@ export async function install(options) {
       continue
     }
     const status = statusOf(host)
-    const entry = { host: host.id, label: host.label, restartHint: host.restartHint, verified: status === 'verified' ? 'yes' : status === 'documented' ? 'partial' : 'no', status }
+    const entry = { host: host.id, label: host.label, restartHint: host.restartHint, verified: legacyVerifiedOf(status), status }
     if (capabilitiesOf(host).mcp.kind === 'cli' || options.flags.has('delegate')) {
       const delegated = dryRun ? undefined : tryDelegate(host, ctx, options)
       if (delegated) {
@@ -86,7 +86,7 @@ export async function install(options) {
         entry.config = { action: 'delegated', file: delegated.command }
       } else if (capabilitiesOf(host).mcp.kind === 'cli') {
         throw new CliError(
-          `没有找到 ${host.id} 命令。请先安装并登录 ${host.label}，然后重试：\n  ${host.plugin?.install ?? ''}`,
+          `没有找到 ${host.id} 命令。请先安装并登录 ${host.label}，然后重试：\n  ${capabilitiesOf(host).native?.install ?? ''}`,
           { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED }
         )
       }
@@ -189,7 +189,7 @@ export async function doctor(options) {
     report.push({
       host: host.id,
       label: host.label,
-      verified: status === 'verified' ? 'yes' : status === 'documented' ? 'partial' : 'no',
+      verified: legacyVerifiedOf(status),
       status,
       detected: detected.find((item) => item.id === host.id) ?? null,
       config,

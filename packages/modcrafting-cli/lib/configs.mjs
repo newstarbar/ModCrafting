@@ -135,7 +135,7 @@ export function applyMcp(host, ctx, options, state) {
   const config = configOf(host)
   if (config.kind === 'cli') {
     throw new CliError(
-      `${host.label} 必须通过官方命令安装：\n  ${host.native?.install ?? host.plugin?.install ?? ''}\n然后重启宿主。`,
+      `${host.label} 必须通过官方命令安装：\n  ${capabilitiesOf(host).native?.install ?? ''}\n然后重启宿主。`,
       { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED }
     )
   }
