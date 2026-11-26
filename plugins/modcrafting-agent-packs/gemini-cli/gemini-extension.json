@@ -1,0 +1,12 @@
+{
+  "name": "modcrafting-fabric",
+  "version": "{{VERSION}}",
+  "mcpServers": {
+    "modcrafting-fabric": {
+      "command": "node",
+      "args": ["${extensionPath}/dist/mcp-server.js"],
+      "env": { "MODCRAFTING_DATA": "${extensionPath}/.data" }
+    }
+  },
+  "contextFileName": "GEMINI.md"
+}

@@ -63,6 +63,12 @@ jobs:
         run: pnpm run workbuddy:stage
       - name: Verify WorkBuddy package, hooks and packaged config
         run: pnpm run workbuddy:smoke
+      - name: Stage Agent Packs
+        run: pnpm run agent-packs:stage
+      - name: Validate Agent Packs
+        run: pnpm run agent-packs:validate
+      - name: Test Agent Pack generation
+        run: pnpm run agent-packs:test
       - name: Check offline Fabric-Bench verdicts and error codes
         run: pnpm run bench:fabric
       - name: Build portable Bench commands without running Minecraft
