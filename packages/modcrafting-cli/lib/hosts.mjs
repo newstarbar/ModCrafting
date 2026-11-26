@@ -360,7 +360,10 @@ export const HOSTS = [
     status: 'documented',
     restartHint: '重启 Kiro 会话',
     detect: { env: ['KIRO_HOME', 'KIRO_SESSION'], paths: (ctx) => [path.join(ctx.home, '.kiro')] },
-    quirks: ['钩子默认不装；--hooks 才写入 agentSpawn 提醒'],
+    quirks: [
+      '钩子默认不装；--hooks 写入全局 SessionStart 提醒（仅 IDE 会话启动时触发）',
+      'MCP 与 steering 只写入已存在的 ~/.kiro/settings 与 ~/.kiro/steering；全新安装请先启动一次 Kiro'
+    ],
     capabilities: {
       mcp: {
         kind: 'json',
@@ -378,14 +381,20 @@ export const HOSTS = [
       commands: null,
       hooks: {
         global: [{
-          file: (ctx) => path.join(ctx.home, '.kiro', 'hooks', 'modcrafting-session.kiro.hook'),
+          file: (ctx) => path.join(ctx.home, '.kiro', 'hooks', 'modcrafting-session.json'),
           createParents: true,
           content: `${JSON.stringify({
-            name: 'ModCrafting Session Start',
-            version: '1.0.0',
-            description: 'Remind the agent to create or resume a ModCrafting session.',
-            when: { type: 'agentSpawn' },
-            then: { type: 'askAgent', prompt: '在调用 ModCrafting 工具前，先创建或恢复 modcrafting_session，并确认 sessionId。' }
+            version: 'v1',
+            hooks: [{
+              name: 'modcrafting-session',
+              trigger: 'SessionStart',
+              action: {
+                type: 'agent',
+                prompt: '在调用 ModCrafting 工具前，先创建或恢复 modcrafting_session，并确认 sessionId。'
+              },
+              enabled: true,
+              description: 'Remind the agent to create or resume a ModCrafting session.'
+            }]
           }, null, 2)}\n`
         }],
         project: []

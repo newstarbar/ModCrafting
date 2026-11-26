@@ -118,7 +118,7 @@ export const HELP = `ModCrafting Fabric 安装器
   modcrafting help
 
 宿主（--host）：codex claude cursor devin devin-desktop opencode pi zcode dsh
-                qoder trae workbuddy codebuddy copilot kimi generic
+                qoder trae workbuddy codebuddy copilot kimi gemini kiro generic
 
 获取 bundle：
   --from-zip <file>        从本地 ZIP 安装（离线包/QQ 群包）
@@ -135,7 +135,7 @@ export const HELP = `ModCrafting Fabric 安装器
   --config-path <file>     generic 宿主的配置文件路径
   --node <path>            覆盖写入配置的 node 可执行文件
   --data-root <abs>        覆盖 MODCRAFTING_DATA（默认 ~/.modcrafting/data/<host>）
-  --hooks                  安装宿主可选钩子（当前仅 Kiro，默认关闭）
+  --hooks                  安装宿主可选钩子（当前仅 Kiro 全局，默认关闭）
   --project                技能、规则与命令装到当前项目的项目级目录
 
 退出码：0 成功｜1 用法错误｜2 宿主歧义或未检测到｜3 配置冲突｜4 下载或校验失败｜5 宿主不支持

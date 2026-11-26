@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { makeHome } from './helpers.mjs'
+import { HOSTS } from '../lib/hosts.mjs'
 import { backupsDir } from '../lib/paths.mjs'
 import { installHooks, removeHooks, hooksStatus } from '../lib/hooks.mjs'
 
@@ -141,4 +142,36 @@ test('hosts without a hooks capability install and report nothing', () => {
   const plain = hookHost('hooks-none', null)
   assert.deepEqual(installHooks(plain, ctx(home), hooked), [])
   assert.deepEqual(hooksStatus(plain, ctx(home), hooked), [])
+})
+
+test('returned records keep the declaration order across skipped and written hooks', () => {
+  const home = makeHome('hooks-order')
+  const missing = path.join(home, 'missing', 'a.json')
+  const present = path.join(home, 'present', 'b.json')
+  fs.mkdirSync(path.dirname(present), { recursive: true })
+  const hooksHost = hookHost('hooks-order', { global: [entry(missing), entry(present)], project: [] })
+  const result = installHooks(hooksHost, ctx(home), hooked)
+  assert.deepEqual(result.map((item) => item.action), ['skipped', 'created'])
+  assert.deepEqual(result.map((item) => item.file), [missing, present])
+  assert.equal(fs.existsSync(missing), false)
+  assert.equal(fs.existsSync(present), true)
+})
+
+test('a modified hook is kept on removal with the edit reason', () => {
+  const home = makeHome('hooks-modified'), file = path.join(home, 'hook.json')
+  const hooksHost = hookHost('hooks-modified', { global: [entry(file)], project: [] })
+  const records = installHooks(hooksHost, ctx(home), hooked)
+  fs.writeFileSync(file, 'changed\n')
+  const result = removeHooks(records)
+  assert.equal(result.removed.length, 0)
+  assert.equal(result.kept.length, 1)
+  assert.match(result.kept[0].reason, /文件已被修改/)
+  assert.equal(fs.readFileSync(file, 'utf8'), 'changed\n')
+})
+
+test('kiro has no project hook, so --hooks --project installs nothing', () => {
+  const home = makeHome('hooks-kiro-project')
+  const kiro = HOSTS.find((host) => host.id === 'kiro')
+  assert.deepEqual(installHooks(kiro, ctx(home), projectOptions), [])
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks')), false)
 })

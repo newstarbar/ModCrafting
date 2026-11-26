@@ -175,7 +175,7 @@
 - 重启：重启 Kiro 会话
 - 官方文档：https://kiro.dev/docs
 - 原生包：有（随发布包提供）
-- 注意：钩子默认不装；--hooks 才写入 agentSpawn 提醒
+- 注意：钩子默认不装；--hooks 写入全局 SessionStart 提醒（仅 IDE 会话启动时触发）；MCP 与 steering 只写入已存在的 ~/.kiro/settings 与 ~/.kiro/steering；全新安装请先启动一次 Kiro
 
 ### 其它 MCP 客户端 (`generic`)
 

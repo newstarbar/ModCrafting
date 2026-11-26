@@ -269,7 +269,7 @@ export async function doctor(options) {
     if (item.capabilities.hooks.error) problems.push(`${item.host} 钩子状态无法读取：${item.capabilities.hooks.error}`)
     if (item.rules.some((rule) => rule.installed && !rule.current)) problems.push(`${item.host} 规则文件不是最新版本`)
     if (item.commands.some((command) => command.installed && !command.current)) problems.push(`${item.host} 命令文件不是最新版本`)
-    if (item.hooks.some((hook) => hook.installed && !hook.current)) problems.push(`${item.host} 钩子文件不是最新版本`)
+    if (item.hooks.some((hook) => hook.installed && !hook.current)) problems.push(`${item.host} 钩子文件不是最新版本（运行 install --host ${item.host} --hooks 更新）`)
   }
   return {
     ok: problems.length === 0,

@@ -18,32 +18,33 @@ function resolveFile(entry, ctx) {
   return path.resolve(value)
 }
 
-function contentOf(entry) {
-  return typeof entry.content === 'function' ? entry.content() : entry.content
-}
-
 export function installHooks(host, ctx, options) {
   if (!options.flags.has('hooks')) return []
   const dryRun = options.flags.has('dry-run')
-  const records = []
   // Pass 1: validate and render every hook before touching disk. A refused
   // target (symlink, hard link, directory) must not leave a partial install.
-  const planned = []
+  // One slot per declared hook keeps skipped records in declaration order.
+  const slots = []
   for (const entry of entries(host, options)) {
     const file = resolveFile(entry, ctx)
     const parent = path.dirname(file)
     if (!exists(parent) && entry.createParents !== true && entry.scope === 'global') {
-      records.push({ file, scope: entry.scope, action: 'skipped', reason: `目录不存在：${parent}` })
+      slots.push({ record: { file, scope: entry.scope, action: 'skipped', reason: `目录不存在：${parent}` } })
       continue
     }
     assertWritablePath(file)
-    const text = contentOf(entry)
+    const text = entry.content
     const existing = readText(file)
     const action = !existing.exists ? 'created' : existing.text === text ? 'unchanged' : 'updated'
-    planned.push({ file, text, existing, action, record: { file, scope: entry.scope, sha256: sha256(Buffer.from(text)), action } })
+    slots.push({ text, existing, action, record: { file, scope: entry.scope, sha256: sha256(Buffer.from(text)), action } })
   }
   // Pass 2: write.
-  for (const item of planned) {
+  const records = []
+  for (const item of slots) {
+    if (item.record.action === 'skipped') {
+      records.push(item.record)
+      continue
+    }
     if (dryRun) {
       records.push({ ...item.record, preview: item.text })
       continue
@@ -53,9 +54,9 @@ export function installHooks(host, ctx, options) {
       records.push(item.record)
       continue
     }
-    ensureDir(path.dirname(item.file))
-    if (item.existing.exists) backupFile(item.file, path.join(backupsDir(), host.id))
-    atomicWrite(item.file, item.text)
+    ensureDir(path.dirname(item.record.file))
+    if (item.existing.exists) backupFile(item.record.file, path.join(backupsDir(), host.id))
+    atomicWrite(item.record.file, item.text)
     records.push(item.record)
   }
   return records
@@ -92,6 +93,6 @@ export function hooksStatus(host, ctx, options) {
     const file = resolveFile(entry, ctx)
     const stat = statSafe(file)
     const installed = Boolean(stat?.isFile())
-    return { file, scope, installed, current: installed && sha256(fs.readFileSync(file)) === sha256(Buffer.from(contentOf(entry))) }
+    return { file, scope, installed, current: installed && sha256(fs.readFileSync(file)) === sha256(Buffer.from(entry.content)) }
   })
 }

@@ -37,6 +37,11 @@ export function renderHuman(result) {
         const changed = commands.filter((item) => item.action === 'created' || item.action === 'updated').length
         out.push(`  命令：${changed ? `${changed} 个变更` : '无变化'}`)
       }
+      const hooks = host.hooks ?? []
+      if (hooks.length) {
+        const changes = hooks.filter((item) => item.action === 'created' || item.action === 'updated').length
+        out.push(`  钩子：${changes ? `${changes} 个变更` : '无变化'}`)
+      }
       if (host.restartHint) out.push(`  下一步：${host.restartHint}`)
     }
     out.push('')
@@ -60,6 +65,12 @@ export function renderHuman(result) {
         out.push(`  规则：保留 ${host.rules.kept.length} 个${reasons ? `（${reasons}）` : ''}`)
       }
       if (host.commands?.removed.length) out.push(`  命令：删除 ${host.commands.removed.length} 个`)
+      if (host.hooks?.removed.length) out.push(`  钩子：删除 ${host.hooks.removed.length} 个`)
+      const keptHooks = host.hooks?.kept ?? []
+      if (keptHooks.length) {
+        const reasons = [...new Set(keptHooks.map((item) => item.reason).filter(Boolean))].join('；')
+        out.push(`  钩子：保留 ${keptHooks.length} 个${reasons ? `（${reasons}）` : ''}`)
+      }
     }
     return out.join('\n')
   }

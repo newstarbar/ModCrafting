@@ -1483,7 +1483,10 @@ export function hooksStatus(host, ctx, options) {
     status: 'documented',
     restartHint: '重启 Kiro 会话',
     detect: { env: ['KIRO_HOME', 'KIRO_SESSION'], paths: (ctx) => [path.join(ctx.home, '.kiro')] },
-    quirks: ['钩子默认不装；--hooks 才写入 agentSpawn 提醒'],
+    quirks: [
+      '钩子默认不装；--hooks 写入全局 SessionStart 提醒（仅 IDE 会话启动时触发）',
+      'MCP 与 steering 只写入已存在的 ~/.kiro/settings 与 ~/.kiro/steering；全新安装请先启动一次 Kiro'
+    ],
     capabilities: {
       mcp: {
         kind: 'json',
@@ -1501,14 +1504,20 @@ export function hooksStatus(host, ctx, options) {
       commands: null,
       hooks: {
         global: [{
-          file: (ctx) => path.join(ctx.home, '.kiro', 'hooks', 'modcrafting-session.kiro.hook'),
+          file: (ctx) => path.join(ctx.home, '.kiro', 'hooks', 'modcrafting-session.json'),
           createParents: true,
           content: `${JSON.stringify({
-            name: 'ModCrafting Session Start',
-            version: '1.0.0',
-            description: 'Remind the agent to create or resume a ModCrafting session.',
-            when: { type: 'agentSpawn' },
-            then: { type: 'askAgent', prompt: '在调用 ModCrafting 工具前，先创建或恢复 modcrafting_session，并确认 sessionId。' }
+            version: 'v1',
+            hooks: [{
+              name: 'modcrafting-session',
+              trigger: 'SessionStart',
+              action: {
+                type: 'agent',
+                prompt: '在调用 ModCrafting 工具前，先创建或恢复 modcrafting_session，并确认 sessionId。'
+              },
+              enabled: true,
+              description: 'Remind the agent to create or resume a ModCrafting session.'
+            }]
           }, null, 2)}\n`
         }],
         project: []
@@ -1567,7 +1576,7 @@ import { installHooks, removeHooks, hooksStatus } from './hooks.mjs'
 在 `args.mjs` 的 `BOOLEAN` 集合加入 `'hooks'`，并在 `HELP` 的「写入控制」中加入：
 
 ```
-  --hooks                  安装宿主可选钩子（当前仅 Kiro，默认关闭）
+  --hooks                  安装宿主可选钩子（当前仅 Kiro 全局，默认关闭）
 ```
 
 - [ ] **Step 6: 扩展 Kiro 测试**
@@ -1582,13 +1591,13 @@ test('kiro installs steering and optional hook', () => {
   const first = run(['install', '--host', 'kiro', '--bundle-dir', bundle, '--json'], { home })
   assert.equal(first.status, 0, first.stderr)
   assert.equal(fs.existsSync(path.join(home, '.kiro', 'steering', 'modcrafting.md')), true)
-  assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks', 'modcrafting-session.kiro.hook')), false)
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks', 'modcrafting-session.json')), false)
   const hooked = run(['install', '--host', 'kiro', '--bundle-dir', bundle, '--hooks', '--json'], { home })
   assert.equal(hooked.status, 0, hooked.stderr)
-  assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks', 'modcrafting-session.kiro.hook')), true)
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks', 'modcrafting-session.json')), true)
   const removed = run(['uninstall', '--host', 'kiro', '--json'], { home })
   assert.equal(removed.status, 0, removed.stderr)
-  assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks', 'modcrafting-session.kiro.hook')), false)
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'hooks', 'modcrafting-session.json')), false)
 })
 ```
 
@@ -2961,7 +2970,7 @@ export function renderInstallTable(hosts = HOSTS) {
 在命令表加入一行：
 
 ```markdown
-| `install --hooks` | 安装宿主可选钩子（当前仅 Kiro，默认关闭） |
+| `install --hooks` | 安装宿主可选钩子（当前仅 Kiro 全局，默认关闭） |
 ```
 
 运行：
