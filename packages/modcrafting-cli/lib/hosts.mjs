@@ -7,6 +7,7 @@
  * directory already exists, and the installer never guesses a deep path.
  */
 import path from 'node:path'
+import { inside } from './paths.mjs'
 
 export const SERVER_NAME = 'modcrafting-fabric'
 export const SKILL_NAMES = ['modcrafting-start', 'fabric-mod-development', 'fabric-game-validation']
@@ -23,10 +24,15 @@ function stdioEntry(ctx, extra = {}) {
   return { command: ctx.node, args: [ctx.script, ...ctx.flags], env: { MODCRAFTING_DATA: ctx.dataDir }, ...extra }
 }
 
-/** Kiro requires KIRO_HOME to be absolute; a relative value falls back to ~/.kiro. */
+/** Kiro ignores relative paths, filesystem roots, the home directory and its ancestors. */
 const kiroHome = (ctx) => {
+  const fallback = path.join(ctx.home, '.kiro')
   const configured = ctx.env?.KIRO_HOME
-  return configured && path.isAbsolute(configured) ? configured : path.join(ctx.home, '.kiro')
+  if (!configured || !path.isAbsolute(configured)) return fallback
+  const resolved = path.resolve(configured)
+  if (path.parse(resolved).root === resolved) return fallback
+  if (inside(resolved, ctx.home)) return fallback
+  return resolved
 }
 
 export const HOSTS = [
@@ -368,7 +374,7 @@ export const HOSTS = [
     detect: { env: ['KIRO_HOME', 'KIRO_SESSION'], paths: (ctx) => [kiroHome(ctx)] },
     quirks: [
       '钩子默认不装；--hooks 写入全局 SessionStart 提醒（IDE 与 CLI V3 会话启动时触发，CLI 未实测）',
-      'MCP、skills 与 steering 只写入已存在的 ~/.kiro/settings、~/.kiro/skills 与 ~/.kiro/steering；全新安装请先启动一次 Kiro'
+      'MCP、skills 与 steering 只写入 KIRO_HOME（默认 ~/.kiro）下已存在的 settings、skills 与 steering 目录；全新安装请先启动一次 Kiro'
     ],
     capabilities: {
       mcp: {

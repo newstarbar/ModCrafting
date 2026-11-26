@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { makeBundle, makeHome, run } from './helpers.mjs'
+import { makeBundle, makeHome, repoRoot, run } from './helpers.mjs'
 
 const bundle = makeBundle('new-hosts')
 
@@ -218,6 +218,49 @@ test('kiro ignores a relative KIRO_HOME and falls back to ~/.kiro', () => {
   assert.equal(installed.status, 0, installed.stderr)
   assert.equal(fs.existsSync(path.join(home, '.kiro', 'settings', 'mcp.json')), true)
   assert.match(fs.readFileSync(path.join(home, '.kiro', 'steering', 'modcrafting.md'), 'utf8'), /modcrafting:begin/)
+  assert.equal(fs.existsSync(path.join(repoRoot, 'relative', 'kiro')), false)
+})
+
+test('kiro ignores KIRO_HOME pointing at the home directory', () => {
+  const home = makeHome('kiro-home-dir')
+  fs.mkdirSync(path.join(home, '.kiro', 'settings'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.kiro', 'steering'), { recursive: true })
+  const installed = run(['install', '--host', 'kiro', '--bundle-dir', bundle, '--json'], { home, env: { KIRO_HOME: home } })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'settings', 'mcp.json')), true)
+  assert.equal(fs.existsSync(path.join(home, 'settings', 'mcp.json')), false)
+})
+
+test('kiro ignores KIRO_HOME pointing at an ancestor of home', () => {
+  const ancestor = makeHome('kiro-ancestor')
+  const home = path.join(ancestor, 'home')
+  fs.mkdirSync(path.join(home, 'AppData', 'Roaming'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.kiro', 'settings'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.kiro', 'steering'), { recursive: true })
+  const installed = run(['install', '--host', 'kiro', '--bundle-dir', bundle, '--json'], { home, env: { KIRO_HOME: ancestor } })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'settings', 'mcp.json')), true)
+  assert.equal(fs.existsSync(path.join(ancestor, 'settings', 'mcp.json')), false)
+})
+
+test('kiro ignores KIRO_HOME pointing at the filesystem root', () => {
+  const home = makeHome('kiro-root')
+  fs.mkdirSync(path.join(home, '.kiro', 'settings'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.kiro', 'steering'), { recursive: true })
+  const root = path.parse(home).root
+  const installed = run(['install', '--host', 'kiro', '--bundle-dir', bundle, '--json'], { home, env: { KIRO_HOME: root } })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'settings', 'mcp.json')), true)
+  assert.equal(fs.existsSync(path.join(root, 'settings', 'mcp.json')), false)
+})
+
+test('an invalid KIRO_HOME does not make Kiro a strong detection', () => {
+  const home = makeHome('kiro-detect-home')
+  const result = run(['install', '--auto', '--bundle-dir', bundle, '--json'], { home, env: { KIRO_HOME: home } })
+  assert.equal(result.status, 2)
+  assert.equal(result.json.code, 'WEAK_HOST_EVIDENCE')
+  assert.match(result.json.message, /弱证据/)
+  assert.equal(fs.existsSync(path.join(home, '.kiro')), false)
 })
 
 test('kiro uninstall reports removed and kept hooks in human output', () => {
