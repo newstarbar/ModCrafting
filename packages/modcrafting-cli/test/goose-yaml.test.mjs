@@ -745,3 +745,135 @@ test('ends a flow anchor name at a comma', () => {
   const next = assertUpsertsCleanly(original)
   assert.equal(next.includes('args: [&a,"x"]'), true)
 })
+
+test('treats an anchored empty flow key with a quoted value as data', () => {
+  const original =
+    'x: [&a:"x[y"]\n' +
+    'extensions:\n' +
+    '  other:\n' +
+    '    type: stdio\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n' +
+    '  after:\n' +
+    '    type: stdio\n' +
+    '    note: close ]\n'
+  assert.equal(gooseHasExtension(original), true)
+  const next = upsertGooseExtension(original, values)
+  assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(next.includes('cmd: old'), false)
+  assert.equal(next.startsWith('x: [&a:"x[y"]\n'), true)
+  assert.equal(next.includes('    note: close ]\n'), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+})
+
+test('treats an aliased flow key with a quoted value as data', () => {
+  const original =
+    'k: &z foo\n' +
+    'x: {*z:"x[y"}\n' +
+    'extensions:\n' +
+    '  other:\n' +
+    '    type: stdio\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n' +
+    '  after:\n' +
+    '    type: stdio\n' +
+    '    note: close ]\n'
+  assert.equal(gooseHasExtension(original), true)
+  const next = upsertGooseExtension(original, values)
+  assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(next.includes('cmd: old'), false)
+  assert.equal(next.startsWith('k: &z foo\nx: {*z:"x[y"}\n'), true)
+  assert.equal(next.includes('    note: close ]\n'), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+})
+
+test('removes only the managed extension after an anchored flow key quote', () => {
+  const original =
+    'extensions:\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n' +
+    '    note: [&a:"x[y"]\n' +
+    '  other:\n' +
+    '    type: stdio\n' +
+    '    note: close ]\n' +
+    '  after:\n' +
+    '    type: stdio\n'
+  const removed = removeGooseExtension(original)
+  assert.match(removed, /other:/)
+  assert.match(removed, /after:/)
+  assert.match(removed, /note: close ]/)
+  assert.equal(removed.includes('modcrafting-fabric'), false)
+})
+
+test('does not find extensions inside a quoted flow value after an anchored key', () => {
+  const original =
+    'x: [&a:"before]\n' +
+    'extensions:\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: fake\n' +
+    '  end"]\n'
+  assert.equal(gooseHasExtension(original), false)
+  const next = upsertGooseExtension(original, values)
+  assert.equal(next.startsWith(original), true)
+  assert.equal(next.endsWith(`${renderGooseExtension(values)}\n`), true)
+  assert.match(next, /cmd: fake\n {2}end"\]\nextensions:\n {2}modcrafting-fabric:/)
+  const tail = next.slice(next.indexOf('end"]\n') + 'end"]\n'.length)
+  assert.equal((tail.match(/^extensions:$/gm) ?? []).length, 1)
+  assert.equal((tail.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(gooseHasExtension(next), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), `${original}extensions:\n`)
+})
+
+test('ends a flow alias name at a colon', () => {
+  const original =
+    'k: &z foo\n' +
+    'x: [*z:"x[y"]\n' +
+    'extensions:\n' +
+    '  other:\n' +
+    '    type: stdio\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n'
+  assert.equal(gooseHasExtension(original), true)
+  const next = upsertGooseExtension(original, values)
+  assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(next.includes('cmd: old'), false)
+  assert.equal(next.startsWith('k: &z foo\nx: [*z:"x[y"]\n'), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+})
+
+test('keeps a colon inside a tag shorthand name', () => {
+  const original =
+    'x: [!foo:bar "v]w"]\n' +
+    'extensions:\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n'
+  assert.equal(gooseHasExtension(original), true)
+  const next = upsertGooseExtension(original, values)
+  assert.equal(next.startsWith('x: [!foo:bar "v]w"]\n'), true)
+  assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(next.includes('cmd: old'), false)
+  assert.equal(upsertGooseExtension(next, values), next)
+})
+
+test('accepts anchored flow and plain values in flow sequences', () => {
+  for (const line of ['x: [&a:[b, c]]', 'x: [&a:b]']) {
+    const original = `${line}\nextensions:\n  modcrafting-fabric:\n    type: stdio\n    cmd: old\n`
+    const next = upsertGooseExtension(original, values)
+    assert.equal(next.startsWith(`${line}\n`), true, line)
+    assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1, line)
+    assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1, line)
+    assert.equal(next.includes('cmd: old'), false, line)
+    assert.equal(upsertGooseExtension(next, values), next, line)
+  }
+})

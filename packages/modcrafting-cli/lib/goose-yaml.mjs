@@ -160,9 +160,10 @@ function parseMappingKey(text) {
  * Update flow depth, quote and token state for one line, honouring comments.
  * `token` records what the next non-space character starts: a new node
  * (`start`), an ongoing plain scalar (`plain`), a just-closed quoted scalar
- * (`quoted`) or a just-closed collection (`collection`). Quotes only open at a
- * token start, so apostrophes and quotes inside plain scalars stay data, while
- * `:` after a quoted key or a collection still separates mapping entries.
+ * (`quoted`), a just-closed collection (`collection`) or an alias name that
+ * still expects its `:` (`alias`). Quotes only open at a token start, so
+ * apostrophes and quotes inside plain scalars stay data, while `:` after a
+ * quoted key, a collection or an alias still separates mapping entries.
  */
 function scanFlowLine(line, start, state) {
   let { depth, quote, token = 'start' } = state
@@ -213,15 +214,29 @@ function scanFlowLine(line, start, state) {
       if (next === undefined || ' \t,[]{}'.includes(next)) token = 'start'
       continue
     }
-    if ((char === '&' || char === '!') && token === 'start') {
+    if (char === '!' && token === 'start') {
       let next = index + 1
-      if (char === '!' && line[next] === '<') {
+      if (line[next] === '<') {
         const close = line.indexOf('>', next + 1)
         if (close === -1) throw conflict('Goose config.yaml 的 flow 结构标签未闭合，安装器无法安全定位。')
         index = close
         continue
       }
+      // Shorthand tags may contain a colon, unlike anchors and aliases.
       while (next < line.length && line[next] !== ' ' && line[next] !== '\t' && !',[]{}'.includes(line[next])) next += 1
+      index = next - 1
+      continue
+    }
+    if ((char === '&' || char === '*') && token === 'start') {
+      let next = index + 1
+      while (
+        next < line.length &&
+        line[next] !== ' ' &&
+        line[next] !== '\t' &&
+        line[next] !== ':' &&
+        !',[]{}'.includes(line[next])
+      ) next += 1
+      if (char === '*') token = 'alias'
       index = next - 1
       continue
     }
