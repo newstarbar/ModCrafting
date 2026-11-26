@@ -176,7 +176,11 @@ test('refuses document markers, sequences and non-mapping roots', () => {
     '---\n---\n',
     '- item\n',
     'hello\n',
-    '  - item\n'
+    '  - item\n',
+    '%YAML 1.2\n---\n',
+    '@bad: x\n',
+    '`bad`: x\n',
+    '[a, b]\n'
   ]
   for (const text of bad) assertUnsafeYaml(text)
 })
@@ -191,6 +195,106 @@ test('allows a single leading document start marker', () => {
   assert.match(removed, /^---\nGOOSE_PROVIDER: openai\nextensions:\n$/)
   assert.equal(removed.includes('modcrafting-fabric'), false)
   assert.equal(removeGooseExtension(removed), removed)
+})
+
+test('refuses escaped top-level and managed keys that decode to reserved names', () => {
+  const bad = [
+    '"\\x65xtensions":\n  other:\n    type: stdio\n',
+    '"\\u0065xtensions":\n  other:\n    type: stdio\n',
+    '"\\U00000065xtensions":\n  other:\n    type: stdio\n',
+    'extensions:\n  other:\n    type: stdio\n  "\\x6dodcrafting-fabric":\n    type: stdio\n',
+    'extensions:\n  other:\n    type: stdio\n  "\\u006dodcrafting-fabric":\n    type: stdio\n'
+  ]
+  for (const text of bad) assertUnsafeYaml(text)
+})
+
+test('refuses alias and multi-line explicit keys that hide the managed name', () => {
+  const bad = [
+    'top_level: &k modcrafting-fabric\nextensions:\n  other:\n    type: stdio\n  *k:\n    type: stdio\n',
+    'extensions:\n  other:\n    type: stdio\n  ?\n    modcrafting-fabric\n  :\n    type: stdio\n',
+    'extensions:\n  other:\n    type: stdio\n  *k:\n    type: stdio\n',
+    'extensions:\n  other:\n    type: stdio\n  &k other:\n    type: stdio\n',
+    'extensions:\n  other:\n    type: stdio\n  !tag other:\n    type: stdio\n'
+  ]
+  for (const text of bad) assertUnsafeYaml(text)
+})
+
+test('refuses root scalars whose colon is only inside quotes or comments', () => {
+  assertUnsafeYaml('"hello: world"\n')
+  assertUnsafeYaml('GOOSE_PROVIDER # comment: yes\n')
+})
+
+test('accepts ordinary quoted keys and escaped non-reserved names', () => {
+  const bare = [
+    '"GOOSE_PROVIDER": openai',
+    '"foo: bar": baz',
+    "'it''s': yes",
+    '"\\x66oo": bar',
+    ''
+  ].join('\n')
+  const next = upsertGooseExtension(bare, values)
+  assert.equal(next, `${bare}${renderGooseExtension(values)}\n`)
+  assert.equal(gooseHasExtension(next), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), `${bare}extensions:\n`)
+})
+
+test('accepts an indentationless sequence value and preserves it', () => {
+  const bare = 'GOOSE_SEARCH_PATHS:\n- /a\n- /b\n'
+  const appended = upsertGooseExtension(bare, values)
+  assert.equal(appended, `${bare}${renderGooseExtension(values)}\n`)
+  assert.equal(upsertGooseExtension(appended, values), appended)
+  assert.equal(gooseHasExtension(appended), true)
+  assert.equal(removeGooseExtension(appended), `${bare}extensions:\n`)
+
+  const withSection = 'GOOSE_SEARCH_PATHS:\n- name: a\n  path: /a\n- /b\nextensions:\n  other:\n    type: stdio\n'
+  const next = upsertGooseExtension(withSection, values)
+  assert.match(next, /- \/b\nextensions:\n  other:\n    type: stdio\n+ {2}modcrafting-fabric:/)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), withSection)
+})
+
+test('accepts indentationless flow values and column-0 closers', () => {
+  const bare = 'KEY: [\n  1,\n  2\n]\n'
+  const appended = upsertGooseExtension(bare, values)
+  assert.equal(appended, `${bare}${renderGooseExtension(values)}\n`)
+  assert.equal(upsertGooseExtension(appended, values), appended)
+  assert.equal(gooseHasExtension(appended), true)
+  assert.equal(removeGooseExtension(appended), `${bare}extensions:\n`)
+
+  const nextLine = 'KEY:\n[\n  1,\n  2\n]\n'
+  const nextLineAppended = upsertGooseExtension(nextLine, values)
+  assert.equal(nextLineAppended, `${nextLine}${renderGooseExtension(values)}\n`)
+  assert.equal(upsertGooseExtension(nextLineAppended, values), nextLineAppended)
+  assert.equal(gooseHasExtension(nextLineAppended), true)
+  assert.equal(removeGooseExtension(nextLineAppended), `${nextLine}extensions:\n`)
+
+  const nextLineSection = 'KEY:\n[\n  1\n]\nextensions:\n  other:\n    type: stdio\n'
+  const nextLineNext = upsertGooseExtension(nextLineSection, values)
+  assert.match(nextLineNext, /\]\nextensions:\n  other:\n    type: stdio\n+ {2}modcrafting-fabric:/)
+  assert.equal(removeGooseExtension(nextLineNext), nextLineSection)
+
+  const nested = 'KEY: {\n  a: [1, 2]\n}\nextensions:\n  other:\n    type: stdio\n'
+  const next = upsertGooseExtension(nested, values)
+  assert.match(next, /\}\nextensions:\n  other:\n    type: stdio\n+ {2}modcrafting-fabric:/)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), nested)
+
+  const quoted = 'KEY: [\n  "a]", # ] is not depth\n  2\n]\nextensions:\n  other:\n    type: stdio\n'
+  const quotedNext = upsertGooseExtension(quoted, values)
+  assert.match(quotedNext, /\]\nextensions:\n  other:\n    type: stdio\n+ {2}modcrafting-fabric:/)
+  assert.equal(removeGooseExtension(quotedNext), quoted)
+})
+
+test('accepts block scalar content containing YAML indicators at indented lines', () => {
+  for (const marker of ['|', '>']) {
+    const original = `SCRIPT: ${marker}\n  ---\n  - item\n  [\n  # data\n  KEY: value\nextensions:\n  other:\n    type: stdio\n`
+    const next = upsertGooseExtension(original, values)
+    assert.match(next, /SCRIPT: [|>]\n  ---\n  - item\n  \[\n  # data\n  KEY: value\nextensions:\n/)
+    assert.match(next, /  other:\n    type: stdio\n+ {2}modcrafting-fabric:/)
+    assert.equal(upsertGooseExtension(next, values), next)
+    assert.equal(removeGooseExtension(next), original)
+  }
 })
 
 test('refuses anchored, tagged and explicit managed keys after a sibling', () => {

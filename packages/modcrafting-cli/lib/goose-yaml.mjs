@@ -9,16 +9,38 @@ const BOM = String.fromCharCode(0xfeff)
 const CANONICAL_EXTENSIONS = /^extensions:(?:[ \t]+#[^\n]*)?[ \t]*$/
 /** Our managed key sits at two spaces; only its trailing comment is kept. */
 const CANONICAL_HEADER = /^ {2}modcrafting-fabric:(?:[ \t]+(#[^\n]*))?[ \t]*$/
-/** Any line whose YAML key normalises to `extensions`, however it is spelled. */
-const EXTENSIONS_KEY = /^(?:"extensions"|'extensions'|extensions)[ \t]*:/
 /** Any line whose YAML key normalises to our server name. */
 const MANAGED_KEY = /^(?:"modcrafting-fabric"|'modcrafting-fabric'|modcrafting-fabric)[ \t]*:/
 /** A single leading YAML document start marker. */
 const DOCUMENT_START = /^---(?:[ \t]+#.*)?[ \t]*$/
+/** A YAML document end marker. */
+const DOCUMENT_END = /^\.\.\.(?:[ \t]|$)/
 /** Column-0 forms that cannot begin a block-mapping document. */
-const INVALID_ROOT_START = /^[\[\]{&*!?%>|@`,:-]/
-/** A column-0 block-mapping key, quoted or plain. */
-const BLOCK_MAPPING_KEY = /^(?:"[^"]*"|'[^']*'|[^:\s][^:]*?):(?:[ \t]|$)/
+const NON_MAPPING_ROOT_START = /^[\[\]{&*!?%>|@`,:-]/
+/** Sibling-depth forms that can hide a managed key in the extensions section. */
+const SECTION_SPECIAL = /^(?:\?(?:[ \t]|$)|[*&!])/
+const SEQUENCE_ITEM = /^-(?:[ \t]|$)/
+const FLOW_START = /^[\[{]/
+const HEX_ESCAPE_LENGTH = { x: 2, u: 4, U: 8 }
+const DOUBLE_QUOTED_ESCAPES = new Map([
+  ['0', String.fromCharCode(0x00)],
+  ['a', String.fromCharCode(0x07)],
+  ['b', String.fromCharCode(0x08)],
+  ['t', String.fromCharCode(0x09)],
+  ['n', String.fromCharCode(0x0a)],
+  ['v', String.fromCharCode(0x0b)],
+  ['f', String.fromCharCode(0x0c)],
+  ['r', String.fromCharCode(0x0d)],
+  ['e', String.fromCharCode(0x1b)],
+  [' ', ' '],
+  ['"', '"'],
+  ['/', '/'],
+  ['\\', '\\'],
+  ['N', String.fromCharCode(0x85)],
+  ['_', String.fromCharCode(0xa0)],
+  ['L', String.fromCharCode(0x2028)],
+  ['P', String.fromCharCode(0x2029)]
+])
 
 function conflict(message) {
   return new CliError(
@@ -65,18 +87,178 @@ function restore(body, bom, eol) {
   return `${bom ? BOM : ''}${text}`
 }
 
+/** Read a double-quoted YAML scalar at the start of text, decoding YAML escapes. */
+function readDoubleQuoted(text) {
+  let value = ''
+  for (let index = 1; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '"') return { value, end: index + 1 }
+    if (char !== '\\') {
+      value += char
+      continue
+    }
+    const escape = text[index + 1]
+    if (escape === undefined) return null
+    const length = HEX_ESCAPE_LENGTH[escape]
+    if (length) {
+      const hex = text.slice(index + 2, index + 2 + length)
+      if (hex.length !== length || !/^[0-9A-Fa-f]+$/.test(hex)) return null
+      const code = Number.parseInt(hex, 16)
+      if (code > 0x10ffff) return null
+      value += String.fromCodePoint(code)
+      index += length + 1
+      continue
+    }
+    if (!DOUBLE_QUOTED_ESCAPES.has(escape)) return null
+    value += DOUBLE_QUOTED_ESCAPES.get(escape)
+    index += 1
+  }
+  return null
+}
+
+/** Read a single-quoted YAML scalar, folding doubled quotes. */
+function readSingleQuoted(text) {
+  let value = ''
+  for (let index = 1; index < text.length; index += 1) {
+    const char = text[index]
+    if (char !== "'") {
+      value += char
+      continue
+    }
+    if (text[index + 1] === "'") {
+      value += "'"
+      index += 1
+      continue
+    }
+    return { value, end: index + 1 }
+  }
+  return null
+}
+
+/** Parse a block-mapping key at the start of text; returns the key and colon index. */
+function parseMappingKey(text) {
+  if (text.startsWith('"') || text.startsWith("'")) {
+    const quoted = text.startsWith('"') ? readDoubleQuoted(text) : readSingleQuoted(text)
+    if (!quoted) return null
+    let index = quoted.end
+    while (text[index] === ' ' || text[index] === '\t') index += 1
+    if (text[index] !== ':') return null
+    if (index + 1 < text.length && text[index + 1] !== ' ' && text[index + 1] !== '\t') return null
+    return { key: quoted.value, colon: index }
+  }
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '#' && (index === 0 || text[index - 1] === ' ' || text[index - 1] === '\t')) return null
+    if (char === ':' && (index + 1 === text.length || text[index + 1] === ' ' || text[index + 1] === '\t')) {
+      const key = text.slice(0, index).trimEnd()
+      return key ? { key, colon: index } : null
+    }
+  }
+  return null
+}
+
+/** Update flow depth and quote state for one line, honouring comments and quotes. */
+function scanFlowLine(line, start, state) {
+  let { depth, quote } = state
+  for (let index = start; index < line.length; index += 1) {
+    const char = line[index]
+    if (quote === 'double') {
+      if (char === '\\') index += 1
+      else if (char === '"') quote = null
+      continue
+    }
+    if (quote === 'single') {
+      if (char === "'") {
+        if (line[index + 1] === "'") index += 1
+        else quote = null
+      }
+      continue
+    }
+    if (char === '"') {
+      quote = 'double'
+      continue
+    }
+    if (char === "'") {
+      quote = 'single'
+      continue
+    }
+    if (char === '#' && (index === 0 || line[index - 1] === ' ' || line[index - 1] === '\t')) break
+    if (char === '[' || char === '{') depth += 1
+    else if (char === ']' || char === '}') {
+      depth -= 1
+      if (depth < 0) throw conflict('Goose config.yaml 的 flow 结构括号不平衡，安装器无法安全定位。')
+    }
+  }
+  if (depth === 0 && quote !== null) throw conflict('Goose config.yaml 的 flow 结构引号未闭合，安装器无法安全定位。')
+  return { depth, quote }
+}
+
+/** Classify a key's value, allowing indentationless sequence and flow values. */
+function keyValueState(line, parsed) {
+  const raw = line.slice(parsed.colon + 1)
+  const spaces = /^[ \t]*/.exec(raw)[0].length
+  const value = raw.slice(spaces)
+  const none = { pending: false, block: false, flow: { depth: 0, quote: null } }
+  if (!value || value.startsWith('#')) return { ...none, pending: true }
+  if (value.startsWith('[') || value.startsWith('{')) {
+    return { ...none, flow: scanFlowLine(line, parsed.colon + 1 + spaces, { depth: 0, quote: null }) }
+  }
+  if (value.startsWith('|') || value.startsWith('>')) return { ...none, block: true }
+  return none
+}
+
+function assertNoDocumentMarker(line) {
+  if (/^[ \t]/.test(line)) return
+  if (DOCUMENT_END.test(line)) throw conflict('Goose config.yaml 包含文档结束标记，安装器无法安全定位。')
+  if (DOCUMENT_START.test(line)) throw conflict('Goose config.yaml 包含多个文档或位于内容之后的 --- 标记，安装器无法安全定位。')
+}
+
 /**
- * Refuse documents whose root is not a plain block mapping. Appending an
- * extensions block to a sequence, flow node or multi-document file would
- * create invalid YAML, so those shapes are conflicts even before locating keys.
+ * Refuse documents whose root is not a block mapping. Appending an extensions
+ * block to a scalar, sequence or flow root, or to a multi-document file, would
+ * create invalid YAML. Indentationless sequence/flow values and block scalars
+ * are tracked so legal configurations are not rejected.
  */
 function assertBlockMappingRoot(lines) {
+  const extensionLines = []
   let documentStart = false
   let contentSeen = false
   let mappingSeen = false
-  for (const line of lines) {
+  let pendingEmpty = false
+  let sequence = false
+  let blockScalar = false
+  let flow = { depth: 0, quote: null }
+
+  const applyKey = (line, index) => {
+    const parsed = parseMappingKey(line)
+    if (!parsed) throw conflict('Goose config.yaml 的顶层不是块状映射，安装器无法安全定位。')
+    if (parsed.key === 'extensions') {
+      if (!CANONICAL_EXTENSIONS.test(line)) {
+        throw conflict('Goose config.yaml 的 extensions 键使用了 flow 写法、锚点或非标准键名，安装器无法安全定位。')
+      }
+      extensionLines.push(index)
+    }
+    const state = keyValueState(line, parsed)
+    pendingEmpty = state.pending
+    sequence = false
+    blockScalar = state.block
+    flow = state.flow
+  }
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]
+    if (blockScalar) {
+      if (!line.trim() || /^[ \t]/.test(line)) continue
+      blockScalar = false
+    }
+    if (flow.depth > 0) {
+      assertNoDocumentMarker(line)
+      flow = scanFlowLine(line, 0, flow)
+      if (flow.depth === 0) pendingEmpty = false
+      continue
+    }
     if (!line.trim() || line.trimStart().startsWith('#')) continue
-    if (/^\.\.\.(?:[ \t]|$)/.test(line)) throw conflict('Goose config.yaml 包含文档结束标记，安装器无法安全定位。')
+    if (DOCUMENT_END.test(line)) throw conflict('Goose config.yaml 包含文档结束标记，安装器无法安全定位。')
     if (DOCUMENT_START.test(line)) {
       if (documentStart || contentSeen) throw conflict('Goose config.yaml 包含多个文档或位于内容之后的 --- 标记，安装器无法安全定位。')
       documentStart = true
@@ -84,15 +266,39 @@ function assertBlockMappingRoot(lines) {
     }
     if (/^[ \t]/.test(line)) {
       if (!contentSeen) throw conflict('Goose config.yaml 的顶层不是块状映射，安装器无法安全定位。')
-      contentSeen = true
+      pendingEmpty = false
       continue
     }
-    contentSeen = true
-    if (INVALID_ROOT_START.test(line)) throw conflict('Goose config.yaml 的顶层使用了序列、流式或显式节点写法，安装器无法安全定位。')
-    if (!BLOCK_MAPPING_KEY.test(line)) throw conflict('Goose config.yaml 的顶层不是块状映射，安装器无法安全定位。')
+    if (!contentSeen) {
+      if (NON_MAPPING_ROOT_START.test(line)) throw conflict('Goose config.yaml 的顶层使用了序列、流式或显式节点写法，安装器无法安全定位。')
+      contentSeen = true
+      mappingSeen = true
+      applyKey(line, index)
+      continue
+    }
+    if (sequence) {
+      if (SEQUENCE_ITEM.test(line)) continue
+      sequence = false
+    }
+    if (pendingEmpty) {
+      if (SEQUENCE_ITEM.test(line)) {
+        pendingEmpty = false
+        sequence = true
+        continue
+      }
+      if (FLOW_START.test(line)) {
+        pendingEmpty = false
+        flow = scanFlowLine(line, 0, { depth: 0, quote: null })
+        continue
+      }
+    }
+    if (NON_MAPPING_ROOT_START.test(line)) throw conflict('Goose config.yaml 的顶层使用了序列、流式或显式节点写法，安装器无法安全定位。')
     mappingSeen = true
+    applyKey(line, index)
   }
+  if (flow.depth > 0 || flow.quote !== null) throw conflict('Goose config.yaml 的 flow 结构未闭合，安装器无法安全定位。')
   if (contentSeen && !mappingSeen) throw conflict('Goose config.yaml 的顶层不是块状映射，安装器无法安全定位。')
+  return extensionLines
 }
 
 /** Any sibling-depth line naming our entry, including non-canonical YAML spellings. */
@@ -115,23 +321,13 @@ function nextContentIndent(lines, start, end) {
 
 /**
  * Locate the single top-level extensions section and, inside it, our managed
- * key. Every non-canonical but legal YAML spelling is a conflict rather than a
- * guess, so a patch can never duplicate a key or orphan children.
+ * key. Only shapes proven safe are patched: reserved keys must use their
+ * canonical raw spelling at the expected indent, and ambiguous structures are
+ * conflicts rather than guesses.
  */
 function locate(body) {
   const lines = body.split('\n')
-  assertBlockMappingRoot(lines)
-  const extensionLines = []
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]
-    const trimmed = line.trimStart()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    if (!EXTENSIONS_KEY.test(trimmed)) continue
-    if (/^ */.exec(line)[0].length !== 0 || !CANONICAL_EXTENSIONS.test(line)) {
-      throw conflict('Goose config.yaml 的 extensions 键使用了 flow 写法、锚点或非标准键名，安装器无法安全定位。')
-    }
-    extensionLines.push(index)
-  }
+  const extensionLines = assertBlockMappingRoot(lines)
   if (extensionLines.length > 1) throw conflict('Goose config.yaml 里有多个顶层 extensions 键，安装器无法安全定位。')
   if (!extensionLines.length) return { lines, section: undefined, header: undefined }
 
@@ -167,7 +363,12 @@ function locate(body) {
     const indent = /^ */.exec(line)[0].length
     // Nested values mentioning the server name cannot collide with our sibling key.
     if (indent > 2) continue
-    if (!managedLookalike(line)) continue
+    // Anchors, aliases, tags and explicit keys can hide any name at sibling depth.
+    if (SECTION_SPECIAL.test(trimmed)) {
+      throw conflict('Goose config.yaml 的 extensions 使用了锚点、别名、标签或显式键，安装器无法安全定位。')
+    }
+    const parsed = parseMappingKey(trimmed)
+    if (parsed?.key !== SERVER_NAME && !managedLookalike(line)) continue
     if (indent !== 2 || !CANONICAL_HEADER.test(line)) {
       throw conflict('Goose config.yaml 里的 modcrafting-fabric 条目使用了 flow 写法、锚点、标签或非标准写法，安装器无法安全定位。')
     }
