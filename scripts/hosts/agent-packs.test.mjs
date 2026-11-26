@@ -116,6 +116,60 @@ test('starter packs register their rules file', async () => {
   validateAgentPacks(f.output)
 })
 
+test('starter snippets use each host’s native MCP shape', async () => {
+  const f = await staged()
+  const amazon = await readJson(path.join(f.output, 'amazon-q', 'mcp-snippet.json'))
+  assert.deepEqual(amazon, {
+    mcpServers: {
+      'modcrafting-fabric': {
+        command: 'npx',
+        args: ['-y', 'modcrafting-mcp@0.2.2'],
+        env: { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
+      }
+    }
+  })
+  const goose = await readFile(path.join(f.output, 'goose', 'config-snippet.yaml'), 'utf8')
+  assert.match(goose, /^extensions:\n  modcrafting-fabric:\n    type: stdio\n    cmd: "npx"\n    args:\n      - "-y"\n      - "modcrafting-mcp@0\.2\.2"\n    envs:\n      MODCRAFTING_DATA: "<absolute path to a writable data directory>"\n    enabled: true\n$/)
+  const crush = await readJson(path.join(f.output, 'crush', 'config-snippet.json'))
+  assert.deepEqual(crush, {
+    mcp: {
+      'modcrafting-fabric': {
+        type: 'stdio',
+        command: 'npx',
+        args: ['-y', 'modcrafting-mcp@0.2.2'],
+        env: { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
+      }
+    }
+  })
+  for (const [id, file] of [['amazon-q', 'mcp-snippet.json'], ['goose', 'config-snippet.yaml'], ['crush', 'config-snippet.json']]) {
+    const pack = await readJson(path.join(f.output, id, 'pack.json'))
+    assert.ok(pack.files[file], `${id} manifest missing ${file}`)
+    assert.ok((await readFile(path.join(f.output, id, 'README.md'), 'utf8')).includes(`\`${file}\``), `${id} README missing ${file}`)
+  }
+  validateAgentPacks(f.output)
+})
+
+test('stage rejects an unsafe starter snippet before creating the output', async () => {
+  const f = await fixture()
+  const starter = {
+    host: 'starter-test',
+    id: 'starter-test',
+    kind: 'starter',
+    template: null,
+    required: [],
+    snippet: { file: '../snippet.json', kind: 'mcpServers' },
+    rules: 'AGENTS.md',
+    commands: null
+  }
+  PACKS.push(starter)
+  try {
+    await assert.rejects(stageAgentPacks({ source: f.source, output: f.output }), /AGENT_PACKS_STARTER_SNIPPET: starter-test/)
+  } finally {
+    PACKS.splice(PACKS.indexOf(starter), 1)
+  }
+  assert.equal(existsSync(f.output), false)
+})
+
 test('renders only template files, never shared skill content', async () => {
   const f = await fixture()
   const skill = path.join(f.source, 'skills/modcrafting-start/SKILL.md')

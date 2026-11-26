@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { PACKS, PACK_BY_HOST } from './pack-registry.mjs'
 import { COMMAND_TEMPLATES, renderCommand } from '../../packages/modcrafting-cli/lib/host-commands.mjs'
+import { renderGooseExtension } from '../../packages/modcrafting-cli/lib/goose-yaml.mjs'
 import { RULES_BODY } from '../../packages/modcrafting-cli/lib/rules.mjs'
 import { inside } from '../../packages/modcrafting-cli/lib/paths.mjs'
 
@@ -24,7 +25,7 @@ function starterReadme(pack, version) {
     '这是一个 starter pack，不是可一键安装的宿主扩展。',
     '',
     `1. 运行 \`npx -y github:newstarbar/ModCrafting#release install --host ${pack.host}\` 写入 MCP 配置。`,
-    '2. 或把 `mcp-snippet.json` 中的 `MODCRAFTING_DATA` 替换为绝对路径后粘贴到宿主设置。',
+    `2. 或把 \`${pack.snippet.file}\` 中的 \`MODCRAFTING_DATA\` 替换为绝对路径后粘贴到宿主设置。`,
     `3. 项目级规则：把 \`${pack.rules}\` 按相对路径复制到项目根目录。`
   ]
   if (pack.globalRules) {
@@ -132,13 +133,47 @@ function selectPacks(hosts) {
   })
 }
 
-/** Starter rules must be a plain relative file, exactly like manifest keys. */
+/** Starter data files must be plain relative paths, exactly like manifest keys. */
+function starterFileProblem(file) {
+  if (typeof file !== 'string' || !file.trim()) return 'must declare a non-empty file'
+  if (path.isAbsolute(file) || path.win32.isAbsolute(file)) return 'must use a relative path'
+  if (file.includes('\\')) return 'must use forward slashes'
+  if (file.split('/').some((segment) => !segment || segment === '.' || segment === '..')) return 'must be a plain relative file'
+  return undefined
+}
+
 function starterRulesProblem(rules) {
   if (typeof rules !== 'string' || !rules.trim()) return 'must declare a non-empty rules file'
-  if (path.isAbsolute(rules) || path.win32.isAbsolute(rules)) return 'must use a relative path'
-  if (rules.includes('\\')) return 'must use forward slashes'
-  if (rules.split('/').some((segment) => !segment || segment === '.' || segment === '..')) return 'must be a plain relative file'
-  return undefined
+  return starterFileProblem(rules)
+}
+
+/** Each starter snippet is rendered in the host's native MCP configuration shape. */
+const SNIPPET_KINDS = ['mcpServers', 'goose', 'crush']
+
+function starterSnippetProblem(snippet) {
+  if (!snippet || typeof snippet !== 'object') return 'must declare a snippet descriptor'
+  if (!SNIPPET_KINDS.includes(snippet.kind)) return `snippet.kind must be one of ${SNIPPET_KINDS.join(', ')}`
+  return starterFileProblem(snippet.file)
+}
+
+function starterSnippet(pack, version) {
+  const args = ['-y', `modcrafting-mcp@${version}`]
+  const env = { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
+  if (pack.snippet.kind === 'goose') {
+    return `${renderGooseExtension({ node: 'npx', args, dataDir: env.MODCRAFTING_DATA })}\n`
+  }
+  if (pack.snippet.kind === 'crush') {
+    return `${JSON.stringify({
+      mcp: {
+        'modcrafting-fabric': { type: 'stdio', command: 'npx', args, env }
+      }
+    }, null, 2)}\n`
+  }
+  return `${JSON.stringify({
+    mcpServers: {
+      'modcrafting-fabric': { command: 'npx', args, env }
+    }
+  }, null, 2)}\n`
 }
 
 /** Validate every selected pack (template presence, starter rules, unsafe entries) before staging. */
@@ -152,8 +187,10 @@ async function preflightPacks(packs) {
       if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`AGENT_PACKS_UNSAFE_ENTRY: template ${pack.template} is not an ordinary directory`)
       templateFiles.set(pack.id, await walk(directory))
     } else {
-      const problem = starterRulesProblem(pack.rules)
-      if (problem) throw new Error(`AGENT_PACKS_STARTER_RULES: ${pack.id} ${problem}`)
+      const rulesProblem = starterRulesProblem(pack.rules)
+      if (rulesProblem) throw new Error(`AGENT_PACKS_STARTER_RULES: ${pack.id} ${rulesProblem}`)
+      const snippetProblem = starterSnippetProblem(pack.snippet)
+      if (snippetProblem) throw new Error(`AGENT_PACKS_STARTER_SNIPPET: ${pack.id} ${snippetProblem}`)
     }
   }
   return templateFiles
@@ -190,15 +227,8 @@ export async function stageAgentPacks({ source = path.join(root, 'temp/plugin-ar
     else {
       await mkdir(path.dirname(path.join(directory, pack.rules)), { recursive: true })
       await writeFile(path.join(directory, pack.rules), `${RULES_BODY}\n`)
-      await writeFile(path.join(directory, 'mcp-snippet.json'), `${JSON.stringify({
-        mcpServers: {
-          'modcrafting-fabric': {
-            command: 'npx',
-            args: ['-y', `modcrafting-mcp@${manifest.version}`],
-            env: { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
-          }
-        }
-      }, null, 2)}\n`)
+      await mkdir(path.dirname(path.join(directory, pack.snippet.file)), { recursive: true })
+      await writeFile(path.join(directory, pack.snippet.file), starterSnippet(pack, manifest.version))
       await writeFile(path.join(directory, 'README.md'), starterReadme(pack, manifest.version))
     }
     if (pack.commands) {

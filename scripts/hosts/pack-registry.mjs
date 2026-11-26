@@ -32,6 +32,7 @@ export const PACKS = [
     kind: 'starter',
     template: null,
     required: ['README.md', 'mcp-snippet.json', '.amazonq/rules/modcrafting.md'],
+    snippet: { file: 'mcp-snippet.json', kind: 'mcpServers' },
     rules: '.amazonq/rules/modcrafting.md',
     commands: null
   },
@@ -40,7 +41,8 @@ export const PACKS = [
     id: 'goose',
     kind: 'starter',
     template: null,
-    required: ['README.md', 'mcp-snippet.json', 'AGENTS.md'],
+    required: ['README.md', 'config-snippet.yaml', 'AGENTS.md'],
+    snippet: { file: 'config-snippet.yaml', kind: 'goose' },
     rules: 'AGENTS.md',
     globalRules: '.goosehints',
     commands: null
@@ -50,7 +52,8 @@ export const PACKS = [
     id: 'crush',
     kind: 'starter',
     template: null,
-    required: ['README.md', 'mcp-snippet.json', 'CRUSH.md'],
+    required: ['README.md', 'config-snippet.json', 'CRUSH.md'],
+    snippet: { file: 'config-snippet.json', kind: 'crush' },
     rules: 'CRUSH.md',
     globalRules: 'CRUSH.md',
     commands: null

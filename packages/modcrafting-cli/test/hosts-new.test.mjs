@@ -412,6 +412,33 @@ test('goose refuses flow style with a config conflict and leaves the file untouc
   assert.equal(fs.readFileSync(configFile, 'utf8'), original)
 })
 
+test('goose refuses ambiguous extension indentation without touching the file', () => {
+  const variants = [
+    'extensions:\n    other:\n      type: stdio\n',
+    'extensions:\n   other:\n     type: stdio\n',
+    'extensions:\n other:\n   type: stdio\n',
+    'extensions:\n  - other\n'
+  ]
+  for (const [index, original] of variants.entries()) {
+    const home = makeHome(`goose-indent-${index}`)
+    const configFile = gooseFile(home)
+    fs.mkdirSync(path.dirname(configFile), { recursive: true })
+    fs.writeFileSync(configFile, original)
+    const result = run(['install', '--host', 'goose', '--bundle-dir', bundle, '--json'], { home })
+    assert.equal(result.status, 3)
+    assert.equal(result.json.code, 'CONFIG_CONFLICT')
+    assert.equal(fs.readFileSync(configFile, 'utf8'), original)
+  }
+
+  const home = makeHome('goose-indent-ok')
+  const configFile = gooseFile(home)
+  fs.mkdirSync(path.dirname(configFile), { recursive: true })
+  fs.writeFileSync(configFile, 'extensions:\n  other:\n    type: stdio\n')
+  const result = run(['install', '--host', 'goose', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(fs.readFileSync(configFile, 'utf8'), /modcrafting-fabric:/)
+})
+
 test('goose dry-run previews the YAML without writing', () => {
   const home = makeHome('goose-dry-run')
   const configFile = gooseFile(home)

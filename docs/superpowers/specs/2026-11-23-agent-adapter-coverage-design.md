@@ -222,8 +222,8 @@ agent-packs/
   cline/        .clinerules/, workflows/, mcp-snippet.json, skills/, pack.json, README.md
   roo-code/     .roo/rules/, .roo/commands/, mcp-snippet.json, skills/, pack.json, README.md
   amazon-q/     mcp-snippet.json, .amazonq/rules/modcrafting.md, pack.json, README.md
-  goose/        mcp-snippet.json, AGENTS.md（项目规则）, pack.json, README.md（全局 .goosehints 见 README）
-  crush/        mcp-snippet.json, CRUSH.md, pack.json, README.md
+  goose/        config-snippet.yaml, AGENTS.md（项目规则）, pack.json, README.md（全局 .goosehints 见 README）
+  crush/        config-snippet.json, CRUSH.md, pack.json, README.md
   junie/        guidelines/, mcp-snippet.json, pack.json, README.md
   zed/          settings-snippet.json, rules/, pack.json, README.md
   warp/         rules/, mcp-snippet.json, pack.json, README.md

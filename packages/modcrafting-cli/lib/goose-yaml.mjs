@@ -27,12 +27,14 @@ function yamlString(value) {
 }
 
 function block(values, comment = '') {
+  // The installer passes a single script path; starter packs pass an argv list.
+  const args = Array.isArray(values.args) ? values.args : [values.script]
   return [
     `${HEADER}${comment ? ` ${comment}` : ''}`,
     '    type: stdio',
     `    cmd: ${yamlString(values.node)}`,
     '    args:',
-    `      - ${yamlString(values.script)}`,
+    ...args.map((arg) => `      - ${yamlString(arg)}`),
     '    envs:',
     `      MODCRAFTING_DATA: ${yamlString(values.dataDir)}`,
     '    enabled: true'
@@ -88,8 +90,18 @@ function locate(body) {
     }
   }
   const firstContent = lines.slice(start, end).find((line) => line.trim() && !line.trimStart().startsWith('#'))
-  if (firstContent && /^[\[{&*]/.test(firstContent.trim())) {
-    throw conflict('Goose config.yaml 的 extensions 使用了 flow 写法或锚点，安装器无法安全定位。')
+  if (firstContent) {
+    const content = firstContent.trim()
+    if (/^[\[{&*]/.test(content)) {
+      throw conflict('Goose config.yaml 的 extensions 使用了 flow 写法或锚点，安装器无法安全定位。')
+    }
+    if (content.startsWith('-') || content.startsWith('?')) {
+      throw conflict('Goose config.yaml 的 extensions 使用了序列或复杂键，安装器无法安全定位。')
+    }
+    // A sibling must sit at exactly two spaces; other indents make our insertion invalid YAML.
+    if (/^ */.exec(firstContent)[0].length !== 2) {
+      throw conflict('Goose config.yaml 的 extensions 子项缩进不是 2 空格，安装器无法安全插入条目。')
+    }
   }
 
   const headers = []

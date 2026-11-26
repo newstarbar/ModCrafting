@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { removeGooseExtension, upsertGooseExtension, gooseHasExtension } from '../lib/goose-yaml.mjs'
+import { removeGooseExtension, renderGooseExtension, upsertGooseExtension, gooseHasExtension } from '../lib/goose-yaml.mjs'
 
 const values = { node: 'C:/node/node.exe', script: 'C:/bundle/dist/mcp-server.js', dataDir: 'C:/data' }
 
@@ -110,7 +110,7 @@ test('refuses non-canonical managed keys', () => {
     'extensions:\n  modcrafting-fabric: {type: stdio}\n',
     'extensions:\n  modcrafting-fabric: &base\n    type: stdio\n'
   ]
-  for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), /flow|锚点|非标准/, text)
+  for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), /flow|锚点|非标准|缩进/, text)
   const duplicate = 'extensions:\n  modcrafting-fabric:\n    type: stdio\n  modcrafting-fabric:\n    enabled: true\n'
   assert.throws(() => upsertGooseExtension(duplicate, values), /重复出现/)
 })
@@ -141,4 +141,29 @@ test('refuses block-level flow mappings, sequences and aliases in the section', 
     'extensions:\n  *base\n'
   ]
   for (const text of bad) assert.throws(() => upsertGooseExtension(text, values), /flow|锚点/, text)
+})
+
+test('renders an argv list for starter snippets', () => {
+  const text = renderGooseExtension({ node: 'npx', args: ['-y', 'modcrafting-mcp@1.2.3'], dataDir: 'C:/data' })
+  assert.match(text, /^extensions:\n  modcrafting-fabric:/)
+  assert.match(text, /cmd: "npx"/)
+  assert.match(text, /      - "-y"\n      - "modcrafting-mcp@1\.2\.3"/)
+  assert.match(text, /MODCRAFTING_DATA: "C:\/data"/)
+})
+
+test('refuses extensions children whose mapping indent is not exactly two spaces', () => {
+  const bad = [
+    'extensions:\n    other:\n      type: stdio\n',
+    'extensions:\n   other:\n     type: stdio\n',
+    'extensions:\n other:\n   type: stdio\n',
+    'extensions:\n  - other\n',
+    'extensions:\n  ? other\n'
+  ]
+  for (const text of bad) {
+    assert.throws(
+      () => upsertGooseExtension(text, values),
+      (error) => error.code === 'CONFIG_CONFLICT',
+      text
+    )
+  }
 })
