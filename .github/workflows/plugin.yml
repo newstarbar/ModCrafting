@@ -51,6 +51,8 @@ jobs:
         run: pnpm run cli:test
       - name: Check generated host matrix
         run: pnpm run hosts:check
+      - name: Test generated host matrix
+        run: pnpm run hosts:test
       - name: Check npm tarball contents and size
         run: pnpm run cli:pack:check
       - name: Check the committed Claude Code plugin has no version drift

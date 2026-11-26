@@ -57,17 +57,25 @@ export function renderHostsDoc(hosts = HOSTS) {
     else lines.push(`- 安装：\`npx -y github:newstarbar/ModCrafting#release install --host ${host.id}\``)
     lines.push(`- 重启：${host.restartHint ?? '重启宿主'}`)
     if (host.docsUrl) lines.push(`- 官方文档：${host.docsUrl}`)
-    lines.push(`- 原生包：${capabilities.native ? '有，随 ModCrafting-Agent-Packs 发布' : '无'}`)
+    lines.push(`- 原生包：${capabilities.native ? '有（随发布包提供）' : '无'}`)
     if (host.quirks?.length) lines.push(`- 注意：${host.quirks.join('；')}`)
     lines.push('')
   }
   return `${lines.join('\n').trimEnd()}\n`
 }
 
-function replaceBlock(text, begin, end, body) {
+function countOf(text, needle) {
+  return text.split(needle).length - 1
+}
+
+export function replaceBlock(text, begin, end, body) {
+  const beginCount = countOf(text, begin)
+  const endCount = countOf(text, end)
+  if (beginCount === 0 || endCount === 0) throw new Error(`缺少标记 ${begin} / ${end}`)
+  if (beginCount > 1 || endCount > 1) throw new Error(`标记重复：${begin}（${beginCount} 次） / ${end}（${endCount} 次）`)
   const start = text.indexOf(begin)
   const stop = text.indexOf(end)
-  if (start === -1 || stop === -1 || stop < start) throw new Error(`缺少标记 ${begin} / ${end}`)
+  if (stop < start + begin.length) throw new Error(`标记顺序错误：${begin} / ${end}`)
   return `${text.slice(0, start + begin.length)}\n${body}\n${text.slice(stop)}`
 }
 

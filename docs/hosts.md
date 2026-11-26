@@ -29,7 +29,7 @@
 - 安装：`npx -y github:newstarbar/ModCrafting#release install --host codex`
 - 重启：重启 Codex 会话（或用 /mcp 查看连接状态）
 - 官方文档：https://developers.openai.com/codex/
-- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 原生包：有（随发布包提供）
 - 注意：写入 ~/.codex/config.toml 的 [mcp_servers.modcrafting-fabric] 块，保留其它内容
 
 ### Claude Code (`claude`)
@@ -38,7 +38,7 @@
 - 安装：`npx -y github:newstarbar/ModCrafting#release install --host claude`
 - 重启：重启 claude 会话；用 /mcp 确认已连接
 - 官方文档：https://code.claude.com/docs
-- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 原生包：有（随发布包提供）
 - 注意：~/.claude.json 同时保存会话状态，文件较大或刚被写入时改用 claude mcp add -s user
 
 ### Cursor (`cursor`)
@@ -100,7 +100,7 @@
 - 安装：`npx -y github:newstarbar/ModCrafting#release install --host dsh`
 - 重启：必须完整重启 dsh web（插件与 MCP 只在启动时加载）
 - 官方文档：https://github.com/deepseek-ai/deepseek-harness
-- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 原生包：有（随发布包提供）
 - 注意：dsh 的扩展全部是插件，安装通过 dsh plugin / dsh mcp add 命令完成，不直写 profile 文件
 
 ### Qoder (`qoder`)
@@ -109,7 +109,7 @@
 - 安装：`npx -y github:newstarbar/ModCrafting#release install --host qoder`
 - 重启：重启 Qoder 或新建会话
 - 官方文档：https://docs.qoder.com/cli/mcp-reference
-- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 原生包：有（随发布包提供）
 - 注意：MCP 直写与 Qoder 插件二选一，同时存在会重复注册工具
 
 ### Trae (`trae`)
@@ -127,7 +127,7 @@
 - 安装：`npx -y github:newstarbar/ModCrafting#release install --host workbuddy`
 - 重启：重启 WorkBuddy（钩子与技能在启动时加载）
 - 官方文档：https://www.workbuddy.cn/docs/workbuddy/Overview
-- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 原生包：有（随发布包提供）
 - 注意：完整能力（钩子、命令、专家卡）走插件包；直写 MCP 只提供工具与技能
 
 ### CodeBuddy Code (`codebuddy`)
@@ -136,7 +136,7 @@
 - 安装：`npx -y github:newstarbar/ModCrafting#release install --host codebuddy`
 - 重启：重启 codebuddy 会话
 - 官方文档：http://www.codebuddy.cn/docs/cli/codebuddy-dir
-- 原生包：有，随 ModCrafting-Agent-Packs 发布
+- 原生包：有（随发布包提供）
 - 注意：官方已把全局 MCP 文件改为 ~/.codebuddy/.mcp.json，旧 mcp.json 仅作回退
 
 ### GitHub Copilot CLI (`copilot`)
