@@ -3,6 +3,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { CliError, EXIT, cliVersion } from './args.mjs'
 import { HOSTS, resolveHost } from './hosts.mjs'
+import { capabilitiesOf, statusOf } from './host-capabilities.mjs'
 import { detectHosts, selectHosts } from './detect.mjs'
 import { applyMcp, buildContext, configStatus, removeMcp, snippet } from './configs.mjs'
 import { installSkills, removeSkills, skillsStatus } from './skills.mjs'
@@ -75,14 +76,15 @@ export async function install(options) {
       reports.push({ host: host.id, label: host.label, snippet: snippet(host, ctx) })
       continue
     }
-    const entry = { host: host.id, label: host.label, restartHint: host.restartHint, verified: host.verified }
-    if (host.config.kind === 'cli' || options.flags.has('delegate')) {
+    const status = statusOf(host)
+    const entry = { host: host.id, label: host.label, restartHint: host.restartHint, verified: status === 'verified' ? 'yes' : status === 'documented' ? 'partial' : 'no', status }
+    if (capabilitiesOf(host).mcp.kind === 'cli' || options.flags.has('delegate')) {
       const delegated = dryRun ? undefined : tryDelegate(host, ctx, options)
       if (delegated) {
         entry.delegate = delegated
         if (!delegated.ok) throw new CliError(`${host.label} 的官方命令执行失败：${delegated.output}`, { code: 'DELEGATE_FAILED', exitCode: EXIT.CONFIG })
         entry.config = { action: 'delegated', file: delegated.command }
-      } else if (host.config.kind === 'cli') {
+      } else if (capabilitiesOf(host).mcp.kind === 'cli') {
         throw new CliError(
           `没有找到 ${host.id} 命令。请先安装并登录 ${host.label}，然后重试：\n  ${host.plugin?.install ?? ''}`,
           { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED }
@@ -183,10 +185,12 @@ export async function doctor(options) {
     try {
       skills = bundleDir ? skillsStatus(host, ctx, options, bundleDir) : skillsStatus(host, ctx, options)
     } catch { skills = [] }
+    const status = statusOf(host)
     report.push({
       host: host.id,
       label: host.label,
-      verified: host.verified,
+      verified: status === 'verified' ? 'yes' : status === 'documented' ? 'partial' : 'no',
+      status,
       detected: detected.find((item) => item.id === host.id) ?? null,
       config,
       skills: skills.map(({ name, installed, current, file }) => ({ name, installed, current, file })),

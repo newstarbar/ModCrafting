@@ -6,12 +6,15 @@
 import path from 'node:path'
 import { CliError, EXIT } from './args.mjs'
 import { SERVER_NAME } from './hosts.mjs'
+import { capabilitiesOf, statusOf } from './host-capabilities.mjs'
 import {
   assertWritablePath, atomicWrite, backupFile, deepEqual, detectIndent, ensureDir,
   exists, readJson, readText, serializeJson, stripBom
 } from './fsx.mjs'
 import { readServerBlock, removeServerBlock, renderServerBlock, upsertServerBlock } from './toml.mjs'
 import { appData, backupsDir, configHome, dataDir as defaultDataDir, userHome } from './paths.mjs'
+
+const configOf = (host) => capabilitiesOf(host).mcp
 
 /** GUI hosts are launched without a login shell, so `node` alone often is not on PATH. */
 const ABSOLUTE_NODE = new Set(['cursor', 'trae', 'devin-desktop', 'workbuddy', 'codebuddy', 'qoder', 'pi'])
@@ -47,8 +50,14 @@ export function configCandidates(host, ctx, options) {
     if (!override) throw new CliError('generic 宿主必须提供 --config-path <文件>', { code: 'USAGE' })
     return [path.resolve(override)]
   }
-  const candidates = host.config.paths(ctx)
-  if (!candidates.length) throw new CliError(`${host.label} 不支持直接写 MCP 配置`, { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED })
+  const config = configOf(host)
+  if (!config || config.kind === 'none' || typeof config.paths !== 'function') {
+    throw new CliError(`${host.label} 不支持直接写 MCP 配置`, { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED })
+  }
+  const candidates = config.paths(ctx)
+  if (!candidates.length) {
+    throw new CliError(`${host.label} 不支持直接写 MCP 配置`, { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED })
+  }
   return candidates
 }
 
@@ -100,7 +109,7 @@ function deletePath(data, keys) {
 
 function entryAt(host, data) {
   let node = data
-  for (const key of host.config.rootKey) {
+  for (const key of configOf(host).rootKey) {
     node = node?.[key]
     if (node === undefined) return undefined
   }
@@ -110,32 +119,34 @@ function entryAt(host, data) {
 export function readEntry(host, ctx, options) {
   const file = pickConfigFile(configCandidates(host, ctx, options))
   if (!exists(file)) return { file, entry: undefined }
-  if (host.config.kind === 'toml') return { file, block: readServerBlock(stripBom(readText(file).text), SERVER_NAME) }
+  if (configOf(host).kind === 'toml') return { file, block: readServerBlock(stripBom(readText(file).text), SERVER_NAME) }
   return { file, entry: entryAt(host, readJson(file).data) }
 }
 
 export function snippet(host, ctx) {
-  const entry = host.config.entry(ctx)
-  if (host.config.kind === 'toml') return renderServerBlock(SERVER_NAME, entry)
+  const config = configOf(host)
+  const entry = config.entry(ctx)
+  if (config.kind === 'toml') return renderServerBlock(SERVER_NAME, entry)
   const build = (keys, value) => (keys.length === 1 ? { [keys[0]]: value } : { [keys[0]]: build(keys.slice(1), value) })
-  return JSON.stringify(build([...host.config.rootKey], { [SERVER_NAME]: entry }), null, 2)
+  return JSON.stringify(build([...config.rootKey], { [SERVER_NAME]: entry }), null, 2)
 }
 
 export function applyMcp(host, ctx, options, state) {
-  if (host.config.kind === 'cli') {
+  const config = configOf(host)
+  if (config.kind === 'cli') {
     throw new CliError(
-      `${host.label} 必须通过官方命令安装：\n  ${host.plugin?.install ?? 'dsh plugin --profile web add github:newstarbar/ModCrafting'}\n然后重启宿主。`,
+      `${host.label} 必须通过官方命令安装：\n  ${host.native?.install ?? host.plugin?.install ?? ''}\n然后重启宿主。`,
       { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED }
     )
   }
   const file = pickConfigFile(configCandidates(host, ctx, options))
-  const entry = host.config.entry(ctx)
+  const entry = config.entry(ctx)
   const dryRun = options.flags.has('dry-run')
   const explicitPath = host.id === 'generic' && Boolean(options.values?.get('config-path'))
-  guardParent(file, host, { allowCreate: explicitPath || (host.config.createParents === true && host.verified === 'yes'), dryRun })
+  guardParent(file, host, { allowCreate: explicitPath || (config.createParents === true && statusOf(host) === 'verified'), dryRun })
   assertWritablePath(file)
 
-  if (host.config.kind === 'toml') {
+  if (config.kind === 'toml') {
     const document = exists(file) ? readText(file) : { exists: false, text: '' }
     const result = upsertServerBlock(stripBom(document.text), SERVER_NAME, entry)
     if (!result.changed) return { host: host.id, file, action: 'unchanged', entry }
@@ -149,7 +160,7 @@ export function applyMcp(host, ctx, options, state) {
   const existing = entryAt(host, document.data)
   if (existing !== undefined && deepEqual(existing, entry)) return { host: host.id, file, action: 'unchanged', entry }
   const next = structuredClone(document.data)
-  setPath(next, [...host.config.rootKey, SERVER_NAME], entry)
+  setPath(next, [...config.rootKey, SERVER_NAME], entry)
   const text = serializeJson(next, { eol: document.eol, indent: detectIndent(document.text) })
   if (document.exists && readText(file).text === text) return { host: host.id, file, action: 'unchanged', entry }
   const action = existing === undefined ? 'created' : 'updated'
@@ -160,13 +171,14 @@ export function applyMcp(host, ctx, options, state) {
 }
 
 export function removeMcp(host, ctx, options) {
-  if (host.config.kind === 'cli') return { host: host.id, action: 'manual' }
+  const config = configOf(host)
+  if (config.kind === 'cli') return { host: host.id, action: 'manual' }
   const file = pickConfigFile(configCandidates(host, ctx, options))
   if (!exists(file)) return { host: host.id, file, action: 'absent' }
   assertWritablePath(file)
   const dryRun = options.flags.has('dry-run')
 
-  if (host.config.kind === 'toml') {
+  if (config.kind === 'toml') {
     const result = removeServerBlock(stripBom(readText(file).text), SERVER_NAME)
     if (!result.changed) return { host: host.id, file, action: 'absent' }
     if (dryRun) return { host: host.id, file, action: 'remove' }
@@ -177,7 +189,7 @@ export function removeMcp(host, ctx, options) {
 
   const document = readJson(file)
   const next = structuredClone(document.data)
-  if (!deletePath(next, [...host.config.rootKey, SERVER_NAME])) return { host: host.id, file, action: 'absent' }
+  if (!deletePath(next, [...config.rootKey, SERVER_NAME])) return { host: host.id, file, action: 'absent' }
   if (dryRun) return { host: host.id, file, action: 'remove' }
   const backup = backupFile(file, path.join(backupsDir(), host.id))
   atomicWrite(file, serializeJson(next, { eol: document.eol, indent: detectIndent(document.text) }))
@@ -185,11 +197,12 @@ export function removeMcp(host, ctx, options) {
 }
 
 export function configStatus(host, ctx, options) {
+  const config = configOf(host)
   const candidates = configCandidates(host, ctx, options)
   const file = pickConfigFile(candidates)
   if (!exists(file)) return { file, exists: false, readable: true }
   try {
-    if (host.config.kind === 'toml') return { file, exists: true, readable: true, hasEntry: Boolean(readServerBlock(stripBom(readText(file).text), SERVER_NAME)) }
+    if (config.kind === 'toml') return { file, exists: true, readable: true, hasEntry: Boolean(readServerBlock(stripBom(readText(file).text), SERVER_NAME)) }
     return { file, exists: true, readable: true, hasEntry: entryAt(host, readJson(file).data) !== undefined }
   } catch (error) {
     return { file, exists: true, readable: false, error: error.message }

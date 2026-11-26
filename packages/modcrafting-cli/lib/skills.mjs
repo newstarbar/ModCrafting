@@ -3,21 +3,25 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CliError, EXIT } from './args.mjs'
 import { SKILL_NAMES } from './hosts.mjs'
+import { capabilitiesOf, statusOf } from './host-capabilities.mjs'
 import { atomicWrite, backupFile, ensureDir, exists, removeIfEmpty, sha256 } from './fsx.mjs'
 import { backupsDir } from './paths.mjs'
 
+const skillsOf = (host) => capabilitiesOf(host).skills
+
 export function skillRoots(host, ctx, options) {
+  const skills = skillsOf(host)
   if (options.flags.has('project')) {
-    const relative = host.skills.project(ctx)
+    const relative = skills.project(ctx)
     if (!relative) throw new CliError(`${host.label} 不支持项目级技能目录`, { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED })
     return [{ root: path.join(process.cwd(), relative), scope: 'project' }]
   }
-  const candidates = host.skills.global(ctx)
+  const candidates = skills.global(ctx)
   if (!candidates.length) return []
   const existing = candidates.find((root) => exists(root))
   if (existing) return [{ root: existing, scope: 'global' }]
   // Unverified hosts: never create a guessed directory; MCP-only install is enough.
-  if (host.verified !== 'yes') return []
+  if (statusOf(host) !== 'verified') return []
   return [{ root: candidates[0], scope: 'global' }]
 }
 
@@ -71,7 +75,7 @@ export function removeSkills(records, { dryRun = false } = {}) {
 }
 
 export function skillsStatus(host, ctx, options, bundleDir) {
-  const roots = host.skills.global(ctx)
+  const roots = skillsOf(host).global(ctx)
   const result = []
   for (const root of roots) {
     for (const name of SKILL_NAMES) {

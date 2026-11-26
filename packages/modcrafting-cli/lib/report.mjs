@@ -52,7 +52,7 @@ export function renderHuman(result) {
     for (const host of result.hosts) {
       const config = host.config
       const state = config.hasEntry ? '已配置' : config.exists ? '配置存在但无条目' : '未配置'
-      out.push(`${host.label} [${host.host}] ${host.verified === 'yes' ? '' : '(部分验证)'}`)
+      out.push(`${host.label} [${host.host}] ${host.status === 'verified' ? '' : `(${host.status})`}`)
       out.push(`  配置：${config.file || '—'} — ${state}`)
       if (config.error) out.push(`  错误：${config.error}`)
       if (host.installedVersion) out.push(`  安装版本：${host.installedVersion}`)
