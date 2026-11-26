@@ -23,6 +23,12 @@ function stdioEntry(ctx, extra = {}) {
   return { command: ctx.node, args: [ctx.script, ...ctx.flags], env: { MODCRAFTING_DATA: ctx.dataDir }, ...extra }
 }
 
+/** Kiro requires KIRO_HOME to be absolute; a relative value falls back to ~/.kiro. */
+const kiroHome = (ctx) => {
+  const configured = ctx.env?.KIRO_HOME
+  return configured && path.isAbsolute(configured) ? configured : path.join(ctx.home, '.kiro')
+}
+
 export const HOSTS = [
   {
     id: 'codex',
@@ -359,29 +365,29 @@ export const HOSTS = [
     docsUrl: 'https://kiro.dev/docs',
     status: 'documented',
     restartHint: '重启 Kiro 会话',
-    detect: { env: ['KIRO_HOME', 'KIRO_SESSION'], paths: (ctx) => [path.join(ctx.home, '.kiro')] },
+    detect: { env: ['KIRO_HOME', 'KIRO_SESSION'], paths: (ctx) => [kiroHome(ctx)] },
     quirks: [
-      '钩子默认不装；--hooks 写入全局 SessionStart 提醒（仅 IDE 会话启动时触发）',
-      'MCP 与 steering 只写入已存在的 ~/.kiro/settings 与 ~/.kiro/steering；全新安装请先启动一次 Kiro'
+      '钩子默认不装；--hooks 写入全局 SessionStart 提醒（IDE 与 CLI V3 会话启动时触发，CLI 未实测）',
+      'MCP、skills 与 steering 只写入已存在的 ~/.kiro/settings、~/.kiro/skills 与 ~/.kiro/steering；全新安装请先启动一次 Kiro'
     ],
     capabilities: {
       mcp: {
         kind: 'json',
         entryShape: 'mcpServers',
-        paths: (ctx) => [path.join(ctx.home, '.kiro', 'settings', 'mcp.json')],
+        paths: (ctx) => [path.join(kiroHome(ctx), 'settings', 'mcp.json')],
         rootKey: ['mcpServers'],
         createParents: false,
         entry: (ctx) => stdioEntry(ctx)
       },
-      skills: { global: (ctx) => [path.join(ctx.home, '.kiro', 'skills')], project: () => '.kiro/skills' },
+      skills: { global: (ctx) => [path.join(kiroHome(ctx), 'skills')], project: () => '.kiro/skills' },
       rules: {
-        global: [{ file: (ctx) => path.join(ctx.home, '.kiro', 'steering', 'modcrafting.md'), block: false }],
+        global: [{ file: (ctx) => path.join(kiroHome(ctx), 'steering', 'modcrafting.md'), block: false }],
         project: [{ file: () => '.kiro/steering/modcrafting.md', block: false }]
       },
       commands: null,
       hooks: {
         global: [{
-          file: (ctx) => path.join(ctx.home, '.kiro', 'hooks', 'modcrafting-session.json'),
+          file: (ctx) => path.join(kiroHome(ctx), 'hooks', 'modcrafting-session.json'),
           createParents: true,
           content: `${JSON.stringify({
             version: 'v1',

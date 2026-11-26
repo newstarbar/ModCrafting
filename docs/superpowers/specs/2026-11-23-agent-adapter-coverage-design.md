@@ -196,7 +196,7 @@ plugin:build → plugin:stage → bundle:stage
 | Crush (`crush`) | `~/.config/crush/crush.json` → `mcp` | — | `CRUSH.md` | — | Crush 配置包 | documented |
 | Cline (`cline`) | VS Code globalStorage 的 `cline_mcp_settings.json`；新版本 `~/.cline/` 若存在则优先 | 核对后写入 | `.clinerules` | `.clinerules/workflows/*.md` | Cline 规则+工作流包 | documented |
 | Roo Code (`roo`) | globalStorage `mcp_settings.json`；项目级 `.roo/mcp.json` | 核对后写入 | `.roo/rules/*.md` | `.roo/commands/*.md` | Roo 规则+命令包 | documented |
-| Kiro (`kiro`) | `~/.kiro/settings/mcp.json` | 核对后写入 | `.kiro/steering/*.md` | — | Kiro Power（steering + MCP + 可选 hooks） | documented |
+| Kiro (`kiro`) | `~/.kiro/settings/mcp.json`（尊重 `KIRO_HOME`） | 核对后写入 | `.kiro/steering/*.md` | — | Kiro Power（steering + MCP）与可选全局 hooks | documented |
 | Junie (`junie`) | `~/.junie/mcp.json`（核对后） | — | `.junie/guidelines.md` | — | Junie guidelines 包 | documented |
 | Zed (`zed`) | `settings.json` → `context_servers` | 核对后写入 | `.rules` | — | Zed 配置包 | documented |
 | Warp (`warp`) | 无稳定文件路径时标 `manual` | — | `WARP.md` | — | Warp 规则包 | documented |
@@ -207,7 +207,7 @@ plugin:build → plugin:stage → bundle:stage
 - **Skills**：只对官方确认有技能目录的宿主直接安装；未确认的宿主把 3 个 `SKILL.md` 放进原生包，由 rules 文件指向包内路径，不创建猜测目录。
 - **Rules**：优先写宿主专用文件；必须写共享 `AGENTS.md` 时用托管块。默认只装全局，`--project` 才写当前工程。
 - **Commands**：只给有明确命令机制的 4 个宿主（Gemini、Qwen、Cline workflows、Roo commands），内容复用 Qoder 的 `build` / `inspect` / `test` 三命令，不另写一套。
-- **Hooks**：第一批只在 Kiro Power 里提供一个可选的 `SessionStart` 钩子（仅 IDE 会话启动时触发，提示创建/恢复 session），默认不启用；其他宿主不装钩子。
+- **Hooks**：第一批为 Kiro 提供一个可选的 standalone 全局 `v1` 钩子（`SessionStart`，IDE 与 CLI V3 会话启动时触发；CLI 未实测，提示创建/恢复 session），默认不启用；其他宿主不装钩子。
 - **原生包**：真正可安装的只有 Gemini 扩展、Qwen 扩展、Kiro Power；其余是“规则 + 命令 + MCP 片段 + README”的 starter pack，文档必须区分，不把复制目录说成安装。
 - **别名**：新增宿主至少提供 `gemini-cli`、`qwen-code`、`q` / `amazonq`、`roo-code`；别名与 id 一样参与 `--host` 解析和文档矩阵。
 

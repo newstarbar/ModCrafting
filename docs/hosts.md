@@ -175,7 +175,7 @@
 - 重启：重启 Kiro 会话
 - 官方文档：https://kiro.dev/docs
 - 原生包：有（随发布包提供）
-- 注意：钩子默认不装；--hooks 写入全局 SessionStart 提醒（仅 IDE 会话启动时触发）；MCP 与 steering 只写入已存在的 ~/.kiro/settings 与 ~/.kiro/steering；全新安装请先启动一次 Kiro
+- 注意：钩子默认不装；--hooks 写入全局 SessionStart 提醒（IDE 与 CLI V3 会话启动时触发，CLI 未实测）；MCP、skills 与 steering 只写入已存在的 ~/.kiro/settings、~/.kiro/skills 与 ~/.kiro/steering；全新安装请先启动一次 Kiro
 
 ### 其它 MCP 客户端 (`generic`)
 

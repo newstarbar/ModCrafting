@@ -175,6 +175,51 @@ test('kiro installs steering and optional hook', () => {
   assert.equal(!fs.existsSync(steeringFile) || !fs.readFileSync(steeringFile, 'utf8').includes('modcrafting:begin'), true)
 })
 
+test('kiro honours an absolute KIRO_HOME', () => {
+  const home = makeHome('kiro-home')
+  const custom = path.join(home, 'custom', 'kiro')
+  fs.mkdirSync(path.join(custom, 'settings'), { recursive: true })
+  fs.mkdirSync(path.join(custom, 'skills'), { recursive: true })
+  fs.mkdirSync(path.join(custom, 'steering'), { recursive: true })
+  const env = { KIRO_HOME: custom }
+
+  const installed = run(['install', '--host', 'kiro', '--bundle-dir', bundle, '--hooks', '--json'], { home, env })
+  assert.equal(installed.status, 0, installed.stderr)
+  const settings = JSON.parse(fs.readFileSync(path.join(custom, 'settings', 'mcp.json'), 'utf8'))
+  assert.ok(settings.mcpServers['modcrafting-fabric'])
+  assert.equal(fs.existsSync(path.join(custom, 'skills', 'modcrafting-start', 'SKILL.md')), true)
+  assert.match(fs.readFileSync(path.join(custom, 'steering', 'modcrafting.md'), 'utf8'), /modcrafting:begin/)
+  assert.equal(fs.existsSync(path.join(custom, 'hooks', 'modcrafting-session.json')), true)
+  assert.equal(fs.existsSync(path.join(home, '.kiro')), false)
+
+  const doctor = run(['doctor', '--host', 'kiro', '--json'], { home, env })
+  assert.equal(doctor.status, 0, doctor.stderr)
+  const host = doctor.json.hosts[0]
+  assert.equal(host.config.file, path.join(custom, 'settings', 'mcp.json'))
+  assert.equal(host.config.hasEntry, true)
+  assert.equal(host.capabilities.rules.installed, 1)
+  assert.equal(host.capabilities.hooks.installed, 1)
+  assert.equal(host.capabilities.hooks.current, true)
+
+  const removed = run(['uninstall', '--host', 'kiro', '--json'], { home, env })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(fs.existsSync(path.join(custom, 'hooks', 'modcrafting-session.json')), false)
+  assert.equal(fs.existsSync(path.join(custom, 'steering', 'modcrafting.md')), false)
+  assert.equal(fs.existsSync(path.join(custom, 'skills', 'modcrafting-start', 'SKILL.md')), false)
+  assert.equal(fs.readFileSync(path.join(custom, 'settings', 'mcp.json'), 'utf8').includes('modcrafting-fabric'), false)
+  assert.equal(fs.existsSync(path.join(home, '.kiro')), false)
+})
+
+test('kiro ignores a relative KIRO_HOME and falls back to ~/.kiro', () => {
+  const home = makeHome('kiro-relative-home')
+  fs.mkdirSync(path.join(home, '.kiro', 'settings'), { recursive: true })
+  fs.mkdirSync(path.join(home, '.kiro', 'steering'), { recursive: true })
+  const installed = run(['install', '--host', 'kiro', '--bundle-dir', bundle, '--json'], { home, env: { KIRO_HOME: 'relative/kiro' } })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.equal(fs.existsSync(path.join(home, '.kiro', 'settings', 'mcp.json')), true)
+  assert.match(fs.readFileSync(path.join(home, '.kiro', 'steering', 'modcrafting.md'), 'utf8'), /modcrafting:begin/)
+})
+
 test('kiro uninstall reports removed and kept hooks in human output', () => {
   const home = makeHome('kiro-human')
   const hookFile = path.join(home, '.kiro', 'hooks', 'modcrafting-session.json')
