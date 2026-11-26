@@ -156,40 +156,83 @@ function parseMappingKey(text) {
   return null
 }
 
-/** Update flow depth and quote state for one line, honouring comments and quotes. */
+/**
+ * Update flow depth, quote and token state for one line, honouring comments.
+ * `token` records what the next non-space character starts: a new node
+ * (`start`), an ongoing plain scalar (`plain`), a just-closed quoted scalar
+ * (`quoted`) or a just-closed collection (`collection`). Quotes only open at a
+ * token start, so apostrophes and quotes inside plain scalars stay data, while
+ * `:` after a quoted key or a collection still separates mapping entries.
+ */
 function scanFlowLine(line, start, state) {
-  let { depth, quote } = state
+  let { depth, quote, token = 'start' } = state
   for (let index = start; index < line.length; index += 1) {
     const char = line[index]
     if (quote === 'double') {
       if (char === '\\') index += 1
-      else if (char === '"') quote = null
+      else if (char === '"') {
+        quote = null
+        token = 'quoted'
+      }
       continue
     }
     if (quote === 'single') {
       if (char === "'") {
         if (line[index + 1] === "'") index += 1
-        else quote = null
+        else {
+          quote = null
+          token = 'quoted'
+        }
       }
       continue
     }
-    if (char === '"') {
-      quote = 'double'
-      continue
-    }
-    if (char === "'") {
-      quote = 'single'
-      continue
-    }
+    if (char === ' ' || char === '\t') continue
     if (char === '#' && (index === 0 || line[index - 1] === ' ' || line[index - 1] === '\t')) break
-    if (char === '[' || char === '{') depth += 1
-    else if (char === ']' || char === '}') {
+    if (char === '[' || char === '{') {
+      depth += 1
+      token = 'start'
+      continue
+    }
+    if (char === ']' || char === '}') {
       depth -= 1
       if (depth < 0) throw conflict('Goose config.yaml 的 flow 结构括号不平衡，安装器无法安全定位。')
+      token = 'collection'
+      continue
     }
+    if (char === ',') {
+      token = 'start'
+      continue
+    }
+    if (char === '?' && token === 'start') continue
+    if (char === ':') {
+      if (token !== 'plain') {
+        token = 'start'
+        continue
+      }
+      const next = line[index + 1]
+      if (next === undefined || ' \t,[]{}'.includes(next)) token = 'start'
+      continue
+    }
+    if ((char === '&' || char === '!') && token === 'start') {
+      let next = index + 1
+      if (char === '!' && line[next] === '<') {
+        const close = line.indexOf('>', next + 1)
+        if (close === -1) throw conflict('Goose config.yaml 的 flow 结构标签未闭合，安装器无法安全定位。')
+        index = close
+        continue
+      }
+      while (next < line.length && line[next] !== ' ' && line[next] !== '\t' && !',[]{}'.includes(line[next])) next += 1
+      index = next - 1
+      continue
+    }
+    if (token === 'start' && (char === '"' || char === "'")) {
+      quote = char === '"' ? 'double' : 'single'
+      continue
+    }
+    token = 'plain'
   }
   if (depth === 0 && quote !== null) throw conflict('Goose config.yaml 的 flow 结构引号未闭合，安装器无法安全定位。')
-  return { depth, quote }
+  return { depth, quote, token }
 }
 
 function indentOf(line) {

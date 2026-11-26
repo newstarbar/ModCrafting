@@ -637,3 +637,111 @@ test('refuses extensions children whose mapping indent is not exactly two spaces
     )
   }
 })
+
+test('treats apostrophes inside flow plain scalars as data', () => {
+  const original =
+    'extensions:\n' +
+    '  other:\n' +
+    '    type: stdio\n' +
+    '    cmd: other\n' +
+    "    args: [don't]\n" +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n' +
+    '  after:\n' +
+    '    type: stdio\n' +
+    '    cmd: after\n' +
+    "    args: [isn't]\n"
+  assert.equal(gooseHasExtension(original), true)
+  const next = upsertGooseExtension(original, values)
+  assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(next.includes('cmd: old'), false)
+  assert.equal(next.includes("args: [don't]"), true)
+  assert.equal(next.includes("args: [isn't]"), true)
+  assert.equal(next.includes('cmd: after'), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+  const removed = removeGooseExtension(next)
+  assert.match(removed, /other:/)
+  assert.match(removed, /after:/)
+  assert.match(removed, /isn't/)
+  assert.equal(removed.includes('modcrafting-fabric'), false)
+})
+
+test('treats apostrophes in top-level flow plain scalars as data', () => {
+  const original = "KEY: [don't]\nextensions:\n  other:\n    type: stdio\nOTHER: [isn't]\n"
+  const next = upsertGooseExtension(original, values)
+  assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(next.includes("KEY: [don't]"), true)
+  assert.equal(next.includes("OTHER: [isn't]"), true)
+  assert.equal(gooseHasExtension(next), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+})
+
+test('removes only the managed extension after a flow plain-scalar quote', () => {
+  const original =
+    'extensions:\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n' +
+    "    note: [don't]\n" +
+    '  other:\n' +
+    '    type: stdio\n' +
+    "    args: [isn't]\n" +
+    '  after:\n' +
+    '    type: stdio\n' +
+    "    args: [isn't]\n"
+  const removed = removeGooseExtension(original)
+  assert.match(removed, /other:/)
+  assert.match(removed, /after:/)
+  assert.match(removed, /isn't/)
+  assert.equal(removed.includes('modcrafting-fabric'), false)
+})
+
+test('keeps a multiline quoted flow value after a quoted key', () => {
+  const original = 'x: {"a":"b}c\nd"}\nextensions:\n  other:\n    type: stdio\n'
+  const next = assertUpsertsCleanly(original)
+  assert.equal(next.startsWith(original), true)
+})
+
+test('does not open a quote in a flow plain-scalar continuation', () => {
+  const original = 'x: [foo\n  "bar]\nextensions:\n  modcrafting-fabric:\n    type: stdio\n    cmd: old\n'
+  const next = upsertGooseExtension(original, values)
+  assert.equal(next.startsWith('x: [foo\n  "bar]\n'), true)
+  assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(next.includes('cmd: old'), false)
+  assert.equal(next.includes('cmd: "C:/node/node.exe"'), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+})
+
+test('accepts node properties before quoted flow scalars', () => {
+  const original =
+    'GOOSE_PROVIDER: openai\n' +
+    'extensions:\n' +
+    '  other:\n' +
+    '    type: stdio\n' +
+    '    args: [&a "x]y", !t "z"]\n'
+  const next = assertUpsertsCleanly(original)
+  assert.equal(next.includes('args: [&a "x]y", !t "z"]'), true)
+})
+
+test('does not treat a colon after a quoted flow key as plain', () => {
+  for (const flow of ['{"a": "b"}', '{"a":"b"}', '{"a":"b}c"}']) {
+    const original = `x: ${flow}\nextensions:\n  other:\n    type: stdio\n`
+    const next = assertUpsertsCleanly(original)
+    assert.equal(next.startsWith(original), true, flow)
+  }
+})
+
+test('ends a flow anchor name at a comma', () => {
+  const original =
+    'GOOSE_PROVIDER: openai\n' +
+    'extensions:\n' +
+    '  other:\n' +
+    '    type: stdio\n' +
+    '    args: [&a,"x"]\n'
+  const next = assertUpsertsCleanly(original)
+  assert.equal(next.includes('args: [&a,"x"]'), true)
+})
