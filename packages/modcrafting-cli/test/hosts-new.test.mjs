@@ -67,6 +67,23 @@ test('doctor surfaces an unreadable rule status instead of reporting clean', () 
   assert.equal(doctor.json.problems.some((problem) => /规则状态无法读取/.test(problem)), true)
 })
 
+test('doctor reports a missing config file for an installed host', () => {
+  const home = makeHome('gemini-missing-config')
+  fs.mkdirSync(path.join(home, '.gemini'), { recursive: true })
+  const installed = run(['install', '--host', 'gemini', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+
+  fs.rmSync(path.join(home, '.gemini', 'settings.json'))
+
+  const doctor = run(['doctor', '--host', 'gemini', '--json'], { home })
+  assert.equal(doctor.status, 3)
+  assert.equal(doctor.json.ok, false)
+  assert.equal(doctor.json.problems.some((problem) => /已安装但配置里找不到条目/.test(problem)), true)
+  // Rules and commands are still intact and must not be reported as unreadable.
+  assert.equal(doctor.json.problems.some((problem) => /规则状态无法读取|命令状态无法读取/.test(problem)), false)
+  assert.equal(doctor.json.hosts[0].capabilities.rules.error, undefined)
+})
+
 test('a per-host rule conflict does not abort uninstall or clear state', () => {
   const home = makeHome('gemini-conflict')
   fs.mkdirSync(path.join(home, '.gemini'), { recursive: true })
@@ -78,7 +95,8 @@ test('a per-host rule conflict does not abort uninstall or clear state', () => {
   const rulesFile = path.join(home, '.gemini', 'GEMINI.md')
   fs.writeFileSync(rulesFile, fs.readFileSync(rulesFile, 'utf8').replace('<!-- modcrafting:end -->', ''))
 
-  const removed = run(['uninstall', '--json'], { home })
+  // Explicit order: the failing host is processed first, the later host must still be handled.
+  const removed = run(['uninstall', '--host', 'gemini', '--host', 'claude', '--json'], { home })
   assert.equal(removed.status, 3)
   assert.equal(removed.json.ok, false)
   const gemini = removed.json.hosts.find((item) => item.host === 'gemini')

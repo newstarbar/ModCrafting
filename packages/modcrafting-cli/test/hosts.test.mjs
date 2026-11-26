@@ -39,6 +39,7 @@ for (const host of HOSTS) {
     assert.equal(installed.json.ok, true)
 
     const file = configFileFor(home, host)
+    assert.ok(file, `${host.id} 没有配置路径`)
     assert.equal(fs.existsSync(file), true, `${host.id} 没有写出配置 ${file}`)
     const text = fs.readFileSync(file, 'utf8')
     assert.match(text, /modcrafting-fabric/)

@@ -249,7 +249,7 @@ export async function doctor(options) {
   const problems = []
   for (const item of report) {
     if (item.config.exists && !item.config.readable) problems.push(`${item.host} 配置无法解析：${item.config.error}`)
-    if (item.installedVersion && item.config.exists && !item.config.hasEntry) problems.push(`${item.host} 已安装但配置里找不到条目`)
+    if (item.installedVersion && !item.config.error && !item.config.hasEntry) problems.push(`${item.host} 已安装但配置里找不到条目`)
     if (item.capabilities.rules.error) problems.push(`${item.host} 规则状态无法读取：${item.capabilities.rules.error}`)
     if (item.capabilities.commands.error) problems.push(`${item.host} 命令状态无法读取：${item.capabilities.commands.error}`)
     if (item.rules.some((rule) => rule.installed && !rule.current)) problems.push(`${item.host} 规则文件不是最新版本`)
