@@ -3,11 +3,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CliError, EXIT } from './args.mjs'
 import { capabilitiesOf, statusOf } from './host-capabilities.mjs'
-import { assertWritablePath, atomicWrite, backupFile, detectEol, ensureDir, exists, readText, sha256 } from './fsx.mjs'
+import { assertWritablePath, atomicWrite, backupFile, detectEol, ensureDir, exists, readText, sha256, stripBom } from './fsx.mjs'
 import { backupsDir } from './paths.mjs'
 
 export const RULES_BEGIN = '<!-- modcrafting:begin -->'
 export const RULES_END = '<!-- modcrafting:end -->'
+
+/** Byte-order mark is preserved when present and never added to files that lack one. */
+const BOM = String.fromCharCode(0xfeff)
 
 export const RULES_BODY = `# ModCrafting Fabric
 
@@ -23,43 +26,67 @@ export function renderRulesBlock(body = RULES_BODY, eol = '\n') {
   return `${RULES_BEGIN}${eol}${normalized}${eol}${RULES_END}`
 }
 
-export function extractRulesBlock(text) {
-  const normalized = text.replace(/\r\n/g, '\n')
-  const begin = normalized.indexOf(RULES_BEGIN)
-  const end = normalized.indexOf(RULES_END)
-  if (begin === -1 && end === -1) return undefined
-  if (begin === -1 || end === -1 || end < begin) {
-    throw Object.assign(new CliError('共享规则文件里的 modcrafting 托管块不完整；请先修复或删除该块。', { code: 'CONFIG_CONFLICT', exitCode: EXIT.CONFIG }), { code: 'CONFIG_CONFLICT' })
+/**
+ * Find the single managed block. Markers must occupy a whole line (a trailing
+ * space/tab is tolerated), so prose that merely mentions both sentinels is not
+ * treated as a block. Duplicates, mismatched markers and reversed order are a
+ * configuration conflict rather than a guess.
+ */
+function locateRulesBlocks(text) {
+  const bom = text.charCodeAt(0) === 0xfeff
+  const normalized = stripBom(text).replace(/\r\n/g, '\n')
+  const begins = [...normalized.matchAll(/^<!-- modcrafting:begin -->[ \t]*$/gm)]
+  const ends = [...normalized.matchAll(/^<!-- modcrafting:end -->[ \t]*$/gm)]
+  if (begins.length === 0 && ends.length === 0) return { bom, normalized, block: undefined }
+  if (begins.length !== 1 || ends.length !== 1 || ends[0].index < begins[0].index) {
+    throw new CliError('共享规则文件里的 modcrafting 托管块不完整或重复；请先修复或删除多余的块。', { code: 'CONFIG_CONFLICT', exitCode: EXIT.CONFIG })
   }
-  return normalized.slice(begin, end + RULES_END.length)
+  const begin = begins[0]
+  const end = ends[0]
+  // Canonicalise the block: marker trailing whitespace is dropped and line
+  // endings are already LF, so its hash matches renderRulesBlock() exactly.
+  const body = normalized
+    .slice(begin.index + begin[0].length, end.index)
+    .replace(/^\n/, '')
+    .replace(/\n$/, '')
+  return {
+    bom,
+    normalized,
+    block: `${RULES_BEGIN}\n${body}\n${RULES_END}`,
+    begin: begin.index,
+    after: end.index + end[0].length
+  }
+}
+
+export function extractRulesBlock(text) {
+  return locateRulesBlocks(text).block
 }
 
 export function upsertRulesBlock(text, body = RULES_BODY, eol = '\n') {
-  const normalized = text.replace(/\r\n/g, '\n')
-  const begin = normalized.indexOf(RULES_BEGIN)
-  const end = normalized.indexOf(RULES_END)
-  if (begin === -1 && end === -1) {
-    const base = normalized.trimEnd()
-    return `${base}${base ? '\n\n' : ''}${renderRulesBlock(body, '\n')}\n`.replace(/\n/g, eol)
+  const located = locateRulesBlocks(text)
+  const prefix = located.bom ? BOM : ''
+  if (!located.block) {
+    // Trim newlines only: trailing spaces can be a Markdown hard break.
+    const base = located.normalized.replace(/\n+$/, '')
+    return prefix + `${base}${base ? '\n\n' : ''}${renderRulesBlock(body, '\n')}\n`.replace(/\n/g, eol)
   }
-  extractRulesBlock(normalized)
-  const before = normalized.slice(0, begin)
-  const after = normalized.slice(end + RULES_END.length)
-  return `${before}${renderRulesBlock(body, '\n')}${after}`.replace(/\n/g, eol)
+  const before = located.normalized.slice(0, located.begin)
+  const after = located.normalized.slice(located.after)
+  return prefix + `${before}${renderRulesBlock(body, '\n')}${after}`.replace(/\n/g, eol)
 }
 
 export function removeRulesBlock(text) {
-  const eol = text.includes('\r\n') ? '\r\n' : '\n'
-  const normalized = text.replace(/\r\n/g, '\n')
-  const begin = normalized.indexOf(RULES_BEGIN)
-  const end = normalized.indexOf(RULES_END)
-  if (begin === -1 && end === -1) return { changed: false, text }
-  extractRulesBlock(normalized)
-  const before = normalized.slice(0, begin).replace(/\s+$/, '')
-  const after = normalized.slice(end + RULES_END.length).replace(/^\s+/, '')
+  const located = locateRulesBlocks(text)
+  if (!located.block) return { changed: false, text }
+  // compute in LF space, then restore the file's dominant ending
+  const eol = detectEol(text)
+  const prefix = located.bom ? BOM : ''
+  // Strip newline runs only; spaces/tabs may carry Markdown meaning (hard break, code indent).
+  const before = located.normalized.slice(0, located.begin).replace(/\n+$/, '')
+  const after = located.normalized.slice(located.after).replace(/^\n+/, '')
   const joined = [before, after].filter(Boolean).join('\n\n')
-  const output = joined ? `${joined}\n` : ''
-  return { changed: true, text: output.replace(/\n/g, eol) }
+  const output = joined && !joined.endsWith('\n') ? `${joined}\n` : joined
+  return { changed: true, text: prefix + output.replace(/\n/g, eol) }
 }
 
 function descriptors(host, options) {
@@ -108,7 +135,10 @@ export function installRules(host, ctx, options) {
     const action = !existing.exists ? 'created' : next === existing.text ? 'unchanged' : 'updated'
     const record = { file, scope: entry.scope, block: Boolean(entry.block), sha256: sha256(Buffer.from(renderRulesBlock())), action }
     if (dryRun) records.push({ ...record, preview: next })
-    else {
+    else if (existing.exists && next === existing.text) {
+      // Nothing to write: never rotate backups or touch mtime for a no-op install.
+      records.push(record)
+    } else {
       if (existing.exists) backupFile(file, path.join(backupsDir(), host.id))
       atomicWrite(file, next)
       records.push(record)
@@ -125,7 +155,11 @@ export function removeRules(records, { dryRun = false } = {}) {
     const text = readText(record.file).text
     const block = extractRulesBlock(text)
     if (!block) continue
-    if (record.sha256 && sha256(Buffer.from(block)) !== record.sha256) {
+    if (!record.sha256) {
+      kept.push({ ...record, reason: '缺少校验值，保留不删' })
+      continue
+    }
+    if (sha256(Buffer.from(block)) !== record.sha256) {
       kept.push({ ...record, reason: '托管块已被修改，保留不删' })
       continue
     }
