@@ -254,7 +254,7 @@ test('accepts an indentationless sequence value and preserves it', () => {
   assert.equal(removeGooseExtension(next), withSection)
 })
 
-test('accepts indentationless flow values and column-0 closers', () => {
+test('accepts flow values that start on the key line with column-0 closers', () => {
   const bare = 'KEY: [\n  1,\n  2\n]\n'
   const appended = upsertGooseExtension(bare, values)
   assert.equal(appended, `${bare}${renderGooseExtension(values)}\n`)
@@ -262,17 +262,8 @@ test('accepts indentationless flow values and column-0 closers', () => {
   assert.equal(gooseHasExtension(appended), true)
   assert.equal(removeGooseExtension(appended), `${bare}extensions:\n`)
 
-  const nextLine = 'KEY:\n[\n  1,\n  2\n]\n'
-  const nextLineAppended = upsertGooseExtension(nextLine, values)
-  assert.equal(nextLineAppended, `${nextLine}${renderGooseExtension(values)}\n`)
-  assert.equal(upsertGooseExtension(nextLineAppended, values), nextLineAppended)
-  assert.equal(gooseHasExtension(nextLineAppended), true)
-  assert.equal(removeGooseExtension(nextLineAppended), `${nextLine}extensions:\n`)
-
-  const nextLineSection = 'KEY:\n[\n  1\n]\nextensions:\n  other:\n    type: stdio\n'
-  const nextLineNext = upsertGooseExtension(nextLineSection, values)
-  assert.match(nextLineNext, /\]\nextensions:\n  other:\n    type: stdio\n+ {2}modcrafting-fabric:/)
-  assert.equal(removeGooseExtension(nextLineNext), nextLineSection)
+  assertUnsafeYaml('KEY:\n[\n  1,\n  2\n]\n')
+  assertUnsafeYaml('KEY:\n[\n  1\n]\nextensions:\n  other:\n    type: stdio\n')
 
   const nested = 'KEY: {\n  a: [1, 2]\n}\nextensions:\n  other:\n    type: stdio\n'
   const next = upsertGooseExtension(nested, values)

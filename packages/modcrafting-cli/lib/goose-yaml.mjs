@@ -20,7 +20,6 @@ const NON_MAPPING_ROOT_START = /^[\[\]{&*!?%>|@`,:-]/
 /** Sibling-depth forms that can hide a managed key in the extensions section. */
 const SECTION_SPECIAL = /^(?:\?(?:[ \t]|$)|[*&!])/
 const SEQUENCE_ITEM = /^-(?:[ \t]|$)/
-const FLOW_START = /^[\[{]/
 const HEX_ESCAPE_LENGTH = { x: 2, u: 4, U: 8 }
 const DOUBLE_QUOTED_ESCAPES = new Map([
   ['0', String.fromCharCode(0x00)],
@@ -280,17 +279,10 @@ function assertBlockMappingRoot(lines) {
       if (SEQUENCE_ITEM.test(line)) continue
       sequence = false
     }
-    if (pendingEmpty) {
-      if (SEQUENCE_ITEM.test(line)) {
-        pendingEmpty = false
-        sequence = true
-        continue
-      }
-      if (FLOW_START.test(line)) {
-        pendingEmpty = false
-        flow = scanFlowLine(line, 0, { depth: 0, quote: null })
-        continue
-      }
+    if (pendingEmpty && SEQUENCE_ITEM.test(line)) {
+      pendingEmpty = false
+      sequence = true
+      continue
     }
     if (NON_MAPPING_ROOT_START.test(line)) throw conflict('Goose config.yaml 的顶层使用了序列、流式或显式节点写法，安装器无法安全定位。')
     mappingSeen = true
