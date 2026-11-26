@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { removeGooseExtension, renderGooseExtension, upsertGooseExtension, gooseHasExtension } from '../lib/goose-yaml.mjs'
 
 const values = { node: 'C:/node/node.exe', script: 'C:/bundle/dist/mcp-server.js', dataDir: 'C:/data' }
+const PLAIN_CONTINUATION_PREFIXES = ['[', '{', '"', "'", '- "', '- [', '&a [', '!tag "', '? "']
 const isConflict = (error) => error.code === 'CONFIG_CONFLICT'
 
 /** Unsafe YAML must fail closed for upsert, status and removal alike. */
@@ -354,6 +355,81 @@ test('treats block scalars after an explicit-key value indicator as data', () =>
   assert.equal(gooseHasExtension(next), true)
   assert.equal(upsertGooseExtension(next, values), next)
   assert.equal(removeGooseExtension(next), original)
+})
+
+test('keeps a real extensions section after a plain scalar continuation', () => {
+  for (const prefix of PLAIN_CONTINUATION_PREFIXES) {
+    const original = `KEY: first\n  ${prefix}second\nextensions:\n  other:\n    type: stdio\n`
+    const next = upsertGooseExtension(original, values)
+    assert.equal(next.startsWith(original), true, prefix)
+    assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1, prefix)
+    assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1, prefix)
+    assert.equal(gooseHasExtension(next), true, prefix)
+    assert.equal(upsertGooseExtension(next, values), next, prefix)
+    assert.equal(removeGooseExtension(next), original, prefix)
+  }
+})
+
+test('replaces a managed block after a nested plain scalar continuation', () => {
+  for (const prefix of PLAIN_CONTINUATION_PREFIXES) {
+    const original =
+      'extensions:\n' +
+      '  other:\n' +
+      '    description: first\n' +
+      `        ${prefix}second\n` +
+      '    enabled: true\n' +
+      '  modcrafting-fabric:\n' +
+      '    type: stdio\n' +
+      '    cmd: old\n' +
+      '    enabled: true\n' +
+      '  after:\n' +
+      '    type: stdio\n'
+    const next = upsertGooseExtension(original, values)
+    assert.equal(next.includes(`        ${prefix}second\n`), true, prefix)
+    assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1, prefix)
+    assert.equal(next.includes('cmd: "C:/node/node.exe"'), true, prefix)
+    assert.equal(next.includes('cmd: old'), false, prefix)
+    assert.equal(gooseHasExtension(next), true, prefix)
+    assert.equal(upsertGooseExtension(next, values), next, prefix)
+    assert.equal(removeGooseExtension(next), removeGooseExtension(original), prefix)
+  }
+})
+
+test('tracks plain continuations in a sequence item mapping by key column', () => {
+  const original =
+    'extensions:\n' +
+    '  other:\n' +
+    '  - name: first\n' +
+    '        [second\n' +
+    '  - name: after\n' +
+    '  modcrafting-fabric:\n' +
+    '    type: stdio\n' +
+    '    cmd: old\n' +
+    '    enabled: true\n'
+  const next = upsertGooseExtension(original, values)
+  assert.equal(next.startsWith('extensions:\n  other:\n  - name: first\n        [second\n  - name: after\n'), true)
+  assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1)
+  assert.equal(next.includes('cmd: "C:/node/node.exe"'), true)
+  assert.equal(next.includes('cmd: old'), false)
+  assert.equal(gooseHasExtension(next), true)
+  assert.equal(upsertGooseExtension(next, values), next)
+  assert.equal(removeGooseExtension(next), removeGooseExtension(original))
+})
+
+test('tracks plain continuations at deeper indentation and after key-line comments', () => {
+  const originals = [
+    'KEY: first\n            [second\nextensions:\n  other:\n    type: stdio\n',
+    'KEY: first # note\nextensions:\n  other:\n    type: stdio\n'
+  ]
+  for (const original of originals) {
+    const next = upsertGooseExtension(original, values)
+    assert.equal(next.startsWith(original), true, original)
+    assert.equal((next.match(/^extensions:$/gm) ?? []).length, 1, original)
+    assert.equal((next.match(/^ {2}modcrafting-fabric:$/gm) ?? []).length, 1, original)
+    assert.equal(gooseHasExtension(next), true, original)
+    assert.equal(upsertGooseExtension(next, values), next, original)
+    assert.equal(removeGooseExtension(next), original, original)
+  }
 })
 
 test('refuses a document marker inside a multiline quoted scalar', () => {

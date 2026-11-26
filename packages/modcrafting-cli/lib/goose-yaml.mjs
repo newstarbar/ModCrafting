@@ -213,7 +213,10 @@ function skipNodeProperties(text, index) {
   }
 }
 
-/** Strip sequence dashes and an optional explicit-key marker from a logical line. */
+/**
+ * Strip sequence dashes and an optional explicit-key marker from a logical line.
+ * The offset is the key column relative to the line's indentation.
+ */
 function stripNodePrefix(content) {
   let text = content
   let sequence = false
@@ -225,7 +228,7 @@ function stripNodePrefix(content) {
   if (text[0] === '?' && (text.length === 1 || text[1] === ' ' || text[1] === '\t')) {
     text = text.slice(skipSpaces(text, 1))
   }
-  return { text, sequence }
+  return { text, sequence, offset: content.length - text.length }
 }
 
 /** Scan inside an already-open quoted scalar; report the closing quote if present. */
@@ -259,7 +262,7 @@ function assertQuotedTail(line, end) {
 }
 
 /** Inspect a mapping value after its colon and open a data state if needed. */
-function valueState(valueText, lineIndent) {
+function valueState(valueText, parentIndent) {
   const index = skipNodeProperties(valueText, 0)
   if (index >= valueText.length || valueText[index] === '#') return null
   const char = valueText[index]
@@ -272,15 +275,16 @@ function valueState(valueText, lineIndent) {
     if (scanQuotedText(valueText, index + 1, quote).closed) return null
     return { type: 'quote', quote }
   }
-  if (char === '|' || char === '>') return { type: 'block', indent: lineIndent }
-  return null
+  if (char === '|' || char === '>') return { type: 'block', indent: parentIndent }
+  return { type: 'plain', indent: parentIndent }
 }
 
-/** Inspect a structural line and open a multiline flow, quote or block scalar state. */
+/** Inspect a structural line and open a multiline flow, quote, block or plain state. */
 function contentState(line) {
   const lineIndent = indentOf(line)
-  const { text, sequence } = stripNodePrefix(line.slice(lineIndent))
+  const { text, sequence, offset } = stripNodePrefix(line.slice(lineIndent))
   if (!text) return null
+  const parentIndent = lineIndent + offset
   const start = skipNodeProperties(text, 0)
   if (start >= text.length || text[start] === '#') return null
   const rest = text.slice(start)
@@ -291,10 +295,10 @@ function contentState(line) {
   }
   if (char === '|' || char === '>') return { type: 'block', indent: lineIndent }
   if (char === ':' && (rest.length === 1 || rest[1] === ' ' || rest[1] === '\t')) {
-    return valueState(rest.slice(1), lineIndent)
+    return valueState(rest.slice(1), parentIndent)
   }
   const parsed = parseMappingKey(rest)
-  if (parsed) return valueState(rest.slice(parsed.colon + 1), lineIndent)
+  if (parsed) return valueState(rest.slice(parsed.colon + 1), parentIndent)
   if (char !== '"' && char !== "'") return null
   const quote = char === '"' ? 'double' : 'single'
   if (scanQuotedText(rest, 1, quote).closed) return null
@@ -305,8 +309,9 @@ function contentState(line) {
 }
 
 /**
- * Mark continuation lines of multiline quoted scalars, flow collections and
- * block scalars. Structural lines stay false so callers can locate keys safely.
+ * Mark continuation lines of multiline quoted scalars, flow collections, block
+ * scalars and plain scalars. Structural lines stay false so callers can locate
+ * keys safely.
  */
 function scanDocumentStructure(lines) {
   const data = lines.map(() => false)
@@ -322,7 +327,14 @@ function scanDocumentStructure(lines) {
       documentStart = true
       continue
     }
-    if (state?.type === 'block') {
+    if (state?.type === 'plain') {
+      if (!line.trim() || line.trimStart().startsWith('#')) continue
+      if (indentOf(line) > state.indent) {
+        data[index] = true
+        continue
+      }
+      state = null
+    } else if (state?.type === 'block') {
       if (!line.trim() || indentOf(line) > state.indent) {
         data[index] = true
         continue
