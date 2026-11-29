@@ -30,7 +30,7 @@ async function ordinaryFiles(directory) {
   await walk(directory); return files.sort()
 }
 const sha = (value) => createHash('sha256').update(value).digest('hex')
-export async function stageHosts(productDirectory, outputRoot = path.join(root, 'temp/host-artifacts')) {
+export async function stageHosts(productDirectory, outputRoot = path.join(root, 'temp/host-artifacts'), { workbuddyDirectory } = {}) {
   const product = path.resolve(productDirectory)
   if ((await lstat(product)).isSymbolicLink()) throw Error('Input product must not be a junction/symlink')
   const manifest = JSON.parse(await readFile(path.join(product, 'manifest.json'), 'utf8'))
@@ -59,11 +59,18 @@ export async function stageHosts(productDirectory, outputRoot = path.join(root, 
     await writeFile(path.join(plugin, `.${host}-plugin/plugin.json`), JSON.stringify(hostManifest(identity), null, 2) + '\n')
     await writeFile(path.join(plugin, '.mcp.json'), JSON.stringify(hostMcpConfig(host), null, 2) + '\n')
   }
+  if (workbuddyDirectory) {
+    const sourceDirectory = path.resolve(workbuddyDirectory)
+    if ((await lstat(sourceDirectory)).isSymbolicLink()) throw Error('WorkBuddy input must not be a junction/symlink')
+    const workbuddyFiles = await ordinaryFiles(sourceDirectory)
+    const target = path.join(destination, 'workbuddy', 'modcrafting-workbuddy')
+    for (const file of workbuddyFiles) { await mkdir(path.dirname(path.join(target, file)), { recursive: true }); await copyFile(path.join(sourceDirectory, file), path.join(target, file)) }
+  }
   await copyFile(path.join(root, 'scripts/plugin/host-config.mjs'), path.join(destination, 'host-config.mjs'))
   await copyFile(path.join(root, 'docs/host-distribution.md'), path.join(destination, 'README.md'))
   const files = {}
   for (const file of await ordinaryFiles(destination)) files[file] = sha(await readFile(path.join(destination, file)))
-  const plugins = { codex: 'product/plugin', claude: 'claude/modcrafting-fabric', qoder: 'qoder/modcrafting-fabric' }
+  const plugins = { codex: 'product/plugin', claude: 'claude/modcrafting-fabric', qoder: 'qoder/modcrafting-fabric', ...(workbuddyDirectory ? { workbuddy: 'workbuddy/modcrafting-workbuddy' } : {}) }
   await writeFile(path.join(destination, 'manifest.json'), JSON.stringify({ hostManifestVersion: 1, version: identity.version, plugins, coreBundleSha256: files['product/plugin/dist/mcp-server.js'], files }, null, 2) + '\n', { flag: 'wx' })
   return { directory: destination, plugins, fileCount: Object.keys(files).length + 1, coreBundleSha256: files['product/plugin/dist/mcp-server.js'] }
 }

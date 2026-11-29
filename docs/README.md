@@ -4,7 +4,9 @@
 
 | 文档 | 内容 |
 |---|---|
-| [安装指南](install.md) | 15 个宿主的配置路径、技能目录、验证状态与排错 |
+| [安装指南](install.md) | 26 个具名宿主 + generic 的配置路径、技能目录、验证状态与排错 |
+| [宿主矩阵](hosts.md) | 26 个具名宿主 + generic 的 MCP/Skills/Rules/Commands/Hooks/Native 能力与安装命令 |
+| [宿主验证记录](hosts-verification.md) | 每个宿主的核对来源、日期与真实布局证据 |
 | [分发产物](distribution.md) | bundle 契约、npm 包、Release 资产、版本 bump 清单 |
 | [命令清单](commands.md) | 构建、测试、候选包、安装器与游戏验证命令 |
 | [宿主分发](host-distribution.md) | Stage 脚本与安装器的职责边界、各宿主清单 |

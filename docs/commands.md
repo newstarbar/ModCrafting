@@ -59,7 +59,7 @@ node packages/modcrafting-cli/bin/modcrafting.mjs install --host cursor --dry-ru
 node packages/modcrafting-cli/bin/modcrafting.mjs doctor --json
 ```
 
-- `cli:test` 用临时 HOME 跑 15 个宿主的写入/幂等/卸载矩阵、TOML 补丁、ZIP 防护与下载校验。
+- `cli:test` 用临时 HOME 跑 26 个具名宿主的写入/幂等/卸载矩阵、TOML 补丁、ZIP 防护与下载校验。
 - `cli:pack:check` 执行 `npm pack --dry-run`，断言 CLI 全部文件在包内且不含 `temp/`、`plugins/`、`.env` 等。
 - `bundle:stage` 产出 `temp/bundle-artifacts/modcrafting-bundle`（含 `bundle.json` 指纹），是所有安装渠道的唯一输入。
 - `claude:stage` 生成提交进 git 的 Claude Code 薄插件（`.claude-plugin/plugin.json`、`.mcp.json`）与 marketplace 清单；`claude:check` 在 CI 拦截版本漂移。

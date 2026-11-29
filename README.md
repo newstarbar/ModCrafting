@@ -132,7 +132,7 @@ Stage 脚本只写 `temp/`，不改宿主配置；唯一会写宿主配置的是
 
 ## 文档
 
-- [安装指南](docs/install.md) — 15 个宿主的配置路径、技能目录与排错
+- [安装指南](docs/install.md) — 26 个具名宿主的配置路径、技能目录与排错
 - [分发产物与发布流程](docs/distribution.md) — bundle 契约、npm 包、Release 资产
 - [命令清单](docs/commands.md) — 构建、测试、候选包与游戏验证
 - [宿主分发](docs/host-distribution.md) — Stage 与安装器的职责边界

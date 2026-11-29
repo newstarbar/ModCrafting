@@ -11,12 +11,13 @@ bundle:stage      → temp/bundle-artifacts/modcrafting-bundle   （+ bundle.jso
 candidate:build   → temp/candidate-artifacts/run-*/{product,distribution,candidate.json}
 release:npm       → temp/npm-artifacts/{modcrafting,modcrafting-mcp,modcrafting-skills}-<v>.tgz
 release:offline   → temp/offline-artifacts/ModCrafting-Offline-v<v>.zip
-release:package   → 7 个 Release 资产（含 SHA256SUMS 与 Release-Info）
+agent-packs:stage → temp/agent-packs                            （11 个宿主的原生包/starter pack）
+release:package   → 8 个 Release 资产（含 SHA256SUMS 与 Release-Info）
 ```
 
 `bundle:stage` 必须在 `plugin:stage` 之后、`release:package` 之前运行；CI 已按此顺序接线。
 
-资产可重入：`pnpm run release:upload -- --directory <本地 release 目录> --tag v0.1.8`。Release 不存在时创建，已存在时用 `gh release upload --clobber` 覆盖并重新断言 Latest/prerelease；上传前会按 `SHA256SUMS` 逐个校验 7 个文件。
+资产可重入：`pnpm run release:upload -- --directory <本地 release 目录> --tag v0.1.8`。Release 不存在时创建，已存在时用 `gh release upload --clobber` 覆盖并重新断言 Latest/prerelease；上传前会按 `SHA256SUMS` 逐个校验 8 个文件。
 
 ## bundle.json 契约
 
@@ -52,7 +53,8 @@ release:package   → 7 个 Release 资产（含 SHA256SUMS 与 Release-Info）
 | 资产 | 用途 |
 |---|---|
 | `ModCrafting-Fabric-Qoder-Plugin-<tag>.zip` | Qoder 扩展面板导入 |
-| `ModCrafting-Fabric-Multi-Host-<tag>.zip` | Codex / Claude Code / Qoder CLI 插件目录 |
+| `ModCrafting-Fabric-Multi-Host-<tag>.zip` | Codex / Claude Code / Qoder CLI / WorkBuddy 插件目录 |
+| `ModCrafting-Agent-Packs-<tag>.zip` | 11 个宿主的原生包/starter pack、安装说明与 `pack.json` |
 | `ModCrafting-MCP-<tag>.zip` | 仅 MCP bundle（安装器联网下载的就是它） |
 | `ModCrafting-Skills-<tag>.zip` | 仅技能包 |
 | `ModCrafting-Offline-<tag>.zip` | QQ 群离线包（CLI + bundle + 启动脚本 + PROMPT.md） |

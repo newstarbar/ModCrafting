@@ -37,6 +37,32 @@ export function renderReadmeTable(hosts = HOSTS) {
   ].join('\n')
 }
 
+function installMcpLabel(host, mcp) {
+  if (host.id === 'generic') return '`--config-path` 指定'
+  if (mcp.kind === 'manual') return '手动粘贴片段'
+  if (mcp.kind === 'cli') return '官方命令'
+  if (mcp.kind === 'none') return '—'
+  const paths = typeof mcp.paths === 'function' ? mcp.paths(VIEW) : []
+  return paths.length ? paths.map((file) => `\`${file}\``).join(' 或 ') : '—'
+}
+
+function installSkillsLabel(capabilities) {
+  const skills = typeof capabilities.skills?.global === 'function' ? capabilities.skills.global(VIEW) : []
+  return skills.length ? skills.map((file) => `\`${file}/\``).join('、') : '—'
+}
+
+export function renderInstallTable(hosts = HOSTS) {
+  const rows = hosts.map((host) => {
+    const capabilities = capabilitiesOf(host)
+    return `| ${host.label} | \`${host.id}\` | ${installMcpLabel(host, capabilities.mcp)} | ${installSkillsLabel(capabilities)} | ${STATUS_LABEL[statusOf(host)]} |`
+  })
+  return [
+    '| 宿主 | `--host` | MCP 配置 | 技能目录 | 状态 |',
+    '|---|---|---|---|---|',
+    ...rows
+  ].join('\n')
+}
+
 export function renderHostsDoc(hosts = HOSTS) {
   const lines = [
     '# 宿主矩阵',
@@ -86,17 +112,20 @@ function normalize(text) {
 function main() {
   const { values } = parseArgs({ options: { check: { type: 'boolean' }, help: { type: 'boolean' } } })
   if (values.help) {
-    console.log('Usage: generate-matrix [--check]. Regenerates README.md and docs/hosts.md from hosts.mjs.')
+    console.log('Usage: generate-matrix [--check]. Regenerates README.md, docs/install.md and docs/hosts.md from hosts.mjs.')
     return
   }
   const readmeFile = path.join(root, 'README.md')
   const hostsFile = path.join(root, 'docs/hosts.md')
+  const installFile = path.join(root, 'docs/install.md')
   const nextReadme = replaceBlock(readFileSync(readmeFile, 'utf8'), '<!-- hosts:begin -->', '<!-- hosts:end -->', renderReadmeTable())
   const nextHosts = renderHostsDoc()
+  const nextInstall = replaceBlock(readFileSync(installFile, 'utf8'), '<!-- install-hosts:begin -->', '<!-- install-hosts:end -->', renderInstallTable())
   if (values.check) {
     const drift = []
     if (normalize(readFileSync(readmeFile, 'utf8')) !== normalize(nextReadme)) drift.push('README.md')
     if (normalize(readFileSync(hostsFile, 'utf8')) !== normalize(nextHosts)) drift.push('docs/hosts.md')
+    if (normalize(readFileSync(installFile, 'utf8')) !== normalize(nextInstall)) drift.push('docs/install.md')
     if (drift.length) {
       console.error(`宿主矩阵已漂移：${drift.join('、')}。运行 pnpm run hosts:matrix 后提交。`)
       process.exitCode = 1
@@ -106,7 +135,8 @@ function main() {
   } else {
     writeFileSync(readmeFile, nextReadme)
     writeFileSync(hostsFile, nextHosts)
-    console.log('已更新 README.md 与 docs/hosts.md。')
+    writeFileSync(installFile, nextInstall)
+    console.log('已更新 README.md、docs/install.md 与 docs/hosts.md。')
   }
 }
 
