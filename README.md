@@ -1,13 +1,13 @@
 # ModCrafting
 
 [![CI](https://github.com/newstarbar/ModCrafting/actions/workflows/plugin.yml/badge.svg?branch=release)](https://github.com/newstarbar/ModCrafting/actions/workflows/plugin.yml)
-[![Release](https://img.shields.io/github/v/release/newstarbar/ModCrafting?display_name=tag&sort=semver)](https://github.com/newstarbar/ModCrafting/releases/latest)
+[![Release](https://img.shields.io/github/v/release/newstarbar/ModCrafting?display_name=tag)](https://github.com/newstarbar/ModCrafting/releases/latest)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.15-3c873a?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Minecraft](https://img.shields.io/badge/minecraft-1.21.4-62b47a)](https://www.minecraft.net)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
 
-<p align="center"><img src="plugins/modcrafting-fabric/modcrafting.png" width="720" alt="ModCrafting 浏览器工作台"></p>
+<p align="center"><img src="plugins/modcrafting-fabric/modcrafting.png" width="340" alt="ModCrafting 浏览器工作台"></p>
 
 **和 AI Agent 一起制作、构建并验证 Minecraft Fabric 模组。**
 
