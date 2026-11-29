@@ -4,6 +4,7 @@ import type { PackEntry } from '../../../../modcrafting-core/src/workspace-model
 import type { BrowserAction } from '../../../../../plugins/modcrafting-fabric/src/browser-server.ts'
 import { PanelEmptyState, PanelErrorState } from '../../shell/PanelState.tsx'
 import { action } from '../../client.ts'
+import { useRevisionReload } from '../../useRevisionReload.ts'
 
 type Level = 'L1' | 'L2' | 'L3' | 'L4'
 
@@ -115,7 +116,7 @@ function licenseLabel(entry: PackEntry): string {
  * the action returned, and the audit list makes refusals visible — the audit log
  * is the product's answer to "did this really run?".
  */
-export function TransformPanel({ workspacePath, readOnly }: { workspacePath: string; readOnly: boolean }) {
+export function TransformPanel({ workspacePath, readOnly, revision }: { workspacePath: string; readOnly: boolean; revision?: string }) {
   const [workspace, setWorkspace] = useState<WorkspaceView>()
   const [phase, setPhase] = useState<'idle' | 'loading' | 'missing' | 'ready' | 'error'>('idle')
   const [loadError, setLoadError] = useState('')
@@ -174,6 +175,10 @@ export function TransformPanel({ workspacePath, readOnly }: { workspacePath: str
   useEffect(() => {
     if (phase === 'ready') void refreshAudit()
   }, [phase, workspacePath])
+
+  // Transforms write under `transforms/` and append to the audit log; refresh
+  // both when either changes. An apply in flight keeps its own result.
+  useRevisionReload(revision, !busy, async () => { await reload(); await refreshAudit() })
 
   const l1Valid = operations.some((operation) => operation.path.trim() && (operation.mode === 'copy' || operation.text.length > 0))
   const l2Valid = MOD_ID_RE.test(companion.modId.trim())

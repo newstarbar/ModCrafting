@@ -112,6 +112,25 @@ export function zedConfigDir(ctx) {
 
 export const HOSTS = [
   {
+    id: 'claude',
+    aliases: ['claude-code'],
+    label: 'Claude Code',
+    docsUrl: 'https://code.claude.com/docs',
+    verified: 'yes',
+    restartHint: '重启 claude 会话；用 /mcp 确认已连接',
+    config: {
+      kind: 'json',
+      paths: (ctx) => [path.join(ctx.home, '.claude.json')],
+      rootKey: ['mcpServers'],
+      createParents: true,
+      entry: (ctx) => stdioEntry(ctx)
+    },
+    skills: { global: (ctx) => [path.join(ctx.home, '.claude', 'skills')], project: () => '.claude/skills' },
+    plugin: { dir: '.claude-plugin', install: 'claude plugin marketplace add newstarbar/ModCrafting' },
+    detect: { env: ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PROJECT_DIR'], paths: (ctx) => [path.join(ctx.home, '.claude'), path.join(ctx.home, '.claude.json')] },
+    quirks: ['~/.claude.json 同时保存会话状态，文件较大或刚被写入时改用 claude mcp add -s user']
+  },
+  {
     id: 'codex',
     aliases: ['codex-cli'],
     label: 'OpenAI Codex CLI',
@@ -133,25 +152,6 @@ export const HOSTS = [
     quirks: ['写入 ~/.codex/config.toml 的 [mcp_servers.modcrafting-fabric] 块，保留其它内容']
   },
   {
-    id: 'claude',
-    aliases: ['claude-code'],
-    label: 'Claude Code',
-    docsUrl: 'https://code.claude.com/docs',
-    verified: 'yes',
-    restartHint: '重启 claude 会话；用 /mcp 确认已连接',
-    config: {
-      kind: 'json',
-      paths: (ctx) => [path.join(ctx.home, '.claude.json')],
-      rootKey: ['mcpServers'],
-      createParents: true,
-      entry: (ctx) => stdioEntry(ctx)
-    },
-    skills: { global: (ctx) => [path.join(ctx.home, '.claude', 'skills')], project: () => '.claude/skills' },
-    plugin: { dir: '.claude-plugin', install: 'claude plugin marketplace add newstarbar/ModCrafting' },
-    detect: { env: ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PROJECT_DIR'], paths: (ctx) => [path.join(ctx.home, '.claude'), path.join(ctx.home, '.claude.json')] },
-    quirks: ['~/.claude.json 同时保存会话状态，文件较大或刚被写入时改用 claude mcp add -s user']
-  },
-  {
     id: 'cursor',
     aliases: [],
     label: 'Cursor',
@@ -169,6 +169,184 @@ export const HOSTS = [
     plugin: null,
     detect: { env: ['CURSOR_TRACE_ID', 'CURSOR_AGENT'], paths: (ctx) => [path.join(ctx.home, '.cursor')] },
     quirks: ['Cursor 要求条目显式声明 "type": "stdio"', 'GUI 启动，配置里写 node 绝对路径']
+  },
+  {
+    id: 'copilot',
+    aliases: ['github-copilot', 'copilot-cli'],
+    label: 'GitHub Copilot CLI',
+    docsUrl: 'https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli',
+    verified: 'yes',
+    restartHint: '重启 copilot 会话；用 /mcp 查看服务器',
+    config: {
+      kind: 'json',
+      paths: (ctx) => [path.join(ctx.home, '.copilot', 'mcp-config.json')],
+      rootKey: ['mcpServers'],
+      createParents: true,
+      entry: (ctx) => stdioEntry(ctx, { type: 'local', tools: ['*'] })
+    },
+    skills: { global: (ctx) => [path.join(ctx.home, '.copilot', 'skills'), path.join(ctx.home, '.agents', 'skills')], project: () => '.github/skills' },
+    plugin: null,
+    detect: { env: ['COPILOT_AGENT', 'GITHUB_COPILOT_CLI'], paths: (ctx) => [path.join(ctx.home, '.copilot')] },
+    quirks: ['CLI 条目需要 "type": "local" 与 tools: ["*"]', 'VS Code 扩展读 .vscode/mcp.json（servers 键），不在本安装器范围']
+  },
+  {
+    id: 'qoder',
+    aliases: [],
+    label: 'Qoder',
+    docsUrl: 'https://docs.qoder.com/cli/mcp-reference',
+    verified: 'yes',
+    restartHint: '重启 Qoder 或新建会话',
+    config: {
+      kind: 'json',
+      paths: (ctx) => [path.join(ctx.home, '.qoder', 'settings.json')],
+      rootKey: ['mcpServers'],
+      createParents: true,
+      entry: (ctx) => stdioEntry(ctx)
+    },
+    skills: { global: (ctx) => [path.join(ctx.home, '.qoder', 'skills')], project: () => '.qoder/skills' },
+    plugin: { dir: '.qoder-plugin', install: '下载 Qoder Plugin ZIP 后通过扩展面板导入' },
+    detect: { env: ['QODER_PLUGIN_ROOT', 'QODER_PLUGIN_DATA', 'QODER_HOME'], paths: (ctx) => [path.join(ctx.home, '.qoder')] },
+    quirks: ['MCP 直写与 Qoder 插件二选一，同时存在会重复注册工具']
+  },
+  {
+    id: 'gemini',
+    aliases: ['gemini-cli'],
+    label: 'Gemini CLI',
+    docsUrl: 'https://github.com/google-gemini/gemini-cli',
+    status: 'documented',
+    restartHint: '重启 Gemini CLI 会话',
+    detect: { env: ['GEMINI_CLI', 'GEMINI_HOME'], paths: (ctx) => [path.join(ctx.home, '.gemini')] },
+    quirks: ['父目录不存在时不写配置；扩展包走 Agent-Packs'],
+    capabilities: {
+      mcp: {
+        kind: 'json',
+        entryShape: 'mcpServers',
+        paths: (ctx) => [path.join(ctx.home, '.gemini', 'settings.json')],
+        rootKey: ['mcpServers'],
+        createParents: false,
+        entry: (ctx) => stdioEntry(ctx)
+      },
+      skills: { global: (ctx) => [path.join(ctx.home, '.gemini', 'skills')], project: () => '.gemini/skills' },
+      rules: {
+        global: [{ file: (ctx) => path.join(ctx.home, '.gemini', 'GEMINI.md'), block: false }],
+        project: [{ file: () => 'GEMINI.md', block: false }]
+      },
+      commands: {
+        global: (ctx) => path.join(ctx.home, '.gemini', 'commands'),
+        project: () => '.gemini/commands',
+        format: 'toml',
+        createParents: false
+      },
+      hooks: null,
+      native: { kind: 'gemini-extension', template: 'plugins/modcrafting-agent-packs/gemini-cli' }
+    }
+  },
+  {
+    id: 'cline',
+    aliases: [],
+    label: 'Cline',
+    docsUrl: 'https://docs.cline.bot/mcp/configuring-mcp-servers',
+    status: 'documented',
+    restartHint: '重启 VS Code，或在 Cline 的 MCP 面板重新加载',
+    detect: {
+      env: ['CLINE_DIR', 'CLINE_DATA_DIR', 'CLINE_MCP_SETTINGS_PATH'],
+      paths: (ctx) => {
+        const candidates = [clineRoot(ctx), ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev')]
+        const configured = ctx.env?.CLINE_MCP_SETTINGS_PATH
+        if (configured && path.isAbsolute(configured)) candidates.push(path.dirname(path.resolve(configured)))
+        return candidates
+      }
+    },
+    quirks: [
+      '~/.cline 是当前根目录，MCP 配置在 data/settings 下',
+      '绝对 CLINE_DIR / CLINE_DATA_DIR / CLINE_MCP_SETTINGS_PATH 覆盖优先，不再回退旧 globalStorage',
+      'VS Code / Insiders / VSCodium 的旧 globalStorage 配置仅作回退',
+      'workflows 不替换 $ARGUMENTS，命令正文用自然语言说明参数'
+    ],
+    capabilities: {
+      mcp: {
+        kind: 'json',
+        entryShape: 'mcpServers',
+        paths: (ctx) => {
+          const primary = clineMcpSettingsPath(ctx)
+          if (clineHasExplicitOverride(ctx)) return [primary]
+          return [
+            primary,
+            ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev').map((directory) => path.join(directory, 'settings', 'cline_mcp_settings.json'))
+          ]
+        },
+        rootKey: ['mcpServers'],
+        createParents: false,
+        entry: (ctx) => stdioEntry(ctx)
+      },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: [{ file: (ctx) => path.join(clineRoot(ctx), 'rules', 'modcrafting.md'), block: false }],
+        project: [{ file: () => '.cline/rules/modcrafting.md', block: false }]
+      },
+      commands: {
+        global: (ctx) => path.join(clineRoot(ctx), 'workflows'),
+        project: () => '.cline/workflows',
+        format: 'markdown',
+        argsPlaceholder: '本次消息中说明的工程路径或需求',
+        argumentHint: false,
+        createParents: true
+      },
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
+    id: 'roo',
+    aliases: ['roo-code'],
+    label: 'Roo Code',
+    docsUrl: 'https://docs.roocode.com/features/mcp/using-mcp-in-roo',
+    status: 'documented',
+    restartHint: '重启 VS Code，或在 Roo Code 的 MCP 面板重新加载',
+    detect: { env: [], paths: (ctx) => vscodeGlobalStorageDirs(ctx, 'rooveterinaryinc.roo-cline') },
+    quirks: ['项目级 MCP 使用 .roo/mcp.json，安装器写全局 globalStorage'],
+    capabilities: {
+      mcp: {
+        kind: 'json',
+        entryShape: 'mcpServers',
+        paths: (ctx) => vscodeGlobalStorageDirs(ctx, 'rooveterinaryinc.roo-cline').map((directory) => path.join(directory, 'settings', 'mcp_settings.json')),
+        rootKey: ['mcpServers'],
+        createParents: false,
+        entry: (ctx) => stdioEntry(ctx)
+      },
+      skills: { global: () => [], project: () => null },
+      rules: {
+        global: [{ file: (ctx) => path.join(ctx.home, '.roo', 'rules', 'modcrafting.md'), block: false }],
+        project: [{ file: () => '.roo/rules/modcrafting.md', block: false }]
+      },
+      commands: {
+        global: (ctx) => path.join(ctx.home, '.roo', 'commands'),
+        project: () => '.roo/commands',
+        format: 'markdown',
+        createParents: true
+      },
+      hooks: null,
+      native: { kind: 'starter', template: null }
+    }
+  },
+  {
+    id: 'devin-desktop',
+    aliases: ['windsurf', 'devin-desktop-app'],
+    label: 'Devin Desktop (Windsurf)',
+    docsUrl: 'https://docs.devin.ai',
+    verified: 'yes',
+    restartHint: '完全退出并重新打开 Devin Desktop',
+    config: {
+      kind: 'json',
+      paths: (ctx) => [path.join(ctx.home, '.codeium', 'windsurf', 'mcp_config.json')],
+      rootKey: ['mcpServers'],
+      createParents: true,
+      entry: (ctx) => stdioEntry(ctx, { type: 'stdio' })
+    },
+    skills: { global: (ctx) => [path.join(ctx.home, '.codeium', 'windsurf', 'skills')], project: () => '.windsurf/skills' },
+    plugin: null,
+    detect: { env: ['WINDSURF_SESSION', 'CODEIUM_AGENT'], paths: (ctx) => [path.join(ctx.home, '.codeium', 'windsurf')] },
+    quirks: []
   },
   {
     id: 'devin',
@@ -193,25 +371,6 @@ export const HOSTS = [
     quirks: ['Windows 下配置在 %APPDATA%\\devin，其它平台在 ~/.config/devin']
   },
   {
-    id: 'devin-desktop',
-    aliases: ['windsurf', 'devin-desktop-app'],
-    label: 'Devin Desktop (Windsurf)',
-    docsUrl: 'https://docs.devin.ai',
-    verified: 'yes',
-    restartHint: '完全退出并重新打开 Devin Desktop',
-    config: {
-      kind: 'json',
-      paths: (ctx) => [path.join(ctx.home, '.codeium', 'windsurf', 'mcp_config.json')],
-      rootKey: ['mcpServers'],
-      createParents: true,
-      entry: (ctx) => stdioEntry(ctx, { type: 'stdio' })
-    },
-    skills: { global: (ctx) => [path.join(ctx.home, '.codeium', 'windsurf', 'skills')], project: () => '.windsurf/skills' },
-    plugin: null,
-    detect: { env: ['WINDSURF_SESSION', 'CODEIUM_AGENT'], paths: (ctx) => [path.join(ctx.home, '.codeium', 'windsurf')] },
-    quirks: []
-  },
-  {
     id: 'opencode',
     aliases: ['open-code'],
     label: 'OpenCode',
@@ -229,76 +388,6 @@ export const HOSTS = [
     plugin: null,
     detect: { env: ['OPENCODE_CONFIG', 'OPENCODE_BIN'], paths: (ctx) => [path.join(ctx.configHome, 'opencode')] },
     quirks: ['OpenCode 的 command 是数组，环境变量键名是 environment']
-  },
-  {
-    id: 'pi',
-    aliases: [],
-    label: 'Pi',
-    docsUrl: 'https://pi.dev/docs/latest/configuration',
-    verified: 'yes',
-    restartHint: '重启 pi（/reload 也可重载配置）',
-    config: {
-      kind: 'json',
-      paths: (ctx) => [path.join(ctx.home, '.pi', 'agent', 'mcp.json')],
-      rootKey: ['mcpServers'],
-      createParents: true,
-      entry: (ctx) => stdioEntry(ctx)
-    },
-    skills: { global: (ctx) => [path.join(ctx.home, '.pi', 'agent', 'skills')], project: () => '.pi/skills' },
-    plugin: null,
-    detect: { env: ['PI_CODING_AGENT_DIR', 'PI_SESSION_ID'], paths: (ctx) => [path.join(ctx.home, '.pi')] },
-    quirks: ['Pi 的核心不带 MCP，需要先安装适配器：pi install npm:pi-mcp-adapter']
-  },
-  {
-    id: 'zcode',
-    aliases: ['z-code', 'zai'],
-    label: 'ZCode',
-    docsUrl: 'https://zcode.z.ai/docs/mcp-services',
-    verified: 'yes',
-    restartHint: '重启 ZCode 会话',
-    config: {
-      kind: 'json',
-      paths: (ctx) => [path.join(ctx.home, '.zcode', 'cli', 'config.json')],
-      rootKey: ['mcp', 'servers'],
-      createParents: true,
-      entry: (ctx) => stdioEntry(ctx, { type: 'stdio' })
-    },
-    skills: { global: (ctx) => [path.join(ctx.home, '.zcode', 'skills'), path.join(ctx.home, '.agents', 'skills')], project: () => '.zcode/skills' },
-    plugin: null,
-    detect: { env: ['ZCODE_HOME', 'ZCODE_SESSION'], paths: (ctx) => [path.join(ctx.home, '.zcode')] },
-    quirks: ['.zcode 里已有 MCP 配置时不会再读 ~/.agents/mcp.json']
-  },
-  {
-    id: 'dsh',
-    aliases: ['deepseek-harness', 'deepseek'],
-    label: 'DeepSeek Harness (dsh)',
-    docsUrl: 'https://github.com/deepseek-ai/deepseek-harness',
-    verified: 'partial',
-    restartHint: '必须完整重启 dsh web（插件与 MCP 只在启动时加载）',
-    config: { kind: 'cli', binary: 'dsh', createParents: false },
-    skills: { global: () => [], project: () => null },
-    plugin: { dir: null, install: 'dsh plugin --profile web add github:newstarbar/ModCrafting' },
-    detect: { env: ['DSH_HOME', 'DSH_PROFILE'], paths: (ctx) => [path.join(ctx.home, '.dsh')] },
-    quirks: ['dsh 的扩展全部是插件，安装通过 dsh plugin / dsh mcp add 命令完成，不直写 profile 文件']
-  },
-  {
-    id: 'qoder',
-    aliases: [],
-    label: 'Qoder',
-    docsUrl: 'https://docs.qoder.com/cli/mcp-reference',
-    verified: 'yes',
-    restartHint: '重启 Qoder 或新建会话',
-    config: {
-      kind: 'json',
-      paths: (ctx) => [path.join(ctx.home, '.qoder', 'settings.json')],
-      rootKey: ['mcpServers'],
-      createParents: true,
-      entry: (ctx) => stdioEntry(ctx)
-    },
-    skills: { global: (ctx) => [path.join(ctx.home, '.qoder', 'skills')], project: () => '.qoder/skills' },
-    plugin: { dir: '.qoder-plugin', install: '下载 Qoder Plugin ZIP 后通过扩展面板导入' },
-    detect: { env: ['QODER_PLUGIN_ROOT', 'QODER_PLUGIN_DATA', 'QODER_HOME'], paths: (ctx) => [path.join(ctx.home, '.qoder')] },
-    quirks: ['MCP 直写与 Qoder 插件二选一，同时存在会重复注册工具']
   },
   {
     id: 'trae',
@@ -363,25 +452,6 @@ export const HOSTS = [
     quirks: ['官方已把全局 MCP 文件改为 ~/.codebuddy/.mcp.json，旧 mcp.json 仅作回退']
   },
   {
-    id: 'copilot',
-    aliases: ['github-copilot', 'copilot-cli'],
-    label: 'GitHub Copilot CLI',
-    docsUrl: 'https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli',
-    verified: 'yes',
-    restartHint: '重启 copilot 会话；用 /mcp 查看服务器',
-    config: {
-      kind: 'json',
-      paths: (ctx) => [path.join(ctx.home, '.copilot', 'mcp-config.json')],
-      rootKey: ['mcpServers'],
-      createParents: true,
-      entry: (ctx) => stdioEntry(ctx, { type: 'local', tools: ['*'] })
-    },
-    skills: { global: (ctx) => [path.join(ctx.home, '.copilot', 'skills'), path.join(ctx.home, '.agents', 'skills')], project: () => '.github/skills' },
-    plugin: null,
-    detect: { env: ['COPILOT_AGENT', 'GITHUB_COPILOT_CLI'], paths: (ctx) => [path.join(ctx.home, '.copilot')] },
-    quirks: ['CLI 条目需要 "type": "local" 与 tools: ["*"]', 'VS Code 扩展读 .vscode/mcp.json（servers 键），不在本安装器范围']
-  },
-  {
     id: 'kimi',
     aliases: ['kimi-cli', 'kimi-code'],
     label: 'Kimi Code CLI',
@@ -405,39 +475,6 @@ export const HOSTS = [
     plugin: null,
     detect: { env: ['KIMI_CODE_HOME', 'KIMI_SESSION_ID'], paths: (ctx) => [path.join(ctx.home, '.kimi-code'), path.join(ctx.home, '.kimi')] },
     quirks: ['Kimi 的 skills 目录未验证，只写 MCP 配置']
-  },
-  {
-    id: 'gemini',
-    aliases: ['gemini-cli'],
-    label: 'Gemini CLI',
-    docsUrl: 'https://github.com/google-gemini/gemini-cli',
-    status: 'documented',
-    restartHint: '重启 Gemini CLI 会话',
-    detect: { env: ['GEMINI_CLI', 'GEMINI_HOME'], paths: (ctx) => [path.join(ctx.home, '.gemini')] },
-    quirks: ['父目录不存在时不写配置；扩展包走 Agent-Packs'],
-    capabilities: {
-      mcp: {
-        kind: 'json',
-        entryShape: 'mcpServers',
-        paths: (ctx) => [path.join(ctx.home, '.gemini', 'settings.json')],
-        rootKey: ['mcpServers'],
-        createParents: false,
-        entry: (ctx) => stdioEntry(ctx)
-      },
-      skills: { global: (ctx) => [path.join(ctx.home, '.gemini', 'skills')], project: () => '.gemini/skills' },
-      rules: {
-        global: [{ file: (ctx) => path.join(ctx.home, '.gemini', 'GEMINI.md'), block: false }],
-        project: [{ file: () => 'GEMINI.md', block: false }]
-      },
-      commands: {
-        global: (ctx) => path.join(ctx.home, '.gemini', 'commands'),
-        project: () => '.gemini/commands',
-        format: 'toml',
-        createParents: false
-      },
-      hooks: null,
-      native: { kind: 'gemini-extension', template: 'plugins/modcrafting-agent-packs/gemini-cli' }
-    }
   },
   {
     id: 'kiro',
@@ -574,94 +611,6 @@ export const HOSTS = [
     }
   },
   {
-    id: 'cline',
-    aliases: [],
-    label: 'Cline',
-    docsUrl: 'https://docs.cline.bot/mcp/configuring-mcp-servers',
-    status: 'documented',
-    restartHint: '重启 VS Code，或在 Cline 的 MCP 面板重新加载',
-    detect: {
-      env: ['CLINE_DIR', 'CLINE_DATA_DIR', 'CLINE_MCP_SETTINGS_PATH'],
-      paths: (ctx) => {
-        const candidates = [clineRoot(ctx), ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev')]
-        const configured = ctx.env?.CLINE_MCP_SETTINGS_PATH
-        if (configured && path.isAbsolute(configured)) candidates.push(path.dirname(path.resolve(configured)))
-        return candidates
-      }
-    },
-    quirks: [
-      '~/.cline 是当前根目录，MCP 配置在 data/settings 下',
-      '绝对 CLINE_DIR / CLINE_DATA_DIR / CLINE_MCP_SETTINGS_PATH 覆盖优先，不再回退旧 globalStorage',
-      'VS Code / Insiders / VSCodium 的旧 globalStorage 配置仅作回退',
-      'workflows 不替换 $ARGUMENTS，命令正文用自然语言说明参数'
-    ],
-    capabilities: {
-      mcp: {
-        kind: 'json',
-        entryShape: 'mcpServers',
-        paths: (ctx) => {
-          const primary = clineMcpSettingsPath(ctx)
-          if (clineHasExplicitOverride(ctx)) return [primary]
-          return [
-            primary,
-            ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev').map((directory) => path.join(directory, 'settings', 'cline_mcp_settings.json'))
-          ]
-        },
-        rootKey: ['mcpServers'],
-        createParents: false,
-        entry: (ctx) => stdioEntry(ctx)
-      },
-      skills: { global: () => [], project: () => null },
-      rules: {
-        global: [{ file: (ctx) => path.join(clineRoot(ctx), 'rules', 'modcrafting.md'), block: false }],
-        project: [{ file: () => '.cline/rules/modcrafting.md', block: false }]
-      },
-      commands: {
-        global: (ctx) => path.join(clineRoot(ctx), 'workflows'),
-        project: () => '.cline/workflows',
-        format: 'markdown',
-        argsPlaceholder: '本次消息中说明的工程路径或需求',
-        argumentHint: false,
-        createParents: true
-      },
-      hooks: null,
-      native: { kind: 'starter', template: null }
-    }
-  },
-  {
-    id: 'roo',
-    aliases: ['roo-code'],
-    label: 'Roo Code',
-    docsUrl: 'https://docs.roocode.com/features/mcp/using-mcp-in-roo',
-    status: 'documented',
-    restartHint: '重启 VS Code，或在 Roo Code 的 MCP 面板重新加载',
-    detect: { env: [], paths: (ctx) => vscodeGlobalStorageDirs(ctx, 'rooveterinaryinc.roo-cline') },
-    quirks: ['项目级 MCP 使用 .roo/mcp.json，安装器写全局 globalStorage'],
-    capabilities: {
-      mcp: {
-        kind: 'json',
-        entryShape: 'mcpServers',
-        paths: (ctx) => vscodeGlobalStorageDirs(ctx, 'rooveterinaryinc.roo-cline').map((directory) => path.join(directory, 'settings', 'mcp_settings.json')),
-        rootKey: ['mcpServers'],
-        createParents: false,
-        entry: (ctx) => stdioEntry(ctx)
-      },
-      skills: { global: () => [], project: () => null },
-      rules: {
-        global: [{ file: (ctx) => path.join(ctx.home, '.roo', 'rules', 'modcrafting.md'), block: false }],
-        project: [{ file: () => '.roo/rules/modcrafting.md', block: false }]
-      },
-      commands: {
-        global: (ctx) => path.join(ctx.home, '.roo', 'commands'),
-        project: () => '.roo/commands',
-        format: 'markdown',
-        createParents: true
-      },
-      hooks: null,
-      native: { kind: 'starter', template: null }
-    }
-  },
-  {
     id: 'junie',
     aliases: [],
     label: 'Junie',
@@ -752,6 +701,57 @@ export const HOSTS = [
     }
   },
   {
+    id: 'pi',
+    aliases: [],
+    label: 'Pi',
+    docsUrl: 'https://pi.dev/docs/latest/configuration',
+    verified: 'yes',
+    restartHint: '重启 pi（/reload 也可重载配置）',
+    config: {
+      kind: 'json',
+      paths: (ctx) => [path.join(ctx.home, '.pi', 'agent', 'mcp.json')],
+      rootKey: ['mcpServers'],
+      createParents: true,
+      entry: (ctx) => stdioEntry(ctx)
+    },
+    skills: { global: (ctx) => [path.join(ctx.home, '.pi', 'agent', 'skills')], project: () => '.pi/skills' },
+    plugin: null,
+    detect: { env: ['PI_CODING_AGENT_DIR', 'PI_SESSION_ID'], paths: (ctx) => [path.join(ctx.home, '.pi')] },
+    quirks: ['Pi 的核心不带 MCP，需要先安装适配器：pi install npm:pi-mcp-adapter']
+  },
+  {
+    id: 'zcode',
+    aliases: ['z-code', 'zai'],
+    label: 'ZCode',
+    docsUrl: 'https://zcode.z.ai/docs/mcp-services',
+    verified: 'yes',
+    restartHint: '重启 ZCode 会话',
+    config: {
+      kind: 'json',
+      paths: (ctx) => [path.join(ctx.home, '.zcode', 'cli', 'config.json')],
+      rootKey: ['mcp', 'servers'],
+      createParents: true,
+      entry: (ctx) => stdioEntry(ctx, { type: 'stdio' })
+    },
+    skills: { global: (ctx) => [path.join(ctx.home, '.zcode', 'skills'), path.join(ctx.home, '.agents', 'skills')], project: () => '.zcode/skills' },
+    plugin: null,
+    detect: { env: ['ZCODE_HOME', 'ZCODE_SESSION'], paths: (ctx) => [path.join(ctx.home, '.zcode')] },
+    quirks: ['.zcode 里已有 MCP 配置时不会再读 ~/.agents/mcp.json']
+  },
+  {
+    id: 'dsh',
+    aliases: ['deepseek-harness', 'deepseek'],
+    label: 'DeepSeek Harness (dsh)',
+    docsUrl: 'https://github.com/deepseek-ai/deepseek-harness',
+    verified: 'partial',
+    restartHint: '必须完整重启 dsh web（插件与 MCP 只在启动时加载）',
+    config: { kind: 'cli', binary: 'dsh', createParents: false },
+    skills: { global: () => [], project: () => null },
+    plugin: { dir: null, install: 'dsh plugin --profile web add github:newstarbar/ModCrafting' },
+    detect: { env: ['DSH_HOME', 'DSH_PROFILE'], paths: (ctx) => [path.join(ctx.home, '.dsh')] },
+    quirks: ['dsh 的扩展全部是插件，安装通过 dsh plugin / dsh mcp add 命令完成，不直写 profile 文件']
+  },
+  {
     id: 'generic',
     aliases: [],
     label: '其它 MCP 客户端',
@@ -764,7 +764,7 @@ export const HOSTS = [
     detect: { env: [], paths: () => [] },
     quirks: ['必须用 --config-path 指定 JSON 配置文件']
   }
-]
+,]
 
 export const HOST_IDS = HOSTS.map((host) => host.id)
 

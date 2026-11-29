@@ -3,6 +3,7 @@ import type { PackLock, PackManifest, ResolveFinding, ResolveVerdict } from '../
 import type { PackEntry } from '../../../../modcrafting-core/src/workspace-model.ts'
 import { PanelEmptyState, PanelErrorState } from '../../shell/PanelState.tsx'
 import { action } from '../../client.ts'
+import { useRevisionReload } from '../../useRevisionReload.ts'
 
 interface PackWorkspaceView {
   path: string
@@ -59,7 +60,7 @@ function sourceLabel(entry: PackEntry): string {
  * here through the same revision-checked action; the manifest stays the single
  * review surface, and the lock/export view can never disagree with it silently.
  */
-export function PackPanel({ workspacePath, initialTargetId, readOnly }: { workspacePath: string; initialTargetId: string; readOnly: boolean }) {
+export function PackPanel({ workspacePath, initialTargetId, readOnly, revision }: { workspacePath: string; initialTargetId: string; readOnly: boolean; revision?: string }) {
   const [workspace, setWorkspace] = useState<PackWorkspaceView>()
   const [phase, setPhase] = useState<'loading' | 'missing' | 'ready' | 'error' | 'idle'>('idle')
   const [loadError, setLoadError] = useState('')
@@ -94,6 +95,10 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly }: { worksp
     setError(''); setNotice('')
     void reload(true)
   }, [workspacePath])
+
+  // An Agent write to pack.json/pack.lock.json refreshes the manifest view;
+  // actions already in flight keep their own result instead of being replaced.
+  useRevisionReload(revision, !busy, reload)
 
   async function call<T>(label: string, work: () => Promise<T>): Promise<T | undefined> {
     setBusy(label); setError(''); setNotice('')
@@ -210,6 +215,7 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly }: { worksp
 
   const entries = workspace?.manifest.entries ?? []
   const lockEntries = workspace?.lock?.entries ?? []
+  const dependencyEntries = lockEntries.filter((entry) => entry.origin === 'dependency')
   const drift = workspace?.drift
   const drifted = Boolean(drift && (drift.missingInLock.length > 0 || drift.extraInLock.length > 0))
 
@@ -255,6 +261,7 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly }: { worksp
       })}</tbody>
     </table>
     {entries.length === 0 && <p className="muted">清单还没有条目。到“通用底座”装配优化/操作模组，或到“发现模组”搜索社区模组；加入后会出现在这里。</p>}
+    {dependencyEntries.length > 0 && <p className="muted">锁文件还包含 {dependencyEntries.length} 条必需依赖，导出时会自动加入：{dependencyEntries.map((entry) => entry.entryId).join('、')}。</p>}
 
     {workspace!.lock?.warnings.length ? <details className="pack-warnings"><summary>锁文件警告 · {workspace!.lock.warnings.length}</summary><ul>{workspace!.lock.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details> : null}
 

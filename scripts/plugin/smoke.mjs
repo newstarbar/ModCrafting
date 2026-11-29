@@ -98,7 +98,7 @@ await session({ MODCRAFTING_DATA: data, PATH: fixtures, JAVA_HOME: path.join(sco
   // shared constant, so host smoke tests can never silently validate a stale number again.
   assert.equal(toolCount, EXPECTED_TOOL_COUNT, 'tools/list count differs from scripts/plugin/tool-count.mjs')
   const serverSource = await readFile(path.join(root, 'plugins/modcrafting-fabric/src/mcp-server.ts'), 'utf8')
-  assert.equal((serverSource.match(/\bserver\.registerTool\(/g) || []).length, EXPECTED_TOOL_COUNT, 'EXPECTED_TOOL_COUNT is stale; update scripts/plugin/tool-count.mjs')
+  assert.equal((serverSource.match(/\bregisterTool\('/g) || []).length, EXPECTED_TOOL_COUNT, 'EXPECTED_TOOL_COUNT is stale; update scripts/plugin/tool-count.mjs')
   const names = tools.map((tool) => tool.name)
   assert.equal(new Set(names).size, names.length)
   for (const name of ['modcrafting_session', 'modcrafting_test_profile', 'minecraft_test_template', 'modcrafting_environment_status', 'modcrafting_toolchain', 'fabric_project_inspect', 'fabric_validate', 'fabric_recipe_workspace', 'fabric_content_workspace', 'fabric_texture_workspace', 'fabric_gui_workspace', 'fabric_voxel_workspace', 'minecraft_test_start', 'minecraft_test_status', 'minecraft_build_studio', 'minecraft_snapshot', 'minecraft_screenshot', 'minecraft_entity_query', 'minecraft_widgets', 'minecraft_entity_nbt', 'minecraft_log_read']) assert.ok(names.includes(name), `Missing ${name}`)

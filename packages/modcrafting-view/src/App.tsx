@@ -1,8 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { CoreEnvironmentStatus, CoreRuntimeState, FabricProject, GameRuntimeStatus, JobSnapshot, BridgeResult, TaskSession } from '../../modcrafting-core/src/contracts.ts'
+import type { CoreEnvironmentStatus, FabricProject, GameRuntimeStatus, JobSnapshot, BridgeResult, TaskSession } from '../../modcrafting-core/src/contracts.ts'
 import { DEFAULT_TEST_PROFILE, gameTestTemplate, type TestProfile } from '../../modcrafting-core/src/domain.ts'
 import { isPanelId, type PanelId } from '../../modcrafting-core/src/panels.ts'
-import { action, request, state, initialProject, initialView, currentSession, selectSession } from './client.ts'
+import { action, request, state, initialProject, initialView, currentSession, selectSession, type BrowserState } from './client.ts'
 import { IconFolder, IconWrench, IconGamepad, IconPlay, IconSquare as IconStop } from './Icon.tsx'
 import { RecipeEditor } from './RecipeEditor.tsx'
 import { ContentEditor } from './ContentEditor.tsx'
@@ -20,9 +20,10 @@ import { BaselinePanel } from './panels/baseline/BaselinePanel.tsx'
 import { PackPanel } from './panels/pack/PackPanel.tsx'
 import { BridgePanel } from './panels/bridge/BridgePanel.tsx'
 import { TransformPanel } from './panels/transform/TransformPanel.tsx'
+import { ActivityPanel } from './panels/activity/ActivityPanel.tsx'
 
 const labels: Record<string, string> = { build: '构建', minecraft: 'Minecraft', minecraft_prepare: '准备测试世界', game_test: '游戏测试', running: '进行中', completed: '已完成', failed: '失败', stopped: '已停止', interrupted: '服务重启时中断', present: '已准备', missing: '尚未准备', invalid: '需要更新或修复', PASS: '通过', FAIL: '未通过', INCONCLUSIVE: '暂时无法验证' }
-const empty: CoreRuntimeState = { contractVersion: 1, jobs: [], instances: [] }
+const empty: BrowserState = { contractVersion: 1, jobs: [], instances: [] }
 function Badge({ value }: { value: string }) { return <span title={value} className={`badge badge-${value}`}>{labels[value] || value}</span> }
 function download(value: unknown, name: string) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }))
@@ -109,8 +110,8 @@ export function App() {
     setPending(name); setError(''); setNotice('')
     try { await work(); await refresh() } catch (cause) { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(String(cause)) } finally { setPending('') }
   }
-  async function open() {
-    const value = await action<{ project: FabricProject }>({ operation: 'project', projectPath: path.trim() })
+  async function open(target = path) {
+    const value = await action<{ project: FabricProject }>({ operation: 'project', projectPath: target.trim() })
     setProject(value.project); sessionStorage.setItem('modcrafting-view-project', value.project.path)
     setEnvironment(await action({ operation: 'environment', projectPath: value.project.path }))
     if (value.project.valid) await loadProfile(value.project.path)
@@ -128,6 +129,17 @@ export function App() {
     catch (cause) { setError(String(cause)) }
     finally { setPending('') }
   }
+  async function switchMember(next: string) {
+    if (!next || next === currentTask?.activeMemberId) return
+    await run('切换成员', async () => {
+      const value = await action<{ session: TaskSession }>({ operation: 'select_member', memberId: next })
+      const target = value.session.projectPath
+      if (!target) return
+      setPath(target); sessionStorage.setItem('modcrafting-view-project', target)
+      await open(target)
+      setNotice(`已切换到成员 ${next}。`)
+    })
+  }
   function navigate(module: PanelId) { setActiveModule(module); setFollowAgent(false); sessionStorage.setItem(`modcrafting-follow:${sessionId}`, 'false') }
   function follow() {
     setFollowAgent(true); sessionStorage.setItem(`modcrafting-follow:${sessionId}`, 'true')
@@ -136,6 +148,7 @@ export function App() {
   }
   const connected = connection === '工作台已连接', readOnly = currentTask?.status === 'ended', disabled = Boolean(pending) || !connected || readOnly
   const workspaceKind = currentTask?.workspaceKind ?? 'mod'
+  const revisions = runtime.revisions
   const targetId = project?.loader && project.minecraftVersion ? `${project.loader}@${project.minecraftVersion}` : 'fabric@1.21.4'
   const runningJobs = sessionJobs.filter((job) => job.status === 'running').length
   const failedJobs = sessionJobs.filter((job) => job.status === 'failed').length
@@ -202,22 +215,23 @@ export function App() {
   // missing renderer a compile error instead of a blank tab at runtime.
   const renderers: Record<PanelId, () => ReactNode> = {
     overview,
-    content: () => <ContentEditor key={`${sessionId}:content:${project!.path}`} projectPath={project!.path} modId={project!.modId!} />,
-    textures: () => <TextureStudio key={`${sessionId}:textures:${project!.path}`} projectPath={project!.path} modId={project!.modId!} />,
-    paint: () => <TextureWorkspace key={`${sessionId}:paint:${project!.path}`} projectPath={project!.path} modId={project!.modId!} />,
-    recipe: () => <RecipeEditor key={`${sessionId}:recipe:${project!.path}`} projectPath={project!.path} modId={project!.modId!} />,
-    gui: () => <GuiEditor key={`${sessionId}:gui:${project!.path}`} projectPath={project!.path} modId={project!.modId!} />,
-    model: () => <ModelEditor key={`${sessionId}:model:${project!.path}`} projectPath={project!.path} modId={project!.modId!} />,
-    quest: () => <QuestPanel workspacePath={currentTask?.workspacePath || path} memberId={currentTask?.activeMemberId} readOnly={readOnly} />,
-    pack: () => <PackPanel key={`${sessionId}:pack:${currentTask?.workspacePath || path}`} workspacePath={currentTask?.workspacePath || path} initialTargetId={targetId} readOnly={readOnly} />,
+    content: () => <ContentEditor key={`${sessionId}:content:${project!.path}`} projectPath={project!.path} modId={project!.modId!} revision={revisions?.project} />,
+    textures: () => <TextureStudio key={`${sessionId}:textures:${project!.path}`} projectPath={project!.path} modId={project!.modId!} revision={revisions?.project} />,
+    paint: () => <TextureWorkspace key={`${sessionId}:paint:${project!.path}`} projectPath={project!.path} modId={project!.modId!} revision={revisions?.project} />,
+    recipe: () => <RecipeEditor key={`${sessionId}:recipe:${project!.path}`} projectPath={project!.path} modId={project!.modId!} revision={revisions?.project} />,
+    gui: () => <GuiEditor key={`${sessionId}:gui:${project!.path}`} projectPath={project!.path} modId={project!.modId!} revision={revisions?.project} />,
+    model: () => <ModelEditor key={`${sessionId}:model:${project!.path}`} projectPath={project!.path} modId={project!.modId!} revision={revisions?.project} />,
+    quest: () => <QuestPanel key={`${sessionId}:quest:${currentTask?.workspacePath || path}:${currentTask?.activeMemberId || ''}`} workspacePath={currentTask?.workspacePath || path} memberId={currentTask?.activeMemberId} readOnly={readOnly} revision={revisions?.quest} />,
+    pack: () => <PackPanel key={`${sessionId}:pack:${currentTask?.workspacePath || path}`} workspacePath={currentTask?.workspacePath || path} initialTargetId={targetId} readOnly={readOnly} revision={revisions?.pack} />,
     discover: () => <DiscoverPanel key={`${sessionId}:discover:${targetId}`} workspacePath={currentTask?.workspacePath || path} initialTargetId={targetId} readOnly={readOnly} />,
-    baseline: () => <BaselinePanel key={`${sessionId}:baseline:${targetId}`} workspacePath={currentTask?.workspacePath || path} initialTargetId={targetId} readOnly={readOnly} />,
+    baseline: () => <BaselinePanel key={`${sessionId}:baseline:${targetId}`} workspacePath={currentTask?.workspacePath || path} initialTargetId={targetId} readOnly={readOnly} revision={revisions?.workspace} />,
     bridge: () => <BridgePanel key={`${sessionId}:bridge:${currentTask?.workspacePath || path}`} workspacePath={currentTask?.workspacePath || path} readOnly={readOnly} />,
-    transform: () => <TransformPanel key={`${sessionId}:transform:${currentTask?.workspacePath || path}`} workspacePath={currentTask?.workspacePath || path} readOnly={readOnly} />,
+    transform: () => <TransformPanel key={`${sessionId}:transform:${currentTask?.workspacePath || path}`} workspacePath={currentTask?.workspacePath || path} readOnly={readOnly} revision={revisions?.workspace} />,
     build: buildView,
     game: gameView,
     tests: testsView,
-    reports: reportsView
+    reports: reportsView,
+    activity: () => <ActivityPanel events={runtime.events || []} />
   }
   const moduleContent = (() => {
     const meta = PANEL_META[activeModule]
@@ -250,7 +264,10 @@ export function App() {
       runningJobs,
       failedJobs,
       readOnly,
-      recommended: currentTask?.recommendedModules ?? []
+      recommended: currentTask?.recommendedModules ?? [],
+      members: runtime.workspaceMembers ?? [],
+      activeMemberId: currentTask?.activeMemberId,
+      ...(disabled ? {} : { onSelectMember: (next: string) => void switchMember(next) })
     }}
     header={header}
     banners={banners}

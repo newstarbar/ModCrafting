@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { questAction, questBook } from '../../client.ts'
+import { useRevisionReload } from '../../useRevisionReload.ts'
 import { NodeGraph, type GraphEdge, type GraphNode } from '../../graph/NodeGraph.tsx'
 import { freeSlot } from '../../graph/layout.ts'
 import { SplitPane } from '../../shell/SplitPane.tsx'
@@ -24,10 +25,11 @@ const STORAGE_KEY = 'modcrafting-quest-workspace'
  * preview → save so the revision check happens against the exact state the user
  * saw.
  */
-export function QuestPanel({ workspacePath, memberId, readOnly }: {
+export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
   workspacePath: string
   memberId?: string
   readOnly: boolean
+  revision?: string
 }) {
   const [input, setInput] = useState(workspacePath || sessionStorage.getItem(STORAGE_KEY) || '')
   const [path, setPath] = useState(workspacePath)
@@ -115,6 +117,10 @@ export function QuestPanel({ workspacePath, memberId, readOnly }: {
       missing: !chapter?.quests.some((candidate) => candidate.id === dependency)
     }))
   ), [chapter])
+
+  // Pending operations are a draft: a remote task-book change must not clear
+  // them. Once saved or discarded, the queued refresh runs with the new file.
+  useRevisionReload(revision, !busy && ops.length === 0, () => load())
 
   const pending = ops.length
 

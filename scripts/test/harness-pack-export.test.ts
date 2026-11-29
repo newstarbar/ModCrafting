@@ -138,6 +138,28 @@ test('mrpack export writes a Valid index, overrides, and warns about non-downloa
   })
 })
 
+test('mrpack export includes required dependencies that exist only in the lock', () => {
+  withRoot((root) => {
+    let workspace = createPack(root, { name: 'Dependency Pack', version: '1.0.0', targetId: 'fabric@1.21.4' })
+    workspace = addPackEntries(root, { entries: [entry('sodium')], expectedRevision: workspace.revision }).workspace
+    writePackLock(root, {
+      ...emptyPackLock(workspace.manifest.targetId, generatedAt),
+      entries: [
+        locked('sodium'),
+        locked('fabric-api', { origin: 'dependency' })
+      ]
+    })
+
+    const result = exportPack({ root, kind: 'mrpack', generatedAt })
+    const zip = readZip(readFileSync(result.file))
+    const index = JSON.parse(zip.find((row) => row.path === 'modrinth.index.json')!.data.toString('utf8'))
+    assert.deepEqual(index.files.map((file: { path: string }) => file.path).sort(), [
+      'mods/fabric-api-1.0.jar',
+      'mods/sodium-1.0.jar'
+    ])
+  })
+})
+
 test('prism export produces a recognizable instance and never copies non-redistributable bytes', () => {
   withRoot((root) => {
     setupPack(root)

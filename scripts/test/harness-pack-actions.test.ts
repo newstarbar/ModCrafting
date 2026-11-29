@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PACK_LOCK_FILE } from '../../packages/modcrafting-core/src/pack-model.ts'
 import { readPackLock, loadPackWorkspace } from '../../packages/modcrafting-core/src/pack/pack-workspace.ts'
 import { packWorkspaceAction } from '../../packages/modcrafting-core/src/pack/pack-actions.ts'
+import { readZip } from '../../packages/modcrafting-core/src/pack/zip.ts'
 import type { RegistryReader } from '../../packages/modcrafting-core/src/pack/registry-client.ts'
 import type { RegistryDependency, RegistryProject, RegistryVersion } from '../../packages/modcrafting-core/src/pack/registry-model.ts'
 
@@ -121,6 +122,66 @@ test('adding a candidate resolves its version, then solve writes a lock and expo
     const exported = await packWorkspaceAction(reader, { action: 'export', workspacePath: root, kind: 'mrpack', generatedAt }) as { file: string; bytes: number }
     assert.ok(exported.bytes > 0)
     assert.ok(existsSync(exported.file))
+  })
+})
+
+test('solve closes required dependencies and export ships them', async () => {
+  await withRoot(async (root) => {
+    const reader = readerFor(
+      [project('moda')],
+      [version('moda', [{ projectId: 'libx', kind: 'required' }]), version('libx')]
+    )
+    const created = await packWorkspaceAction(reader, { action: 'create', workspacePath: root, name: 'Action Pack', targetId: 'fabric@1.21.4' }) as { revision: string }
+    await packWorkspaceAction(reader, {
+      action: 'add_candidate', workspacePath: root, registry: 'modrinth', projectId: 'moda', expectedRevision: created.revision
+    })
+
+    const solved = await packWorkspaceAction(reader, { action: 'solve', workspacePath: root, generatedAt }) as {
+      verdict: string
+      wrote: boolean
+      lock: { entries: Array<{ entryId: string; origin?: string }> }
+    }
+    assert.equal(solved.verdict, 'satisfied')
+    assert.equal(solved.wrote, true)
+    assert.deepEqual(solved.lock.entries.map((entry) => [entry.entryId, entry.origin]), [
+      ['libx', 'dependency'],
+      ['moda', 'declared']
+    ])
+
+    // The required dependency is in the lock, not the manifest; that is the
+    // normal closed state and must not be reported as drift.
+    assert.deepEqual(loadPackWorkspace(root).drift, { missingInLock: [], extraInLock: [] })
+
+    const exported = await packWorkspaceAction(reader, { action: 'export', workspacePath: root, kind: 'mrpack', generatedAt }) as { file: string; bytes: number }
+    assert.ok(exported.bytes > 0)
+    const zip = readZip(readFileSync(exported.file))
+    const index = JSON.parse(zip.find((row) => row.path === 'modrinth.index.json')!.data.toString('utf8'))
+    assert.deepEqual(index.files.map((file: { path: string }) => file.path).sort(), [
+      'mods/libx-1.0.jar',
+      'mods/moda-1.0.jar'
+    ])
+  })
+})
+
+test('removing a declared entry after solving still makes the lock stale', async () => {
+  await withRoot(async (root) => {
+    const reader = readerFor(
+      [project('moda')],
+      [version('moda', [{ projectId: 'libx', kind: 'required' }]), version('libx')]
+    )
+    const created = await packWorkspaceAction(reader, { action: 'create', workspacePath: root, name: 'Action Pack', targetId: 'fabric@1.21.4' }) as { revision: string }
+    await packWorkspaceAction(reader, {
+      action: 'add_candidate', workspacePath: root, registry: 'modrinth', projectId: 'moda', expectedRevision: created.revision
+    })
+    await packWorkspaceAction(reader, { action: 'solve', workspacePath: root, generatedAt })
+
+    const loaded = loadPackWorkspace(root)
+    await packWorkspaceAction(reader, {
+      action: 'remove_entries', workspacePath: root, entryIds: ['moda'], expectedRevision: loaded.revision
+    })
+    assert.equal(await codeOf(() => packWorkspaceAction(reader, {
+      action: 'export', workspacePath: root, kind: 'mrpack', generatedAt
+    })), 'PACK_LOCK_STALE')
   })
 })
 

@@ -1,5 +1,11 @@
 # 归档索引
 
+- [2026-11-29] [工作台协作闭环：修订感知刷新、双向事件与成员选择](./2026-11-29-workbench-collaboration.md) — `/api/state` 四个修订指纹驱动面板按需重读且不覆盖草稿；Agent 与浏览器共用一个来源标记的事件流和“协作”面板；整合包成员选择器与 Agent `activeMemberId` 走同一套切换逻辑；414/414 回归、typecheck 与 43 工具冒烟通过，真实宿主点击验收未执行。触发：大功能自动归档。
+
+- [2026-11-29] [整合包工作台可见性修复](./2026-11-29-modpack-workbench-visibility.md) — 会话按绑定路径自动识别 `modpack`（`workspace.json` → 有效工程 → `pack.json`），成员工程的构建/启动/配置不再把工作台降级为单模组；402/402 回归、typecheck 与 43 工具冒烟通过，真实宿主点击验收未执行。触发：主流程修复自动归档。
+
+- [2026-11-29] [整合包依赖闭包导出修复](./2026-11-29-modpack-dependency-closure-export.md) — 锁条目增加 declared/dependency 来源，drift 不再把 solver 补出的必需依赖判成过期，导出自动带上依赖闭包；398/398 回归、真实 Modrinth 10 模组/12 文件 `.mrpack` 验证通过。触发：主流程修复自动归档。
+
 - [2026-11-23] [整合包创作、分级改造与三栏工作台](./2026-11-23-modpack-authoring-and-tiered-transform.md) — 双源发现/底座/求解/锁/`.mrpack`+Prism 导出、桥接工程、L1–L4 许可证门与审计、三栏 shell 与实例 scope；366/366 回归、43 工具冒烟通过，真实网络/编译/实机未验收。触发：大功能自动归档。
 
 - [2026-11-16] [多渠道安装与分发](./2026-11-16-installer-distribution.md) — 零依赖 CLI（15 宿主适配）、`bundle.json` 单一运行时契约、npm 三包、MCP/Skills/Offline 三类新 Release 资产、GitHub 与 QQ 群一句话安装；57 项 CLI 测试与分发相关回归通过，真实 `npx github:` 待干净 runner 冒烟。触发：大功能自动归档。

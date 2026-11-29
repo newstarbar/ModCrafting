@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { action } from './client.ts'
+import { useRevisionReload } from './useRevisionReload.ts'
 import { TexturePainter } from './TexturePainter.tsx'
 
 type TextureInfo = { id: string; path: string; width: number; height: number; revision: string }
@@ -11,7 +12,7 @@ function blank(width: number, height: number) {
   return canvas.toDataURL('image/png')
 }
 
-export function TextureWorkspace({ projectPath, modId }: { projectPath: string; modId: string }) {
+export function TextureWorkspace({ projectPath, modId, revision: workspaceRevision }: { projectPath: string; modId: string; revision?: string }) {
   const [textures, setTextures] = useState<TextureInfo[]>([])
   const [selected, setSelected] = useState('')
   const [image, setImage] = useState<string>(), [texturePng, setTexturePng] = useState<string>()
@@ -42,6 +43,25 @@ export function TextureWorkspace({ projectPath, modId }: { projectPath: string; 
       setImage(value.document.image); setTexturePng(undefined); setRevision(value.document.revision); setWidth(value.document.width); setHeight(value.document.height); setMessage(`已保存 ${value.document.path}；可在界面图片元素中使用 ${value.document.id}`); await refresh()
     } catch (cause) { setError(String(cause)) } finally { setBusy(false) }
   }
+  async function reloadFromDisk() {
+    setBusy(true); setError('')
+    try {
+      const list = await call<Reply>({ action: 'list' })
+      setTextures(list.textures || [])
+      if (!selected) return
+      const latest = (list.textures || []).find(item => item.id === selected)
+      if (!latest) {
+        setSelected(''); setImage(undefined); setTexturePng(undefined); setRevision(null)
+        setMessage('当前纹理已在工程中删除。'); return
+      }
+      if (latest.revision === revision) return
+      const value = await call<{ ok: true; document: TextureDocument }>({ action: 'read', id: selected })
+      setImage(value.document.image); setTexturePng(undefined); setRevision(value.document.revision)
+      setWidth(value.document.width); setHeight(value.document.height)
+      setMessage('检测到工程纹理更新，已重新读取。')
+    } catch (cause) { setError(String(cause)) } finally { setBusy(false) }
+  }
+  useRevisionReload(workspaceRevision, !busy && !texturePng, reloadFromDisk)
   const shown = texturePng || image
   return <section className="panel gui-texture-workspace" aria-label="通用纹理工作区">
     <div className="row"><div className="grow"><p className="eyebrow">ASSET / PIXEL TEXTURE</p><h2>纹理画布</h2><p className="muted">绘制 HUD 血条、Buff 图标、界面图片或其他附加纹理。保存到 assets/&lt;模组&gt;/textures/gui，随后在界面的“图片”元素中引用。</p></div><span className="badge badge-INCONCLUSIVE">{selected || '未选择'}</span></div>

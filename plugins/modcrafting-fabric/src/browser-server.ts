@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema, textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook, discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, createRegistryClient, packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema, transformAction, transformActionRequestSchema, type RegistryReader } from '../../../packages/modcrafting-core/src/index.ts'
+import { FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema, textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook, discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, createRegistryClient, packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema, transformAction, transformActionRequestSchema, workspaceRevisions, type RegistryReader } from '../../../packages/modcrafting-core/src/index.ts'
 import { guiWorkspace, guiRequestSchema } from '../../../packages/modcrafting-core/src/gui-workspace.ts'
 import { visualAssets } from '../../../packages/modcrafting-core/src/visual-assets.ts'
 import { gameTestTemplate, gameTestSpecSchema, testProfileSchema, type GameFeatureType } from '../../../packages/modcrafting-core/src/domain.ts'
@@ -12,6 +12,7 @@ const projectPath = z.string().min(1), instanceId = z.string().min(1)
 const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('resume_session'), sessionId: z.string().uuid() }).strict(),
   z.object({ operation: z.literal('select_session'), sessionId: z.string().uuid() }).strict(),
+  z.object({ operation: z.literal('select_member'), memberId: z.string().min(1).max(64) }).strict(),
   z.object({ operation: z.literal('profile_read'), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('profile_write'), projectPath: projectPath.optional(), profile: testProfileSchema, saveAsProjectDefault: z.boolean().default(false) }).strict(),
   z.object({ operation: z.literal('template'), featureType: z.enum(['new_item', 'new_block', 'new_recipe', 'entity_behavior', 'player_interaction', 'hud_gui']).default('new_item') }).strict(),
@@ -40,6 +41,81 @@ const actionSchema = z.discriminatedUnion('operation', [
 ])
 export type BrowserAction = z.input<typeof actionSchema>
 export type BrowserAssets = { html: string; js: string; css: string }
+
+/**
+ * The browser writes are the half of the collaboration feed the Agent cannot
+ * infer from files alone (it may not be active when the user clicks). Only
+ * successful, mutating actions are recorded; reads and navigation stay silent.
+ */
+const BROWSER_WRITES: Record<string, readonly string[] | true> = {
+  select_member: true,
+  profile_write: true,
+  prepare: true,
+  build: true,
+  run: true,
+  stop: true,
+  test: true,
+  bridge_scaffold: true,
+  gui: ['save'],
+  content: ['save', 'migrate'],
+  texture: ['import', 'save', 'bind'],
+  recipe: ['save', 'migrate'],
+  'gui-texture': ['save'],
+  quest: ['save'],
+  pack_baseline: ['write'],
+  pack_workspace: ['create', 'save', 'add_entries', 'add_candidate', 'remove_entries', 'set_enabled', 'write_lock', 'solve', 'export'],
+  transform: ['apply', 'rollback']
+}
+const BROWSER_LABELS: Record<string, string> = {
+  select_member: '浏览器切换了成员工程',
+  profile_write: '浏览器保存了本会话游戏设置',
+  prepare: '浏览器准备了离线资料',
+  build: '浏览器启动了构建',
+  run: '浏览器启动了 Minecraft',
+  stop: '浏览器停止了任务',
+  test: '浏览器启动了游戏测试',
+  bridge_scaffold: '浏览器生成了桥接工程',
+  'gui.save': '浏览器应用了界面变更',
+  'content.save': '浏览器保存了内容',
+  'content.migrate': '浏览器迁移了内容资源',
+  'texture.import': '浏览器导入了贴图',
+  'texture.save': '浏览器保存了贴图',
+  'texture.bind': '浏览器绑定了贴图',
+  'recipe.save': '浏览器保存了配方',
+  'recipe.migrate': '浏览器迁移了配方',
+  'gui-texture.save': '浏览器保存了 GUI 纹理',
+  'quest.save': '浏览器保存了任务书修改',
+  'pack_baseline.write': '浏览器替换了通用底座',
+  'pack_workspace.create': '浏览器创建了整合包',
+  'pack_workspace.save': '浏览器保存了整合包清单',
+  'pack_workspace.add_entries': '浏览器向整合包加入了条目',
+  'pack_workspace.add_candidate': '浏览器向整合包加入了候选',
+  'pack_workspace.remove_entries': '浏览器从整合包移除了条目',
+  'pack_workspace.set_enabled': '浏览器切换了整合包条目',
+  'pack_workspace.write_lock': '浏览器写入了整合包锁文件',
+  'pack_workspace.solve': '浏览器求解了整合包',
+  'pack_workspace.export': '浏览器导出了整合包',
+  'transform.apply': '浏览器应用了改造',
+  'transform.rollback': '浏览器回滚了改造'
+}
+
+function nestedAction(action: BrowserAction): string | undefined {
+  const request = (action as unknown as { request?: unknown }).request
+  if (!request || typeof request !== 'object') return undefined
+  const value = (request as { action?: unknown }).action
+  return typeof value === 'string' ? value : undefined
+}
+
+function browserEvent(action: BrowserAction): { kind: string; summary: string; operation: string } | undefined {
+  const operation = nestedAction(action) ?? action.operation
+  const allowed = BROWSER_WRITES[action.operation]
+  if (allowed !== true && (!allowed || !allowed.includes(operation))) return undefined
+  const label = BROWSER_LABELS[action.operation] ?? BROWSER_LABELS[`${action.operation}.${operation}`]
+  if (!label) return undefined
+  const leaf = ((action as unknown as { request?: Record<string, unknown> }).request ?? action) as Record<string, unknown>
+  const detail = ['level', 'entryId', 'textureId', 'recipeId', 'contentId', 'memberId'].map((key) => leaf[key]).find((value) => typeof value === 'string' && value)
+  return { kind: action.operation, operation, summary: detail ? `${label} · ${String(detail)}` : label }
+}
 
 /** Optional loopback view of an existing owner, never a second FabricRuntime. */
 export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAssets, port = 0, options: { embed?: boolean; bootstrapSession?: boolean } = {}) {
@@ -78,7 +154,13 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
       if (request.headers['x-modcrafting-backend'] !== runtime.backendId) throw new CoreError('BACKEND_MISMATCH', '这个浏览器链接连接的不是原来的任务后端，请从当前任务重新打开工作台。')
       const sessionId = String(request.headers['x-modcrafting-session'] || '')
       if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new CoreError('SESSION_REQUIRED', '工作台没有选择任务会话，请从当前任务链接重新打开。')
-      if (request.method === 'GET' && url.pathname === '/api/state') { json(200, runtime.state(sessionId)); return }
+      if (request.method === 'GET' && url.pathname === '/api/state') {
+        const value = runtime.state(sessionId)
+        // Fingerprints travel with the state the panels already poll, so a panel
+        // can reload a file the Agent changed without a second round trip.
+        const current = value.sessions?.find((row) => row.sessionId === value.sessionId)
+        json(200, { ...value, revisions: workspaceRevisions({ workspacePath: current?.workspacePath, projectPath: current?.projectPath }) }); return
+      }
       if (request.method === 'GET' && url.pathname === '/api/sessions') { json(200, { sessions: runtime.state(sessionId).sessions || [] }); return }
       if (request.method === 'GET' && url.pathname === '/api/quest-book') {
         // The query may name a workspace, but only the one this session owns:
@@ -170,6 +252,7 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
           value = { ok: true, session: session.status === 'ended' ? session : runtime.resumeSession(action.sessionId), readOnly: session.status === 'ended' }
           break
         }
+        case 'select_member': value = { ok: true, session: runtime.selectMember(sessionId, action.memberId) }; break
         case 'profile_read': value = { ok: true, sessionId, profile: runtime.getTestProfile(sessionId, action.projectPath) }; break
         case 'profile_write': value = runtime.setTestProfile(sessionId, action.profile, { projectPath: action.projectPath, saveAsProjectDefault: action.saveAsProjectDefault }); break
         case 'template': value = { ok: true, spec: gameTestTemplate(action.featureType as GameFeatureType), schema: gameTestSpecSchema.toJSONSchema() }; break
@@ -208,6 +291,8 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
           break
         }
       }
+      const event = browserEvent(action)
+      if (event) runtime.recordEvent(sessionId, { ...event, source: 'browser' })
       json(200, value)
     } catch (cause) {
       json(cause instanceof SyntaxError ? 400 : 200, { ok: false, code: cause instanceof CoreError ? cause.code : cause instanceof SyntaxError ? 'INVALID_JSON' : 'OPERATION_FAILED', error: String(cause) })

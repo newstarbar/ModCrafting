@@ -16,6 +16,7 @@
 import {
   PACK_SOLVER_VERSION,
   type EnvironmentKind,
+  type LockEntryOrigin,
   type PackLock,
   type PackManifest,
   type ResolveFinding,
@@ -127,6 +128,8 @@ interface ResolvedNode {
   file: RegistryFile
   license: PackLicense
   side: EntrySide
+  /** Declared in the manifest, or closed as a required dependency. */
+  origin: LockEntryOrigin
   reason?: string
 }
 
@@ -154,7 +157,7 @@ export function solvePack(input: SolveInput): SolveResult {
     warn(`清单目标 ${input.manifest.targetId} 与求解目标 ${input.target.loader}@${input.target.minecraft} 不一致，已按后者求解。`)
   }
 
-  const addResolved = (entryId: string, projectId: string, version: RegistryVersion, reason?: string): ResolvedNode => {
+  const addResolved = (entryId: string, projectId: string, version: RegistryVersion, origin: LockEntryOrigin, reason?: string): ResolvedNode => {
     const file = primaryFile(version)
     const project = input.projects?.get(projectId)
     const node: ResolvedNode = {
@@ -164,6 +167,7 @@ export function solvePack(input: SolveInput): SolveResult {
       file,
       license: project?.license ?? version.license,
       side: project ? sideForEnvironment(project.environment as EnvironmentKind) : 'both',
+      origin,
       reason
     }
     if (!file.url) warn(`${projectId} 没有公开下载地址，锁文件只能记录本地安装引用，导出后无法自动复现。`)
@@ -255,7 +259,7 @@ export function solvePack(input: SolveInput): SolveResult {
       continue
     }
 
-    const node = addResolved(entry.entryId, entry.projectId, selection.version, entry.source === 'baseline' ? '通用底座' : undefined)
+    const node = addResolved(entry.entryId, entry.projectId, selection.version, 'declared', entry.source === 'baseline' ? '通用底座' : undefined)
     if (entry.side) node.side = entry.side
   }
 
@@ -317,7 +321,7 @@ export function solvePack(input: SolveInput): SolveResult {
       }
 
       const depEntryId = entryIdFor(dependency.projectId, usedEntryIds)
-      addResolved(depEntryId, dependency.projectId, selection.version, `被 ${node.projectId} 需要`)
+      addResolved(depEntryId, dependency.projectId, selection.version, 'dependency', `被 ${node.projectId} 需要`)
     }
   }
 
@@ -344,6 +348,7 @@ export function solvePack(input: SolveInput): SolveResult {
       registry: node.version.registry,
       projectId: node.projectId,
       versionId: node.version.versionId,
+      origin: node.origin,
       downloadUrl: node.file.url,
       hashes: { ...node.file.hashes },
       size: node.file.size,
@@ -359,6 +364,7 @@ export function solvePack(input: SolveInput): SolveResult {
     ...local.map(({ entry }) => ({
       entryId: entry.entryId,
       fileName: entry.fileName,
+      origin: 'declared' as const,
       downloadUrl: null,
       hashes: { ...entry.hashes },
       side: entry.side,

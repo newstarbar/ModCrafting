@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { WorkspaceMemberState } from '../../../modcrafting-core/src/contracts.ts'
 import { isPanelId, type PanelId } from '../../../modcrafting-core/src/panels.ts'
 import { PANEL_META, panelGroups, panelLabel } from './registry.ts'
 
@@ -12,12 +13,23 @@ export interface WorkbenchContext {
   failedJobs: number
   readOnly: boolean
   recommended: readonly string[]
+  /** Members of the bound pack; empty or absent for a single-mod workspace. */
+  members?: readonly WorkspaceMemberState[]
+  activeMemberId?: string
+  /** Omitted when the session is read-only or still connecting. */
+  onSelectMember?: (memberId: string) => void
 }
 
 const KIND_LABELS: Record<'mod' | 'modpack' | 'unknown', string> = {
   mod: '单模组工作区',
   modpack: '整合包工作区',
   unknown: '未识别工作区'
+}
+const MEMBER_ROLE_LABELS: Record<WorkspaceMemberState['role'], string> = {
+  owned: '自有工程',
+  baseline: '通用底座',
+  dependency: '依赖',
+  bridge: '桥接工程'
 }
 
 /**
@@ -69,6 +81,19 @@ export function WorkbenchShell({ active, context, header, banners, onNavigate, c
           <strong>{KIND_LABELS[context.kind ?? 'unknown']}</strong>
           <span className="context-target">{context.targetId || '未选择目标版本'}</span>
           <code className="context-path" title={context.workspacePath}>{context.workspacePath || '尚未关联目录'}</code>
+          {context.kind === 'modpack' && context.members && context.members.length > 1 && <label className="context-member">
+            <span>成员工程</span>
+            <select
+              aria-label="成员工程"
+              value={context.activeMemberId ?? context.members[0]?.memberId ?? ''}
+              disabled={context.readOnly || !context.onSelectMember}
+              onChange={(event) => { const next = event.target.value; if (next) context.onSelectMember?.(next) }}
+            >
+              {context.members.map((member) => <option key={member.memberId} value={member.memberId}>
+                {member.memberId} · {MEMBER_ROLE_LABELS[member.role] ?? member.role}{member.modId ? ` · ${member.modId}` : ''}
+              </option>)}
+            </select>
+          </label>}
         </section>
 
         <section className="context-card">

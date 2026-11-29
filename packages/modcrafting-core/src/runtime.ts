@@ -7,10 +7,11 @@ import { matrix } from './version/targets.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, studioRequest, StudioError, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
-import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus } from './contracts.ts'
+import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
-import { loadWorkspace } from './workspace.ts'
-import type { Workspace, WorkspaceKind } from './workspace-model.ts'
+import { PACK_MANIFEST_FILE } from './pack-model.ts'
+import { loadWorkspace, memberAbsPath, pathKey, samePath } from './workspace.ts'
+import { PRIMARY_MEMBER_ID, type Workspace, type WorkspaceKind } from './workspace-model.ts'
 
 export class CoreError extends Error {
   readonly code: string
@@ -190,6 +191,27 @@ export function resolveProjectPath(value: string): string {
   return root
 }
 
+/** True when `candidate` is `root` or a descendant of it, using the same path identity as the workspace layer. */
+function isInside(root: string, candidate: string): boolean {
+  const base = pathKey(root)
+  const value = pathKey(candidate)
+  return value === base || value.startsWith(base.endsWith('/') ? base : `${base}/`)
+}
+
+/**
+ * The workspace kind a directory advertises.
+ *
+ * An explicit `.modcrafting/workspace.json` wins, then a valid single-mod
+ * project, then a `pack.json` by name. The pack manifest is not parsed here on
+ * purpose: a malformed pack should still open the Pack panel, where its error is
+ * visible and actionable, instead of hiding every modpack panel.
+ */
+function detectWorkspaceKind(root: string): WorkspaceKind | undefined {
+  try { return loadWorkspace(root).kind } catch { /* not an initialised workspace or project */ }
+  if (existsSync(path.join(root, PACK_MANIFEST_FILE))) return 'modpack'
+  return undefined
+}
+
 /** Knowledge assets follow the workspace (.modcrafting inside it) when a project is known; the backend data root otherwise. */
 export function projectRuntimePaths(paths: RuntimePaths, projectPath?: string): RuntimePaths {
   if (!projectPath) return paths
@@ -205,6 +227,9 @@ export class FabricRuntime {
   private compatibilitySessionId?: string
   private preparations = new Map<string, ReturnType<typeof prepareAssets>>()
   private preparationState = new Map<string, { phase: string; blockedReason?: string; screen?: Record<string, unknown> }>()
+  // Collaboration feed: in-memory and capped. It describes what happened during
+  // this backend's lifetime; files and session metadata remain the durable truth.
+  private sessionEvents = new Map<string, SessionEvent[]>()
   private buildQueues = new Map<string, Promise<void>>()
   private toolchainProvider: ToolchainProvider
   private sessions: SessionRegistry
@@ -221,11 +246,53 @@ export class FabricRuntime {
   studioInfo() {
     return this.builder ? { bundled: true, version: this.builder.version, protocol: this.builder.protocol } : { bundled: false }
   }
+  /**
+   * Bind a project path without losing a modpack workspace.
+   *
+   * A pack owns member projects: building or profiling `<pack>/bridge` must keep
+   * the session on the pack (otherwise every modpack panel disappears) and make
+   * the matching member the active authoring target. A path outside the bound
+   * pack still goes through the normal one-workspace conflict.
+   */
+  private bindProjectPath(sessionId: string, root: string): void {
+    const current = this.sessions.assertOwned(sessionId)
+    const boundKind = current.workspacePath ? (current.workspaceKind === 'modpack' ? 'modpack' : detectWorkspaceKind(current.workspacePath)) : undefined
+    if (boundKind === 'modpack' && current.workspacePath && isInside(current.workspacePath, root)) {
+      let workspace: Workspace | undefined
+      try { workspace = loadWorkspace(current.workspacePath) } catch { workspace = undefined }
+      let memberId: string | undefined
+      let memberIds: readonly string[] | undefined
+      if (workspace) {
+        const loaded = workspace
+        const member = loaded.members.find((entry) => samePath(memberAbsPath(loaded, entry), root))
+        memberId = member?.memberId
+        if (member) memberIds = loaded.members.map((entry) => entry.memberId)
+      }
+      this.sessions.bindWorkspace(sessionId, {
+        workspacePath: current.workspacePath,
+        kind: 'modpack',
+        primaryPath: root,
+        ...(memberIds ? { memberIds } : {})
+      })
+      if (memberId && current.activeMemberId !== memberId) this.sessions.update(sessionId, { activeMemberId: memberId })
+      return
+    }
+    if (detectWorkspaceKind(root) === 'modpack') {
+      this.sessions.bindWorkspace(sessionId, { workspacePath: root, kind: 'modpack' })
+      return
+    }
+    this.sessions.bindProject(sessionId, root)
+  }
   createSession(input: { name?: string; projectPath?: string; workspacePath?: string; workspaceKind?: WorkspaceKind; activeMemberId?: string } = {}) {
+    const projectPath = input.projectPath ? resolveProjectPath(input.projectPath) : undefined
+    const workspacePath = input.workspacePath ? resolveProjectPath(input.workspacePath) : undefined
+    const root = workspacePath ?? projectPath
+    const workspaceKind = input.workspaceKind ?? (root ? detectWorkspaceKind(root) : undefined)
     return this.sessions.create({
       ...input,
-      projectPath: input.projectPath ? resolveProjectPath(input.projectPath) : undefined,
-      workspacePath: input.workspacePath ? resolveProjectPath(input.workspacePath) : undefined
+      projectPath,
+      workspacePath,
+      ...(workspaceKind ? { workspaceKind } : {})
     })
   }
   readSession(sessionId: string) { return this.sessions.read(sessionId) }
@@ -236,34 +303,114 @@ export class FabricRuntime {
   }
   updateSession(sessionId: string, changes: { name?: string; projectPath?: string; workspacePath?: string; workspaceKind?: WorkspaceKind; activeMemberId?: string; phase?: string; currentModule?: string; recommendedModules?: string[] }) {
     const { projectPath, workspacePath, workspaceKind, activeMemberId, ...metadata } = changes
-    if (projectPath) this.sessions.bindProject(sessionId, resolveProjectPath(projectPath))
+    const projectRoot = projectPath ? resolveProjectPath(projectPath) : undefined
+    const workspaceRoot = workspacePath ? resolveProjectPath(workspacePath) : undefined
+    const current = this.sessions.assertOwned(sessionId)
 
-    // Resolve the member list from the real workspace so an unknown
-    // `activeMemberId` fails here with MEMBER_NOT_FOUND instead of being persisted
-    // and failing later in an authoring tool with a confusing message.
-    let memberIds: readonly string[] | undefined
-    const candidate = workspacePath ? resolveProjectPath(workspacePath) : this.sessions.assertOwned(sessionId).workspacePath
+    // A pathless metadata update still re-checks the bound workspace: a folder
+    // that became a pack after the session was created must flip to `modpack`
+    // so the workbench's next state poll reveals the pack panels.
+    const candidate = workspaceRoot ?? projectRoot ?? current.workspacePath
+    let loaded: Workspace | undefined
     if (candidate) {
-      let loaded: Workspace | undefined
       try { loaded = loadWorkspace(candidate) } catch { loaded = undefined }
-      if (loaded) {
-        memberIds = loaded.members.map((member) => member.memberId)
-        if (workspacePath) {
-          this.sessions.bindWorkspace(sessionId, {
-            workspacePath: candidate,
-            kind: workspaceKind ?? loaded.kind,
-            memberIds,
-            ...(projectPath ? { primaryPath: resolveProjectPath(projectPath) } : {})
-          })
-        }
+    }
+    const detected = loaded?.kind ?? (candidate ? detectWorkspaceKind(candidate) : undefined)
+    const kind = workspaceKind ?? detected
+    const didBind = Boolean(workspaceRoot || projectRoot)
+    const insideBoundPack = Boolean(projectRoot && current.workspaceKind === 'modpack' && current.workspacePath && isInside(current.workspacePath, projectRoot))
+
+    if (workspaceRoot) {
+      const memberIds = loaded?.members.map((member) => member.memberId)
+      this.sessions.bindWorkspace(sessionId, {
+        workspacePath: workspaceRoot,
+        kind: kind ?? 'mod',
+        ...(projectRoot ? { primaryPath: projectRoot } : {}),
+        ...(memberIds ? { memberIds } : {})
+      })
+    } else if (projectRoot) {
+      if (!insideBoundPack && workspaceKind === 'modpack') this.sessions.bindWorkspace(sessionId, { workspacePath: projectRoot, kind: 'modpack' })
+      else if (!insideBoundPack && workspaceKind === 'mod') this.sessions.bindProject(sessionId, projectRoot)
+      else this.bindProjectPath(sessionId, projectRoot)
+    }
+
+    // Validate `activeMemberId` against the workspace the session is actually
+    // bound to now; loading the candidate project alone would validate against
+    // the wrong member list when a pack member path was just opened.
+    const bound = this.sessions.assertOwned(sessionId)
+    let memberIds: readonly string[] | undefined
+    if (bound.workspacePath) {
+      try { memberIds = loadWorkspace(bound.workspacePath).members.map((member) => member.memberId) } catch {
+        if (bound.workspaceKind === 'mod') memberIds = [PRIMARY_MEMBER_ID]
       }
+    }
+
+    // Selecting a member is a workspace operation, not a project rebind: the pack
+    // stays the workspace and `projectPath` moves to the member the authoring
+    // tools should act on. An unknown member is left for sessions.update to
+    // reject with MEMBER_NOT_FOUND.
+    let switchedMember = false
+    if (activeMemberId && bound.workspacePath) {
+      try {
+        const workspace = loadWorkspace(bound.workspacePath)
+        const member = workspace.members.find((entry) => entry.memberId === activeMemberId)
+        if (member) {
+          this.sessions.bindWorkspace(sessionId, {
+            workspacePath: bound.workspacePath,
+            kind: bound.workspaceKind ?? workspace.kind,
+            primaryPath: memberAbsPath(workspace, member),
+            memberIds,
+            activeMemberId
+          })
+          switchedMember = true
+        }
+      } catch { /* reported by sessions.update below */ }
     }
 
     return this.sessions.update(sessionId, {
       ...metadata,
-      ...(activeMemberId ? { activeMemberId } : {}),
-      ...(workspaceKind ? { workspaceKind } : {})
+      ...(!switchedMember && activeMemberId ? { activeMemberId } : {}),
+      ...(!didBind && !switchedMember && kind ? { workspaceKind: kind } : {})
     }, { memberIds })
+  }
+
+  /** Switch the member the authoring tools act on, keeping the pack workspace. */
+  selectMember(sessionId: string, memberId: string): TaskSession {
+    const session = this.sessions.assertOwned(sessionId)
+    if (!session.workspacePath || session.workspaceKind !== 'modpack') {
+      throw new CoreError('WORKSPACE_NOT_MODPACK', '当前任务会话不是整合包工作区，不能切换成员工程。')
+    }
+    let workspace: Workspace
+    try { workspace = loadWorkspace(session.workspacePath) } catch (cause) {
+      throw new CoreError('WORKSPACE_NOT_INITIALISED', `整合包缺少可读取的成员清单：${String(cause)}`)
+    }
+    const member = workspace.members.find((entry) => entry.memberId === memberId)
+    if (!member) {
+      throw new CoreError('MEMBER_NOT_FOUND', `整合包里没有成员「${memberId}」；现有成员：${workspace.members.map((entry) => entry.memberId).join(', ') || '（空）'}`)
+    }
+    return this.sessions.bindWorkspace(sessionId, {
+      workspacePath: session.workspacePath,
+      kind: 'modpack',
+      primaryPath: memberAbsPath(workspace, member),
+      memberIds: workspace.members.map((entry) => entry.memberId),
+      activeMemberId: memberId
+    })
+  }
+
+  /** Members of the session's pack, with absolute paths; empty for a single mod. */
+  workspaceMembers(sessionId: string): WorkspaceMemberState[] {
+    const session = this.sessions.read(sessionId)
+    if (!session.workspacePath || session.workspaceKind !== 'modpack') return []
+    try {
+      const workspace = loadWorkspace(session.workspacePath)
+      return workspace.members.map((member) => ({
+        memberId: member.memberId,
+        path: memberAbsPath(workspace, member),
+        role: member.role,
+        ...(member.modId ? { modId: member.modId } : {}),
+        ...(member.targetId ? { targetId: member.targetId } : {})
+      }))
+    } catch { return [] }
   }
   endSession(sessionId: string) {
     const session = this.sessions.assertOwned(sessionId)
@@ -273,7 +420,7 @@ export class FabricRuntime {
   }
   getTestProfile(sessionId: string, projectPath?: string): TestProfile {
     const session = this.session(sessionId)
-    if (projectPath) this.sessions.bindProject(sessionId, resolveProjectPath(projectPath))
+    if (projectPath) this.bindProjectPath(sessionId, resolveProjectPath(projectPath))
     if (session.profile) return testProfileSchema.parse(session.profile)
     const root = projectPath ? resolveProjectPath(projectPath) : session.projectPath
     if (root) {
@@ -287,7 +434,7 @@ export class FabricRuntime {
   }
   setTestProfile(sessionId: string, raw: unknown, options: { projectPath?: string; saveAsProjectDefault?: boolean } = {}) {
     const session = this.session(sessionId)
-    if (options.projectPath) this.sessions.bindProject(sessionId, resolveProjectPath(options.projectPath))
+    if (options.projectPath) this.bindProjectPath(sessionId, resolveProjectPath(options.projectPath))
     const profile = testProfileSchema.parse(raw)
     const root = options.projectPath ? resolveProjectPath(options.projectPath) : session.projectPath
     if (options.saveAsProjectDefault && !root) throw new CoreError('PROJECT_REQUIRED', '先在会话中打开工程，才能保存为此工程默认配置。')
@@ -381,7 +528,7 @@ export class FabricRuntime {
     const root = resolveProjectPath(projectPath)
     this.toolchainProvider.preflight?.(root)
     const sessionId = this.sessionId(requestedSessionId)
-    this.sessions.bindProject(sessionId, root)
+    this.bindProjectPath(sessionId, root)
     this.sessions.update(sessionId, { phase: '正在构建', currentModule: 'build', recommendedModules: ['build'] })
     const key = process.platform === 'win32' ? root.toLowerCase() : root
     const jobId = this.jobs.start('build', async (job) => {
@@ -412,7 +559,7 @@ export class FabricRuntime {
   }
   runClient(projectPath: string, gameDirectory?: string, requestedSessionId?: string, requestedProfile?: unknown) {
     const sessionId = this.sessionId(requestedSessionId), root = resolveProjectPath(projectPath)
-    this.sessions.bindProject(sessionId, root)
+    this.bindProjectPath(sessionId, root)
     const profile = requestedProfile ? testProfileSchema.parse(requestedProfile) : this.getTestProfile(sessionId, root)
     if (requestedProfile) this.sessions.update(sessionId, { profile: profile as unknown as Record<string, unknown> })
     const gameDir = path.resolve(gameDirectory || path.join(root, 'run', 'modcrafting-fabric', 'sessions', sessionId))
@@ -669,7 +816,38 @@ export class FabricRuntime {
     for (const job of live) byId.set(job.id, job)
     const instances = new Map(session.instances.map((instance) => [instance.instanceId, instance]))
     for (const instance of this.instances.values()) if (instance.sessionId === sessionId) instances.set(instance.instanceId, { ...instance })
-    return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), jobs: [...byId.values()], instances: [...instances.values()] }
+    return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), events: this.events(sessionId), workspaceMembers: this.workspaceMembers(sessionId), jobs: [...byId.values()], instances: [...instances.values()] }
+  }
+
+  /** Append one event to a session's collaboration feed. The newest 100 are kept. */
+  recordEvent(sessionId: string, input: { source: SessionEventSource; kind: string; summary: string; operation?: string }): SessionEvent {
+    this.sessions.read(sessionId)
+    const event: SessionEvent = { eventId: randomUUID(), at: new Date().toISOString(), ...input }
+    const list = this.sessionEvents.get(sessionId) ?? []
+    list.push(event)
+    if (list.length > 100) list.splice(0, list.length - 100)
+    this.sessionEvents.set(sessionId, list)
+    return structuredClone(event)
+  }
+
+  events(sessionId: string): SessionEvent[] {
+    return structuredClone(this.sessionEvents.get(sessionId) ?? [])
+  }
+
+  /**
+   * Find the active session that owns a path. Authoring tools receive a project
+   * or workspace path rather than a sessionId, so this is what lets an Agent's
+   * save show up in the workbench of the task that owns that folder.
+   */
+  sessionIdForPath(target?: string): string | undefined {
+    if (!target) return undefined
+    for (const session of this.sessions.list()) {
+      if (session.status === 'ended') continue
+      if (session.projectPath && samePath(session.projectPath, target)) return session.sessionId
+      if (session.workspacePath && samePath(session.workspacePath, target)) return session.sessionId
+      if (session.workspacePath && isInside(session.workspacePath, target)) return session.sessionId
+    }
+    return undefined
   }
   stopJob(id: string, requestedSessionId?: string) {
     const sessionId = this.sessionId(requestedSessionId), value = this.jobs.stop(id, sessionId)

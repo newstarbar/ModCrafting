@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { action, currentSession } from './client.ts'
+import { useRevisionReload } from './useRevisionReload.ts'
 import { useVisuals, ItemVisual } from './visuals.tsx'
 import { guiLayoutSchema, newGuiLayout, newGuiElement, guiTypes, guiTypeLabels, guiOrigin, moveGuiElement, resizeGuiElement, type GuiLayout, type GuiElement, type GuiDocument, type GuiFile } from '../../modcrafting-core/src/gui-model.ts'
 import type { GuiRequest } from '../../modcrafting-core/src/gui-workspace.ts'
@@ -7,7 +8,7 @@ import type { GuiRequest } from '../../modcrafting-core/src/gui-workspace.ts'
 type Request = GuiRequest extends infer T ? T extends { projectPath: string } ? Omit<T, 'projectPath'> : never : never
 type Reply = { documents?: GuiDocument[]; document?: GuiDocument; files?: GuiFile[]; previewRevision?: string; configName?: string }
 const layouts = { 'custom-screen': '自定义 Screen', 'option-list': '配置界面', 'hud-overlay': 'HUD 叠层' }
-export function GuiEditor({ projectPath, modId }: { projectPath: string; modId: string }) {
+export function GuiEditor({ projectPath, modId, revision }: { projectPath: string; modId: string; revision?: string }) {
   const storageKey = `modcrafting-draft:${currentSession()}:gui:${projectPath}`
   const [restored] = useState(() => { try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null') as { document?: GuiDocument; draft?: GuiLayout; selectedId?: string; values?: Record<string, number | boolean>; simulate?: boolean; grid?: boolean; resolution?: string; guiScale?: number } | null } catch { return null } })
   const [documents, setDocuments] = useState<GuiDocument[]>([]), [document, setDocument] = useState<GuiDocument | undefined>(restored?.document)
@@ -49,6 +50,21 @@ export function GuiEditor({ projectPath, modId }: { projectPath: string; modId: 
     const next = (await request({ action: 'read', id: value.id })).document!
     setDocument(next); if (next.value) setDraft(next.value); setDirty(false); setPlan(undefined); select(''); setValues({}); setSimulate(false); setMessage('已读回工程；修改后需重新构建/启动游戏')
   }
+  async function reloadFromDisk() {
+    const rows = (await request({ action: 'list' })).documents || []
+    setDocuments(rows)
+    if (!document) return
+    const latest = rows.find(value => value.id === document.id)
+    if (!latest) {
+      setDocument(undefined); setDraft(newGuiLayout(modId)); setDirty(false); setPlan(undefined)
+      setMessage('这个界面已在工程中删除，已回到新建状态。'); return
+    }
+    if (latest.revision === document.revision) return
+    const next = (await request({ action: 'read', id: document.id })).document!
+    setDocument(next); if (next.value) setDraft(next.value); setDirty(false); setPlan(undefined)
+    setMessage('检测到工程在其他位置更新，已重新读取。')
+  }
+  useRevisionReload(revision, !dirty && !busy, reloadFromDisk)
   function fresh() {
     if (dirty && !window.confirm('放弃尚未应用的界面草稿？')) return
     setDocument(undefined); setDraft(newGuiLayout(modId)); setDirty(false); select(''); setPlan(undefined); setSimulate(false); setError(''); setMessage(''); setValues({})

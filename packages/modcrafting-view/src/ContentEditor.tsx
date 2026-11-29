@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { action, currentSession } from './client.ts'
+import { useRevisionReload } from './useRevisionReload.ts'
 import { useVisuals } from './visuals.tsx'
 import { EntityAppearanceEditor } from './EntityAppearanceEditor.tsx'
 import { TexturePainter } from './TexturePainter.tsx'
@@ -9,7 +10,7 @@ import type { ContentRequest } from '../../modcrafting-core/src/content-workspac
 
 type Request = ContentRequest extends infer T ? T extends { projectPath: string } ? Omit<T, 'projectPath'> : never : never
 type Reply = { document?: ContentDocument; documents?: ContentDocument[]; files?: ContentFile[]; previewRevision?: string; image?: string; texture?: { path: string; base64: string; sha256: string; width: number; height: number } }
-export function ContentEditor({ projectPath, modId }: { projectPath: string; modId: string }) {
+export function ContentEditor({ projectPath, modId, revision }: { projectPath: string; modId: string; revision?: string }) {
   const storageKey = `modcrafting-draft:${currentSession()}:content:${projectPath}`
   const [restored] = useState(() => { try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null') as { document?: ContentDocument; draft?: ContentObject } | null } catch { return null } })
   const [documents, setDocuments] = useState<ContentDocument[]>([]), [document, setDocument] = useState<ContentDocument | undefined>(restored?.document)
@@ -51,6 +52,21 @@ export function ContentEditor({ projectPath, modId }: { projectPath: string; mod
     const value = selected.value ? (await request({ action: 'read', id: selected.id })).document! : selected
     setDocument(value); if (value.value) setDraft(value.value); setDirty(false); setPreview(undefined); setTexturePng(undefined); setMessage('已读取工程；仅编辑支持的声明式对象')
   }
+  async function reloadFromDisk() {
+    const rows = (await request({ action: 'list' })).documents || []
+    setDocuments(rows)
+    if (!document) return
+    const latest = rows.find(value => value.id === document.id)
+    if (!latest) {
+      setDocument(undefined); setDraft(newContentObject(draft.kind, modId)); setPreview(undefined); setTexturePng(undefined)
+      setMessage('这个对象已在工程中删除，已回到新建状态。'); return
+    }
+    if (latest.revision === document.revision) return
+    const value = latest.value ? (await request({ action: 'read', id: latest.id })).document! : latest
+    setDocument(value); if (value.value) setDraft(value.value); setPreview(undefined); setTexturePng(undefined)
+    setMessage('检测到工程在其他位置更新，已重新读取。')
+  }
+  useRevisionReload(revision, !dirty && !busy, reloadFromDisk)
   const form = contentForms[draft.kind], readonly = !!document && !document.editable, validation = contentObjectSchema.safeParse(draft)
   const issues = validation.success ? [] : validation.error.issues
   const [imageFailed, setImageFailed] = useState(false)

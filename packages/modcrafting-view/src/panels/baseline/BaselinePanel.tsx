@@ -4,6 +4,7 @@ import type { BaselineMissing, BaselinePick } from '../../../../modcrafting-core
 import type { PackEntry } from '../../../../modcrafting-core/src/workspace-model.ts'
 import { PanelEmptyState } from '../../shell/PanelState.tsx'
 import { action } from '../../client.ts'
+import { useRevisionReload } from '../../useRevisionReload.ts'
 
 interface BaselineRead {
   action: 'read'
@@ -26,7 +27,7 @@ interface BaselineResolve {
  * a deliberate action because it costs two registry reads per entry; the result
  * names the exact version, licence and replacement used.
  */
-export function BaselinePanel({ workspacePath, initialTargetId, readOnly }: { workspacePath: string; initialTargetId: string; readOnly: boolean }) {
+export function BaselinePanel({ workspacePath, initialTargetId, readOnly, revision }: { workspacePath: string; initialTargetId: string; readOnly: boolean; revision?: string }) {
   const [profile, setProfile] = useState<BaselineProfile>()
   const [source, setSource] = useState<'builtin' | 'workspace'>('builtin')
   const [selected, setSelected] = useState<string[]>(['performance', 'qol'])
@@ -37,21 +38,29 @@ export function BaselinePanel({ workspacePath, initialTargetId, readOnly }: { wo
   const [added, setAdded] = useState('')
   const [error, setError] = useState('')
 
+  function applyProfile(value: BaselineRead) {
+    setProfile(value.profile)
+    setSource(value.source)
+    const available = new Set(value.profile.groups.map((group) => group.id))
+    setSelected((current) => current.filter((id) => available.has(id)).length > 0 ? current.filter((id) => available.has(id)) : value.profile.groups.slice(0, 2).map((group) => group.id))
+  }
   useEffect(() => {
     let active = true
     setProfile(undefined); setResult(undefined); setError('')
     if (!workspacePath) return
     void action<BaselineRead>({ operation: 'pack_baseline', request: { action: 'read', workspacePath } })
-      .then((value) => {
-        if (!active) return
-        setProfile(value.profile)
-        setSource(value.source)
-        const available = new Set(value.profile.groups.map((group) => group.id))
-        setSelected((current) => current.filter((id) => available.has(id)).length > 0 ? current.filter((id) => available.has(id)) : value.profile.groups.slice(0, 2).map((group) => group.id))
-      })
+      .then((value) => { if (active) applyProfile(value) })
       .catch((cause) => { if (active) setError(String(cause)) })
     return () => { active = false }
   }, [workspacePath])
+
+  // A changed baseline profile invalidates the availability result below it.
+  useRevisionReload(revision, !busy && !adding, async () => {
+    if (!workspacePath) return
+    setResult(undefined); setError('')
+    try { applyProfile(await action<BaselineRead>({ operation: 'pack_baseline', request: { action: 'read', workspacePath } })) }
+    catch (cause) { setError(String(cause)) }
+  })
 
   async function resolve() {
     if (!workspacePath) return

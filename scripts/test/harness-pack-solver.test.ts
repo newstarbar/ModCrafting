@@ -69,8 +69,24 @@ test('required dependencies are closed into the lock; optional ones are skipped 
   assert.equal(result.verdict, 'satisfied')
   assert.deepEqual(result.lock.entries.map((row) => row.entryId).sort(), ['libx', 'moda'])
   assert.ok(result.lock.entries.some((row) => row.entryId === 'libx' && row.downloadUrl === 'https://cdn.modrinth.com/libx.jar'))
+  assert.equal(result.lock.entries.find((row) => row.entryId === 'moda')?.origin, 'declared')
+  assert.equal(result.lock.entries.find((row) => row.entryId === 'libx')?.origin, 'dependency')
   assert.ok(result.lock.warnings.some((warning) => /opty/.test(warning)), 'an optional dependency must be visible, not invisible')
   assert.equal(result.findings.filter((finding) => finding.verdict !== 'satisfied').length, 0)
+})
+
+test('a project that is both declared and required by another entry stays declared', () => {
+  const result = solvePack({
+    manifest: manifest([entry('moda'), entry('libx')]),
+    target,
+    generatedAt,
+    versions: versions([
+      version('moda', [{ projectId: 'libx', kind: 'required' }]),
+      version('libx')
+    ])
+  })
+  assert.equal(result.verdict, 'satisfied')
+  assert.equal(result.lock.entries.find((row) => row.entryId === 'libx')?.origin, 'declared')
 })
 
 test('a declared incompatible dependency is a conflict with an actionable message', () => {
@@ -128,6 +144,7 @@ test('a local entry is locked as local-only and cannot silently become reproduci
   const locked = result.lock.entries.find((row) => row.entryId === 'mybridge')
   assert.ok(locked)
   assert.equal(locked.downloadUrl, null)
+  assert.equal(locked.origin, 'declared')
   assert.ok(result.lock.warnings.some((warning) => /本地/.test(warning)))
 })
 

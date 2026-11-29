@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { action, currentSession, uploadTextureSource } from './client.ts'
+import { useRevisionReload } from './useRevisionReload.ts'
 import { analyzeTexture, defaultTextureOptions, normalizeTextureOptions, type TextureAnalysis, type TextureMetrics, type TextureOptions, type TextureSize, type TextureWarning } from '../../modcrafting-core/src/texture-core.ts'
 import type { TextureRequest } from '../../modcrafting-core/src/texture-workspace.ts'
 import {
@@ -40,7 +41,7 @@ function readDraft(scope: string, textureId: string): Draft | undefined {
 }
 function removeDraft(scope: string, textureId: string) { try { sessionStorage.removeItem(draftKey(scope, textureId)) } catch { /* storage can be unavailable */ } }
 
-export function TextureStudio({ projectPath, modId }: { projectPath: string; modId: string }) {
+export function TextureStudio({ projectPath, modId, revision: workspaceRevision }: { projectPath: string; modId: string; revision?: string }) {
   const [textures, setTextures] = useState<TextureSummary[]>([])
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [selected, setSelected] = useState('')
@@ -134,7 +135,7 @@ export function TextureStudio({ projectPath, modId }: { projectPath: string; mod
     return () => { active = false }
   }, [projectPath])
 
-  async function run(work: () => Promise<void>) { setBusy(true); setError(''); try { await work() } catch (cause) { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(String(cause)) } finally { setBusy(false) } }
+  async function run(work: () => Promise<unknown>) { setBusy(true); setError(''); try { await work() } catch (cause) { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(String(cause)) } finally { setBusy(false) } }
   function pushUndo() { const image = pixelsRef.current; if (!image) return; setUndoStack(stack => [...stack.slice(-63), new Uint8ClampedArray(image.data)]); setRedoStack([]) }
   function commit(next: PixelImage, record = false) { if (record) pushUndo(); pixelsRef.current = next; setPixels(next); setDirty(true) }
   function undo() {
@@ -156,7 +157,7 @@ export function TextureStudio({ projectPath, modId }: { projectPath: string; mod
 
   async function refreshList(textureId?: string) {
     const list = await textRequest<ListReply>({ action: 'list', projectPath, ...(textureId ? { textureId } : {}) })
-    setTextures(list.textures); setCandidates(list.candidates || [])
+    setTextures(list.textures); setCandidates(list.candidates || []); return list
   }
   async function refreshContent() {
     const reply = await action<{ documents?: ContentDocument[] }>({ operation: 'content', request: { action: 'list', projectPath } })
@@ -189,6 +190,15 @@ export function TextureStudio({ projectPath, modId }: { projectPath: string; mod
     setPixels(image); pixelsRef.current = image; setRevision(value.revision); setCandidateId(value.candidateId ?? candidateId)
     setOptions(old => ({ ...old, size: standardSize(image.width) })); setDirty(true); setUndoStack([]); setRedoStack([])
   }
+  async function reloadFromDisk() {
+    if (!selected) { await refreshList(); return }
+    const list = await refreshList(selected)
+    const latest = list.textures.find(value => value.textureId === selected)
+    if (latest && latest.revision === revision) return
+    await loadTexture(selected)
+    setMessage('检测到工程贴图更新，已重新读取。')
+  }
+  useRevisionReload(workspaceRevision, !dirty && !busy, reloadFromDisk)
 
   function point(event: ReactPointerEvent<HTMLCanvasElement>) {
     const image = pixelsRef.current

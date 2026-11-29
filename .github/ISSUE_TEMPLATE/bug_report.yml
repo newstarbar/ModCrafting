@@ -1,0 +1,84 @@
+name: 缺陷报告
+description: 安装、工作台、构建或游戏验证出现问题
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先运行 `npx -y github:newstarbar/ModCrafting#release doctor --json`，并确认问题能在最新版本上复现。
+        安全漏洞请走 [私密报告](https://github.com/newstarbar/ModCrafting/security/advisories/new)，不要开公开 Issue。
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 实际行为与期望行为的差异。
+      placeholder: 我运行了……期望……实际……
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 尽量给出最小可复现步骤。
+      placeholder: |
+        1. 运行 npx -y github:newstarbar/ModCrafting#release install --host cursor
+        2. 在宿主中说……
+        3. 看到……
+    validations:
+      required: true
+
+  - type: dropdown
+    id: host
+    attributes:
+      label: 宿主
+      description: 问题出现在哪个 Agent 宿主里。
+      options:
+        - OpenAI Codex CLI
+        - Claude Code
+        - Cursor
+        - Qoder
+        - WorkBuddy
+        - CodeBuddy
+        - GitHub Copilot CLI
+        - Gemini CLI
+        - Kiro
+        - Qwen Code
+        - Cline / Roo Code
+        - Zed / Warp
+        - 其它 / generic
+        - 与宿主无关
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: ModCrafting 版本
+      description: `doctor --json` 输出的版本，或 Release tag。
+      placeholder: "0.2.3"
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: doctor 输出
+      description: 粘贴 `npx -y github:newstarbar/ModCrafting#release doctor --json` 的结果（请先移除个人路径）。
+      render: json
+
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      description: 操作系统、Node 版本、JDK 版本、Minecraft 版本。
+      placeholder: Windows 11 x64 / Node 22.15.0 / JDK 21 / Minecraft 1.21.4 Fabric
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志
+      description: 报错信息、构建输出或工作台截图。请移除 API Key 与个人路径。
+      render: shell

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { action, currentSession } from './client.ts'
+import { useRevisionReload } from './useRevisionReload.ts'
 import { ItemVisual, useVisuals } from './visuals.tsx'
 import { newRecipeDraft, recipeContentFromDraft, recipeDraftFromContent, type RecipeDraft } from '../../modcrafting-core/src/recipe-editor.ts'
 import { slotFromRef, applySlot, type SlotRef } from '../../modcrafting-core/src/recipe-grid.ts'
@@ -10,7 +11,7 @@ const kinds: Record<RecipeKind, string> = { shaped: '有序合成', shapeless: '
 const mime = 'application/x-modcrafting-recipe-slot'
 type Request = RecipeRequest extends infer T ? T extends { projectPath: string } ? Omit<T, 'projectPath'> : never : never
 type Reply = { recipes?: RecipeDocument[]; document?: RecipeDocument; items?: RecipeItem[] }
-export function RecipeEditor({ projectPath, modId }: { projectPath: string; modId: string }) {
+export function RecipeEditor({ projectPath, modId, revision }: { projectPath: string; modId: string; revision?: string }) {
   const storageKey = `modcrafting-draft:${currentSession()}:recipe:${projectPath}`
   const [restored] = useState(() => { try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null') as { document?: RecipeDocument; draft?: RecipeDraft; recipeId?: string; query?: string; target?: SlotRef } | null } catch { return null } })
   const [recipes, setRecipes] = useState<RecipeDocument[]>([]), [items, setItems] = useState<RecipeItem[]>([])
@@ -44,6 +45,22 @@ export function RecipeEditor({ projectPath, modId }: { projectPath: string; modI
     const value = (await request({ action: 'read', recipeId: id } as Request)).document!
     setDocument(value); setRecipeId(id); setDraft(value.editable ? recipeDraftFromContent(value.content) : newRecipeDraft()); setDirty(false); setPreview(false); setMessage('已从工程读取最新版本')
   }
+  async function reloadFromDisk() {
+    const [list, catalog] = await Promise.all([request({ action: 'list' }), request({ action: 'catalog' })])
+    const rows = list.recipes || []
+    setRecipes(rows); setItems(catalog.items || [])
+    if (!document) return
+    const latest = rows.find(value => value.recipeId === document.recipeId)
+    if (!latest) {
+      setDocument(undefined); setDraft(newRecipeDraft()); setPreview(false)
+      setMessage('这个配方已在工程中删除，已回到新建状态。'); return
+    }
+    if (latest.revision === document.revision) return
+    const value = (await request({ action: 'read', recipeId: document.recipeId } as Request)).document!
+    setDocument(value); setDraft(value.editable ? recipeDraftFromContent(value.content) : newRecipeDraft()); setPreview(false)
+    setMessage('检测到工程在其他位置更新，已重新读取。')
+  }
+  useRevisionReload(revision, !dirty && !busy, reloadFromDisk)
   let content = '', issue = ''
   try { content = recipeContentFromDraft(draft, document?.content, document?.minecraft); const validation = validateRecipeContent(content, { mcVersion: document?.minecraft }); if (!validation.valid) issue = validation.errors.join('；') } catch (cause) { issue = String(cause).replace(/^Error: /, '') }
   const readonly = document && !document.editable
