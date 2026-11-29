@@ -777,7 +777,8 @@ export const VERSION_CATALOG: VersionCatalog = {
       },
       "remediation": "已通过真实编译；游戏内测试仍需 Observer 运行时",
       "runtimeObserver": false,
-      "probedAt": "2026-11-16T08:15:29.782Z"
+      "probedAt": "2026-11-16T08:15:29.782Z",
+      "reason": "该目标没有可用的 Observer 运行时，仅能构建与静态校验"
     },
     {
       "key": "neoforge@1.20.1",
@@ -878,7 +879,8 @@ export const VERSION_CATALOG: VersionCatalog = {
       },
       "remediation": "已通过真实编译；游戏内测试仍需 Observer 运行时",
       "runtimeObserver": false,
-      "probedAt": "2026-11-16T09:00:48.767Z"
+      "probedAt": "2026-11-16T09:00:48.767Z",
+      "reason": "该目标没有可用的 Observer 运行时，仅能构建与静态校验"
     },
     {
       "key": "neoforge@1.20.4",
@@ -978,7 +980,8 @@ export const VERSION_CATALOG: VersionCatalog = {
       },
       "remediation": "已通过真实编译；游戏内测试仍需 Observer 运行时",
       "runtimeObserver": false,
-      "probedAt": "2026-11-16T09:06:17.308Z"
+      "probedAt": "2026-11-16T09:06:17.308Z",
+      "reason": "该目标没有可用的 Observer 运行时，仅能构建与静态校验"
     },
     {
       "key": "neoforge@1.20.6",
@@ -1078,7 +1081,8 @@ export const VERSION_CATALOG: VersionCatalog = {
       },
       "remediation": "已通过真实编译；游戏内测试仍需 Observer 运行时",
       "runtimeObserver": false,
-      "probedAt": "2026-11-16T09:11:23.951Z"
+      "probedAt": "2026-11-16T09:11:23.951Z",
+      "reason": "该目标没有可用的 Observer 运行时，仅能构建与静态校验"
     },
     {
       "key": "neoforge@1.21.1",
@@ -1177,7 +1181,8 @@ export const VERSION_CATALOG: VersionCatalog = {
         "evidence": "probed"
       },
       "runtimeObserver": true,
-      "probedAt": "2026-11-16T08:13:39.344Z"
+      "probedAt": "2026-11-16T08:13:39.344Z",
+      "reason": "真实编译已通过，尚未完成游戏内验收"
     },
     {
       "key": "neoforge@1.21.4",
@@ -1277,7 +1282,8 @@ export const VERSION_CATALOG: VersionCatalog = {
       },
       "remediation": "已通过真实编译；游戏内测试仍需 Observer 运行时",
       "runtimeObserver": false,
-      "probedAt": "2026-11-16T09:16:06.031Z"
+      "probedAt": "2026-11-16T09:16:06.031Z",
+      "reason": "该目标没有可用的 Observer 运行时，仅能构建与静态校验"
     },
     {
       "key": "neoforge@1.21.5",
@@ -1377,7 +1383,8 @@ export const VERSION_CATALOG: VersionCatalog = {
       },
       "remediation": "已通过真实编译；游戏内测试仍需 Observer 运行时",
       "runtimeObserver": false,
-      "probedAt": "2026-11-16T09:20:27.197Z"
+      "probedAt": "2026-11-16T09:20:27.197Z",
+      "reason": "该目标没有可用的 Observer 运行时，仅能构建与静态校验"
     },
     {
       "key": "neoforge@1.21.8",
@@ -1477,7 +1484,8 @@ export const VERSION_CATALOG: VersionCatalog = {
       },
       "remediation": "已通过真实编译；游戏内测试仍需 Observer 运行时",
       "runtimeObserver": false,
-      "probedAt": "2026-11-16T09:26:13.359Z"
+      "probedAt": "2026-11-16T09:26:13.359Z",
+      "reason": "该目标没有可用的 Observer 运行时，仅能构建与静态校验"
     },
     {
       "key": "neoforge@1.21.11",

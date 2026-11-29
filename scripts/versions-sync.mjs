@@ -280,7 +280,34 @@ export function buildProofTuple(loader, previousBuild, used, javaMajor, at) {
   }
 }
 
-function buildCell({ loader, mc, row, javaTarget, previous, generatedAt, coverage }) {
+function buildOnlyReason(cell) {
+  return cell.runtimeObserver
+    ? '真实编译已通过，尚未完成游戏内验收'
+    : '该目标没有可用的 Observer 运行时，仅能构建与静态校验'
+}
+
+/**
+ * The catalog cell a successful compile probe records.
+ *
+ * A probe proves compilation, never gameplay, so the result is always
+ * `build-only` and must keep a `reason`: `validateLocal` rejects any
+ * non-supported cell without one. Keeping the mutation here lets the probe
+ * script and the sync share the same rule.
+ */
+export function applyProbeRecord(cell, { loader, used, javaMajor, at }) {
+  const updated = {
+    ...cell,
+    status: 'build-only',
+    release: { ...cell.release, evidence: 'probed', build: buildProofTuple(loader, cell.release.build, used, javaMajor, at) },
+    probedAt: at,
+    reason: buildOnlyReason(cell)
+  }
+  if (cell.runtimeObserver) delete updated.remediation
+  else updated.remediation = '已通过真实编译；游戏内测试仍需 Observer 运行时'
+  return updated
+}
+
+export function buildCell({ loader, mc, row, javaTarget, previous, generatedAt, coverage }) {
   const key = `${loader}@${mc}`
   const previousCell = previous?.cells?.find((cell) => cell.key === key)
   const upstream = row[loader]
@@ -305,14 +332,12 @@ function buildCell({ loader, mc, row, javaTarget, previous, generatedAt, coverag
   const evidence = probed ? 'probed' : key === DECLARED_CELL ? 'declared' : 'unverified'
 
   const beta = upstream.channel === 'beta'
-  const status = beta
-    ? 'build-only'
-    : probed ? (runtimeObserver ? 'supported' : 'build-only') : 'declared'
+  const status = beta ? 'build-only' : probed ? 'build-only' : 'declared'
   const reason = beta
     ? `上游只有 beta（${upstream.loaderVersion}）`
-    : !probed
-      ? '构建工具链尚未通过真实编译探针'
-      : runtimeObserver ? undefined : '该目标没有可用的 Observer 运行时，仅能构建与静态校验'
+    : probed
+      ? buildOnlyReason({ runtimeObserver })
+      : '构建工具链尚未通过真实编译探针'
   const remediation = beta
     ? '可以构建，但发布前请自行评估；或改用同一位次的其他加载器'
     : probed ? undefined : '运行 pnpm run probe:target 升级证据；未验证前不要对外声称支持'
