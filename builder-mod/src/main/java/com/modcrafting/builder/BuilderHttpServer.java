@@ -122,7 +122,8 @@ public final class BuilderHttpServer {
         return switch (path) {
             case "/v1/studio/open" -> execute(120_000, () -> {
                 ServerPlayerEntity player = StudioManager.INSTANCE.activePlayerOrThrow();
-                return StudioManager.INSTANCE.open(player, requireId(buildId), force);
+                StudioSource.Mode mode = StudioSource.parse(StudioFiles.text(body, "source"));
+                return StudioManager.INSTANCE.open(player, requireId(buildId), force, mode);
             });
             case "/v1/studio/commit" -> execute(120_000, () -> StudioManager.INSTANCE.commit(buildId));
             case "/v1/studio/apply" -> execute(120_000, () -> {
@@ -131,7 +132,8 @@ public final class BuilderHttpServer {
                 Integer z = StudioFiles.integer(body, "z");
                 BlockPos pos = x != null && y != null && z != null ? new BlockPos(x, y, z) : null;
                 boolean teleport = StudioFiles.bool(body, "teleport", true);
-                return StudioManager.INSTANCE.apply(StudioManager.INSTANCE.activePlayerOrThrow(), requireId(buildId), pos, force, teleport);
+                StudioSource.Mode mode = StudioSource.parse(StudioFiles.text(body, "source"));
+                return StudioManager.INSTANCE.apply(StudioManager.INSTANCE.activePlayerOrThrow(), requireId(buildId), pos, force, teleport, mode);
             });
             case "/v1/studio/undo" -> execute(120_000, () -> StudioManager.INSTANCE.undo(StudioFiles.text(body, "token")));
             case "/v1/studio/exit" -> execute(30_000, () -> StudioManager.INSTANCE.exit(StudioManager.INSTANCE.activePlayerOrThrow()));

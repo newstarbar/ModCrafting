@@ -8,7 +8,7 @@ import { capabilitiesFor } from './version/capabilities.ts'
 import type { LoaderId } from './version/schema.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
-import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, studioRequest, StudioError, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
+import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
 import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
@@ -698,7 +698,7 @@ export class FabricRuntime {
       assertBuildId(input.buildId)
       const discovery = this.studioDiscovery(current)
       prepareStudioInbox(current.gameDirectory, input.buildId, input.structurePath)
-      return studioRequest(discovery, 'POST', '/v1/studio/open', { buildId: input.buildId, force: Boolean(input.force) })
+      return studioRequest(discovery, 'POST', '/v1/studio/open', { buildId: input.buildId, force: Boolean(input.force), source: 'inbox' })
     })
   }
   async studioCommit(buildId: string, id?: string, requestedSessionId?: string): Promise<StudioResult & { outbox?: StudioOutbox | null }> {
@@ -710,14 +710,18 @@ export class FabricRuntime {
       return result.ok ? { ...result, outbox: readStudioOutbox(current.gameDirectory, buildId) } : result
     })
   }
-  async studioApply(input: { buildId: string; structurePath?: string; x: number; y: number; z: number; force?: boolean; teleport?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult> {
+  async studioApply(input: { buildId: string; structurePath?: string; x: number; y: number; z: number; force?: boolean; teleport?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult & { fromCommit?: boolean }> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
     await this.requireGameReady(current, sessionId)
     return this.withStudio(async () => {
       assertBuildId(input.buildId)
       const discovery = this.studioDiscovery(current)
-      if (input.structurePath) prepareStudioInbox(current.gameDirectory, input.buildId, input.structurePath)
-      return studioRequest(discovery, 'POST', '/v1/studio/apply', { buildId: input.buildId, x: input.x, y: input.y, z: input.z, force: Boolean(input.force), teleport: input.teleport !== false })
+      // An explicit structure always wins. Otherwise the latest in-game commit is
+      // copied into inbox first, so older builders that only read inbox still work.
+      const resolved = resolveStudioApplySource(current.gameDirectory, input.buildId, input.structurePath)
+      if (resolved.structurePath) prepareStudioInbox(current.gameDirectory, input.buildId, resolved.structurePath)
+      const result = await studioRequest(discovery, 'POST', '/v1/studio/apply', { buildId: input.buildId, x: input.x, y: input.y, z: input.z, force: Boolean(input.force), teleport: input.teleport !== false, source: resolved.source })
+      return result.ok ? { ...result, fromCommit: resolved.fromCommit } : result
     })
   }
   async studioUndo(token?: string, id?: string, requestedSessionId?: string): Promise<StudioResult> {

@@ -53,8 +53,9 @@ public final class StudioCommands {
         ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
         String id = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "id");
         try {
-            StudioManager.INSTANCE.open(player, id, force);
-            context.getSource().sendFeedback(() -> Text.literal("已在虚空工作室打开 " + id + "。微调后执行 /modcrafting studio commit。").formatted(Formatting.GREEN), false);
+            Map<String, Object> result = StudioManager.INSTANCE.open(player, id, force, StudioSource.Mode.LATEST);
+            String source = "outbox".equals(result.get("source")) ? "最近提交" : "导入结构";
+            context.getSource().sendFeedback(() -> Text.literal("已在虚空工作室打开 " + id + "（来源：" + source + "）。微调后执行 /modcrafting studio commit。").formatted(Formatting.GREEN), false);
             return 1;
         } catch (StudioManager.StudioException error) {
             context.getSource().sendError(Text.literal("[" + error.code + "] " + error.getMessage()));
@@ -65,7 +66,7 @@ public final class StudioCommands {
     private static int commit(CommandContext<ServerCommandSource> context, String id) {
         try {
             StudioManager.INSTANCE.commit(id);
-            context.getSource().sendFeedback(() -> Text.literal("已提交到 outbox。").formatted(Formatting.GREEN), false);
+            context.getSource().sendFeedback(() -> Text.literal("已提交到 outbox；之后的 open/apply 会优先使用这次提交。").formatted(Formatting.GREEN), false);
             return 1;
         } catch (StudioManager.StudioException error) {
             context.getSource().sendError(Text.literal("[" + error.code + "] " + error.getMessage()));
@@ -78,8 +79,9 @@ public final class StudioCommands {
         String id = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "id");
         BlockPos pos = net.minecraft.command.argument.BlockPosArgumentType.getBlockPos(context, "pos");
         try {
-            Map<String, Object> result = StudioManager.INSTANCE.apply(player, id, pos, force, true);
-            context.getSource().sendFeedback(() -> Text.literal("已应用 " + id + " 到 " + pos.toShortString() + "。" + result.getOrDefault("apply", Map.of())).formatted(Formatting.GREEN), false);
+            Map<String, Object> result = StudioManager.INSTANCE.apply(player, id, pos, force, true, StudioSource.Mode.LATEST);
+            String source = "outbox".equals(result.get("source")) ? "最近提交" : "导入结构";
+            context.getSource().sendFeedback(() -> Text.literal("已应用 " + id + " 到 " + pos.toShortString() + "（来源：" + source + "）。").formatted(Formatting.GREEN), false);
             return 1;
         } catch (StudioManager.StudioException error) {
             context.getSource().sendError(Text.literal("[" + error.code + "] " + error.getMessage()));

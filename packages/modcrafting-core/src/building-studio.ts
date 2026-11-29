@@ -17,6 +17,20 @@ export class StudioError extends Error {
 export type StudioDiscovery = { port: number; token?: string; protocol?: number; modVersion?: string; dimension?: string }
 export type StudioResult = { ok: boolean; status: number; data: Record<string, unknown>; error?: string }
 export type StudioOutbox = { directory: string; structurePath: string; manifest: Record<string, unknown> }
+export type StudioApplySource = { source: 'inbox' | 'latest'; structurePath?: string; fromCommit: boolean }
+
+/**
+ * Choose the structure an apply should use. An explicit path always wins; otherwise
+ * the latest in-game commit (outbox) is copied into inbox so builders that only
+ * read inbox still see the edited structure.
+ */
+export function resolveStudioApplySource(gameDirectory: string, buildId: string, structurePath?: string): StudioApplySource {
+  assertBuildId(buildId)
+  if (structurePath) return { source: 'inbox', structurePath, fromCommit: false }
+  const outbox = readStudioOutbox(gameDirectory, buildId)
+  if (outbox) return { source: 'inbox', structurePath: outbox.structurePath, fromCommit: true }
+  return { source: 'latest', fromCommit: false }
+}
 
 export function studioRoot(gameDirectory: string): string {
   return path.join(gameDirectory, 'modcrafting-studio')

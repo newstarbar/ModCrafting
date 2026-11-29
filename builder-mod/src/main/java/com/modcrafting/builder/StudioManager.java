@@ -121,19 +121,14 @@ public final class StudioManager {
         }
     }
 
-    public Map<String, Object> open(ServerPlayerEntity player, String id, boolean force) {
+    public Map<String, Object> open(ServerPlayerEntity player, String id, boolean force, StudioSource.Mode mode) {
         synchronized (lock) {
             requireReady();
             try {
                 StudioFiles.validateId(id);
-                Path inbox = StudioFiles.inbox(server.getRunDirectory(), id);
-                Path structureFile = StudioFiles.structure(inbox);
-                Map<String, Object> manifest = StudioFiles.readManifest(StudioFiles.manifest(inbox));
-                String expected = StudioFiles.text(manifest, "sha256");
-                if (expected != null && !expected.equals(StudioFiles.sha256(structureFile))) {
-                    throw fail("HASH_MISMATCH", "结构文件与 manifest 的 sha256 不一致，请重新生成。");
-                }
-                StructureTemplate template = loadTemplate(structureFile);
+                StudioSource.Selection selected = selectSource(id, mode);
+                verifyManifest(selected.file());
+                StructureTemplate template = loadTemplate(selected.file());
                 Vec3i nextSize = template.getSize();
                 validateSize(nextSize);
                 if (this.buildId != null && this.size.getX() > 0) {
@@ -163,7 +158,9 @@ public final class StudioManager {
                 studioWorld.setWeather(0, 0, false, false);
                 teleportToViewInternal(player);
                 sendStudioMessage(player);
-                return statusLocked();
+                Map<String, Object> out = statusLocked();
+                out.put("source", selected.source());
+                return out;
             } catch (StudioException error) {
                 throw error;
             } catch (Exception error) {
@@ -212,13 +209,14 @@ public final class StudioManager {
         }
     }
 
-    public Map<String, Object> apply(ServerPlayerEntity player, String id, BlockPos requestedPos, boolean force, boolean teleport) {
+    public Map<String, Object> apply(ServerPlayerEntity player, String id, BlockPos requestedPos, boolean force, boolean teleport, StudioSource.Mode mode) {
         synchronized (lock) {
             requireReady();
             try {
                 StudioFiles.validateId(id);
-                Path inbox = StudioFiles.inbox(server.getRunDirectory(), id);
-                StructureTemplate template = loadTemplate(StudioFiles.structure(inbox));
+                StudioSource.Selection selected = selectSource(id, mode);
+                verifyManifest(selected.file());
+                StructureTemplate template = loadTemplate(selected.file());
                 Vec3i targetSize = template.getSize();
                 validateSize(targetSize);
                 PlayerReturn previous = returnState;
@@ -274,7 +272,8 @@ public final class StudioManager {
                 applied.put("z", targetPos.getZ());
                 applied.put("cleared", scan.count);
                 out.put("apply", applied);
-                player.sendMessage(Text.literal("ModCrafting: 已应用，撤销 token=" + token).formatted(Formatting.GREEN), false);
+                out.put("source", selected.source());
+                player.sendMessage(Text.literal("ModCrafting: 已应用（来源：" + selected.source() + "），撤销 token=" + token).formatted(Formatting.GREEN), false);
                 return out;
             } catch (StudioException error) {
                 throw error;
@@ -413,6 +412,20 @@ public final class StudioManager {
         message = message.append(Text.literal("  "));
         message = message.append(Text.literal("[退出]").styled(style -> style.withColor(Formatting.YELLOW).withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/modcrafting studio exit"))));
         player.sendMessage(message, false);
+    }
+
+    private StudioSource.Selection selectSource(String id, StudioSource.Mode mode) throws IOException {
+        Path inbox = StudioFiles.structure(StudioFiles.inbox(server.getRunDirectory(), id));
+        Path outbox = StudioFiles.structure(StudioFiles.outbox(server.getRunDirectory(), id));
+        return StudioSource.select(inbox, outbox, mode);
+    }
+
+    private void verifyManifest(Path structureFile) throws IOException {
+        Map<String, Object> manifest = StudioFiles.readManifest(StudioFiles.manifest(structureFile.getParent()));
+        String expected = StudioFiles.text(manifest, "sha256");
+        if (expected != null && !expected.equals(StudioFiles.sha256(structureFile))) {
+            throw fail("HASH_MISMATCH", "结构文件与 manifest 的 sha256 不一致，请重新生成。");
+        }
     }
 
     private StructureTemplate loadTemplate(Path file) throws IOException {

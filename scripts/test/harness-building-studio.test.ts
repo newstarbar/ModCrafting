@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, studioRequest, StudioError } from '../../packages/modcrafting-core/src/building-studio.ts'
+import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError } from '../../packages/modcrafting-core/src/building-studio.ts'
 
 test('Studio inbox copies a structure with a sha manifest and rejects unsafe ids/paths', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'modcrafting-studio-'))
@@ -55,6 +56,67 @@ test('Studio discovery and loopback requests enforce the token and route allowli
   assert.equal(blocked.ok, false)
   assert.match(blocked.error || '', /not allowed/)
   assert.deepEqual(seen, ['GET /v1/studio/status', 'POST /v1/studio/open'])
+})
+
+test('Studio apply uses the latest commit unless an explicit structure is supplied', async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-studio-apply-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const game = path.join(root, 'game')
+  await mkdir(game)
+  const source = path.join(root, 'source.nbt')
+  writeFileSync(source, 'fixture-inbox')
+  prepareStudioInbox(game, 'cottage_01', source)
+
+  const beforeCommit = resolveStudioApplySource(game, 'cottage_01')
+  assert.deepEqual(beforeCommit, { source: 'latest', fromCommit: false })
+
+  const outbox = path.join(game, 'modcrafting-studio', 'outbox', 'cottage_01')
+  await mkdir(outbox, { recursive: true })
+  writeFileSync(path.join(outbox, 'structure.nbt'), 'fixture-outbox')
+  writeFileSync(path.join(outbox, 'manifest.json'), JSON.stringify({ buildId: 'cottage_01', blockCount: 2 }))
+
+  const afterCommit = resolveStudioApplySource(game, 'cottage_01')
+  assert.equal(afterCommit.source, 'inbox')
+  assert.equal(afterCommit.fromCommit, true)
+  assert.equal(afterCommit.structurePath, path.join(outbox, 'structure.nbt'))
+
+  const explicit = resolveStudioApplySource(game, 'cottage_01', source)
+  assert.deepEqual(explicit, { source: 'inbox', structurePath: source, fromCommit: false })
+
+  assert.throws(() => resolveStudioApplySource(game, 'Bad-ID'), (error: unknown) => error instanceof StudioError && error.code === 'INVALID_BUILD_ID')
+})
+
+test('Studio Java resolver prefers the latest commit only when asked', async (t) => {
+  const javac = spawnSync('javac', ['-version'], { encoding: 'utf8', windowsHide: true })
+  if (javac.error) {
+    t.skip('javac is not available')
+    return
+  }
+  const root = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-studio-source-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const classes = path.join(root, 'classes')
+  const source = path.resolve('builder-mod/src/main/java/com/modcrafting/builder/StudioSource.java')
+  const probe = path.resolve('scripts/test/fixtures/java/com/modcrafting/builder/StudioSourceProbe.java')
+  const compile = spawnSync('javac', ['-d', classes, source, probe], { encoding: 'utf8', windowsHide: true })
+  assert.equal(compile.status, 0, compile.stderr)
+
+  const inbox = path.join(root, 'inbox.nbt')
+  const outbox = path.join(root, 'outbox.nbt')
+  writeFileSync(inbox, 'inbox')
+  writeFileSync(outbox, 'outbox')
+  const run = (mode: string) => spawnSync('java', ['-cp', classes, 'com.modcrafting.builder.StudioSourceProbe', inbox, outbox, mode], { encoding: 'utf8', windowsHide: true })
+
+  const latest = run('latest')
+  assert.equal(latest.status, 0, latest.stderr)
+  assert.equal(latest.stdout.trim(), 'outbox|outbox.nbt')
+  const explicitInbox = run('inbox')
+  assert.equal(explicitInbox.stdout.trim(), 'inbox|inbox.nbt')
+  const unknown = run('bogus')
+  assert.equal(unknown.stdout.trim(), 'inbox|inbox.nbt')
+
+  unlinkSync(outbox)
+  const missing = run('latest')
+  assert.equal(missing.stdout.trim(), 'inbox|inbox.nbt')
 })
 
 test('Studio outbox is read only from the session game directory', async (t) => {
