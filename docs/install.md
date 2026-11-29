@@ -41,32 +41,32 @@ npx -y github:newstarbar/ModCrafting#release install --auto --json
 <!-- install-hosts:begin -->
 | 宿主 | `--host` | MCP 配置 | 技能目录 | 状态 |
 |---|---|---|---|---|
-| OpenAI Codex CLI | `codex` | `~\.codex\config.toml` | `~\.codex\skills/`、`~\.agents\skills/` | 已验证 |
 | Claude Code | `claude` | `~\.claude.json` | `~\.claude\skills/` | 已验证 |
+| OpenAI Codex CLI | `codex` | `~\.codex\config.toml` | `~\.codex\skills/`、`~\.agents\skills/` | 已验证 |
 | Cursor | `cursor` | `~\.cursor\mcp.json` | `~\.cursor\skills/` | 已验证 |
-| Devin CLI | `devin` | `%APPDATA%\devin\mcp_config.json` | `%APPDATA%\devin\skills/` | 已验证 |
-| Devin Desktop (Windsurf) | `devin-desktop` | `~\.codeium\windsurf\mcp_config.json` | `~\.codeium\windsurf\skills/` | 已验证 |
-| OpenCode | `opencode` | `~\.config\opencode\opencode.json` | `~\.config\opencode\skills/` | 已验证 |
-| Pi | `pi` | `~\.pi\agent\mcp.json` | `~\.pi\agent\skills/` | 已验证 |
-| ZCode | `zcode` | `~\.zcode\cli\config.json` | `~\.zcode\skills/`、`~\.agents\skills/` | 已验证 |
-| DeepSeek Harness (dsh) | `dsh` | 官方命令 | — | 官方命令 |
+| GitHub Copilot CLI | `copilot` | `~\.copilot\mcp-config.json` | `~\.copilot\skills/`、`~\.agents\skills/` | 已验证 |
 | Qoder | `qoder` | `~\.qoder\settings.json` | `~\.qoder\skills/` | 已验证 |
+| Gemini CLI | `gemini` | `~\.gemini\settings.json` | `~\.gemini\skills/` | 按文档核对 |
+| Cline | `cline` | `~\.cline\data\settings\cline_mcp_settings.json` 或 `%APPDATA%\Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json` 或 `%APPDATA%\Code - Insiders\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json` 或 `%APPDATA%\VSCodium\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json` | — | 按文档核对 |
+| Roo Code | `roo` | `%APPDATA%\Code\User\globalStorage\rooveterinaryinc.roo-cline\settings\mcp_settings.json` 或 `%APPDATA%\Code - Insiders\User\globalStorage\rooveterinaryinc.roo-cline\settings\mcp_settings.json` 或 `%APPDATA%\VSCodium\User\globalStorage\rooveterinaryinc.roo-cline\settings\mcp_settings.json` | — | 按文档核对 |
+| Devin Desktop (Windsurf) | `devin-desktop` | `~\.codeium\windsurf\mcp_config.json` | `~\.codeium\windsurf\skills/` | 已验证 |
+| Devin CLI | `devin` | `%APPDATA%\devin\mcp_config.json` | `%APPDATA%\devin\skills/` | 已验证 |
+| OpenCode | `opencode` | `~\.config\opencode\opencode.json` | `~\.config\opencode\skills/` | 已验证 |
 | Trae | `trae` | `%APPDATA%\Trae\User\mcp.json` 或 `%APPDATA%\Trae CN\User\mcp.json` | `~\.trae\skills/` | 按文档核对 |
 | WorkBuddy | `workbuddy` | `~\.workbuddy\mcp.json` | `~\.workbuddy\skills/`、`~\.agents\skills/` | 已验证 |
 | CodeBuddy Code | `codebuddy` | `~\.codebuddy\.mcp.json` 或 `~\.codebuddy\mcp.json` | `~\.codebuddy\skills/` | 已验证 |
-| GitHub Copilot CLI | `copilot` | `~\.copilot\mcp-config.json` | `~\.copilot\skills/`、`~\.agents\skills/` | 已验证 |
 | Kimi Code CLI | `kimi` | `~\.kimi-code\mcp.json` 或 `~\.kimi\mcp.json` | — | 按文档核对 |
-| Gemini CLI | `gemini` | `~\.gemini\settings.json` | `~\.gemini\skills/` | 按文档核对 |
 | Kiro | `kiro` | `~\.kiro\settings\mcp.json` | `~\.kiro\skills/` | 按文档核对 |
 | Qwen Code | `qwen` | `~\.qwen\settings.json` | `~\.qwen\skills/` | 按文档核对 |
 | Amazon Q Developer CLI | `amazon-q` | `~\.aws\amazonq\mcp.json` | — | 按文档核对 |
 | Goose | `goose` | `%APPDATA%\Block\goose\config\config.yaml` | — | 按文档核对 |
 | Crush | `crush` | `~\.config\crush\crush.json` | — | 按文档核对 |
-| Cline | `cline` | `~\.cline\data\settings\cline_mcp_settings.json` 或 `%APPDATA%\Code\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json` 或 `%APPDATA%\Code - Insiders\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json` 或 `%APPDATA%\VSCodium\User\globalStorage\saoudrizwan.claude-dev\settings\cline_mcp_settings.json` | — | 按文档核对 |
-| Roo Code | `roo` | `%APPDATA%\Code\User\globalStorage\rooveterinaryinc.roo-cline\settings\mcp_settings.json` 或 `%APPDATA%\Code - Insiders\User\globalStorage\rooveterinaryinc.roo-cline\settings\mcp_settings.json` 或 `%APPDATA%\VSCodium\User\globalStorage\rooveterinaryinc.roo-cline\settings\mcp_settings.json` | — | 按文档核对 |
 | Junie | `junie` | `~\.junie\mcp\mcp.json` | — | 按文档核对 |
 | Zed | `zed` | `%APPDATA%\Zed\settings.json` | — | 按文档核对 |
 | Warp | `warp` | `~\.warp\.mcp.json` | — | 按文档核对 |
+| Pi | `pi` | `~\.pi\agent\mcp.json` | `~\.pi\agent\skills/` | 已验证 |
+| ZCode | `zcode` | `~\.zcode\cli\config.json` | `~\.zcode\skills/`、`~\.agents\skills/` | 已验证 |
+| DeepSeek Harness (dsh) | `dsh` | 官方命令 | — | 官方命令 |
 | 其它 MCP 客户端 | `generic` | `--config-path` 指定 | — | 按文档核对 |
 <!-- install-hosts:end -->
 

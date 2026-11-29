@@ -16,9 +16,23 @@ ModCrafting gives AI coding agents (Claude Code, Codex, Cursor, Qoder and 20+ ot
 
 It does **not** ship the game, a launcher, or an account system. ModCrafting is not affiliated with Mojang or Microsoft.
 
+## Download
+
+| You use | What to do |
+|---|---|
+| **Claude Code**, Codex, Cursor, Copilot | Run the one-line command below — no download needed |
+| **Prefer not to use a terminal** | [Offline installer (4.9 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Offline-v0.2.3.zip) — unzip and double-click `install.cmd` |
+| **Qoder desktop** | [Qoder plugin (1.7 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Fabric-Qoder-Plugin-v0.2.3.zip) — import via Plugins → Upload Plugin |
+| **WorkBuddy / CodeBuddy** | [Multi-host bundle (7.3 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Fabric-Multi-Host-v0.2.3.zip) |
+| **Gemini CLI, Kiro, Cline, Zed, …** | [Agent Packs (51.7 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Agent-Packs-v0.2.3.zip) |
+| **MCP only / skills only** | [MCP (4.7 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-MCP-v0.2.3.zip) / [Skills (54 KB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Skills-v0.2.3.zip) |
+| **Verify a download** | [SHA-256 checksums](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Fabric-SHA256SUMS-v0.2.3.txt) |
+
+All links point to `v0.2.3`. See the [Releases page](https://github.com/newstarbar/ModCrafting/releases) for other versions.
+
 ## Quick start
 
-Give this to your agent:
+Requires [Node.js 22.15+](https://nodejs.org). Give this to your agent:
 
 ```
 Install ModCrafting: run npx -y github:newstarbar/ModCrafting#release install --auto --json,
@@ -35,16 +49,26 @@ npx -y github:newstarbar/ModCrafting#release doctor --json           # read-only
 
 The installer writes exactly one `modcrafting-fabric` entry into your host config, backs it up as `.bak` first, and `uninstall` rolls back precisely what it wrote. Other MCP servers, model settings and chat history are untouched.
 
-Exit codes: `0` success, `1` usage error, `2` ambiguous or no host detected, `3` config conflict, `4` download or checksum failure, `5` unsupported host.
+> Behind a corporate proxy: Node's `fetch` ignores `HTTPS_PROXY`. Use the offline installer from the table above instead.
 
-> Behind a corporate proxy: Node's `fetch` ignores `HTTPS_PROXY`. Use `ModCrafting-Offline-<tag>.zip` from the release page instead.
+### Offline install
+
+Unzip the offline package and double-click `install.cmd`, or hand its `PROMPT.md` to your agent.
+
+### Confirm it worked
+
+```powershell
+npx -y github:newstarbar/ModCrafting#release doctor --json
+```
+
+`ok: true` with an empty `problems` list means success. If the host shows no tools, restart it first, then check `config.file` from the `doctor` output.
 
 ## What it does
 
-- **Projects and builds** — inspect or scaffold a Fabric 1.21.4 project, look up Minecraft data, wiki pages and Fabric docs, run Gradle builds and read back failures.
-- **Visual authoring** — edit content parameters, recipes, GUI screens, item textures, 3D voxel models and entity appearance in a local browser workbench. Drafts are isolated per session and never written back automatically.
-- **In-game validation** — Observer V2 enters a dedicated test instance, prepares a world, runs assertions and returns a `PASS` / `FAIL` / `INCONCLUSIVE` report that separates setup failures from assertion failures.
-- **Inline cards** — session status, project checks, build progress and test reports render directly inside the host conversation.
+- **Write mods** — inspect or scaffold a Fabric 1.21.4 project, look up Minecraft data, wiki pages and Fabric docs, run Gradle builds and read back failures.
+- **Draw things** — tune content parameters, build recipes, lay out GUI screens, paint item textures, sculpt 3D voxel models and entity appearance in a local browser workbench. Drafts are isolated per session and never written back behind your back.
+- **Check the result** — spin up a dedicated test world, run assertions in-game and get a `PASS` / `FAIL` / `INCONCLUSIVE` verdict that keeps "the environment wasn't ready" separate from "the feature is broken".
+- **Watch it live** — session status, project checks, build progress and test reports render inside the conversation, so you don't have to switch windows.
 
 Unknown or externally modified Java files stay read-only. A screenshot, a successful bridge connection or a successful build is not gameplay acceptance.
 

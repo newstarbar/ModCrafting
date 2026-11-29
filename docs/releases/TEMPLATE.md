@@ -22,24 +22,25 @@
 
 - **问题** — 触发条件与修复后的表现。
 
-## 📦 下载
+## 📦 下载安装
 
-| 资产 | 大小 | 用途 |
-|---|---|---|
-| `ModCrafting-Fabric-Qoder-Plugin-vX.Y.Z.zip` | — | Qoder 桌面版，Plugin 管理界面导入 |
-| `ModCrafting-Fabric-Multi-Host-vX.Y.Z.zip` | — | Codex / Claude Code / Qoder CLI / WorkBuddy 插件目录 |
-| `ModCrafting-Agent-Packs-vX.Y.Z.zip` | — | 各宿主 Agent Pack（扩展 / Power / starter pack） |
-| `ModCrafting-MCP-vX.Y.Z.zip` | — | 仅 MCP bundle |
-| `ModCrafting-Skills-vX.Y.Z.zip` | — | 仅技能 |
-| `ModCrafting-Offline-vX.Y.Z.zip` | — | 离线安装包，解压后双击 `install.cmd` |
-| `ModCrafting-Fabric-Release-Info-vX.Y.Z.json` | — | commit、target、Observer 指纹与打包信息 |
-| `ModCrafting-Fabric-SHA256SUMS-vX.Y.Z.txt` | — | 全部资产的 SHA-256 |
-
-一句话安装（推荐）：
+不用命令行的话，直接点下面的文件下载；用 Claude Code、Codex、Cursor 这类工具，复制一行命令更省事。
 
 ```powershell
 npx -y github:newstarbar/ModCrafting#vX.Y.Z install --auto --json
 ```
+
+| 你用的是 | 下载 |
+|---|---|
+| **Claude Code / Codex / Cursor / Copilot** | 不用下载，运行上面那行命令即可 |
+| **不想碰命令行** | [`ModCrafting-Offline-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Offline-vX.Y.Z.zip)（— MB）—— 解压后双击 `install.cmd` |
+| **Qoder 桌面版** | [`ModCrafting-Fabric-Qoder-Plugin-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Fabric-Qoder-Plugin-vX.Y.Z.zip)（— MB）—— 在 Qoder 里「插件 → 上传插件」 |
+| **WorkBuddy / CodeBuddy** | [`ModCrafting-Fabric-Multi-Host-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Fabric-Multi-Host-vX.Y.Z.zip)（— MB） |
+| **Gemini CLI / Kiro / Cline / Zed 等** | [`ModCrafting-Agent-Packs-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Agent-Packs-vX.Y.Z.zip)（— MB）—— 内含各宿主的安装包 |
+| **只要 MCP / 只要技能** | [`ModCrafting-MCP-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-MCP-vX.Y.Z.zip)（— MB）/ [`ModCrafting-Skills-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Skills-vX.Y.Z.zip)（— KB） |
+| **想核对文件没下坏** | [`ModCrafting-Fabric-SHA256SUMS-vX.Y.Z.txt`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Fabric-SHA256SUMS-vX.Y.Z.txt) —— 一般用不上 |
+
+构建信息（commit、target、Observer 指纹）在 [`ModCrafting-Fabric-Release-Info-vX.Y.Z.json`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Fabric-Release-Info-vX.Y.Z.json)。
 
 ## ✅ 验证范围
 
@@ -59,6 +60,6 @@ npx -y github:newstarbar/ModCrafting#vX.Y.Z install --auto --json
 npx -y github:newstarbar/ModCrafting#vX.Y.Z doctor --json
 ```
 
-从 `vPREV` 升级无需手动清理；安装器按版本目录隔离，`uninstall` 只回滚自己写入的内容。
+从 `vPREV` 升级不用手动清理旧文件；每个版本放在自己的目录里，`uninstall` 只删它自己写过的内容。
 
 **Full Changelog**: https://github.com/newstarbar/ModCrafting/compare/vPREV...vX.Y.Z

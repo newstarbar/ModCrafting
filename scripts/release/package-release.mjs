@@ -138,32 +138,37 @@ const customNotes = existsSync(customNotesFile) ? await readFile(customNotesFile
 const verificationSummary = githubActionsRun
   ? 'GitHub Actions 已通过静态检查、插件回归、MCP 协议 Smoke、离线 Fabric-Bench 和 Windows 候选包构建。'
   : '此文件由本地打包器生成，尚未代表 GitHub Actions 检查通过。'
+// Download links are absolute so the rendered Markdown is clickable on the
+// release page and inside packaged copies of these notes.
+const downloadUrl = file => `https://github.com/newstarbar/ModCrafting/releases/download/${tag}/${encodeURIComponent(path.basename(file))}`
 const assetRows = [
-  [qoderZip, 'Qoder 桌面版，Plugin 管理界面导入'],
-  [hostsZip, 'Codex / Claude Code / Qoder CLI / WorkBuddy 插件目录'],
-  [agentPacksZip, '各宿主 Agent Pack（扩展 / Power / starter pack）'],
-  [mcpZip, '仅 MCP bundle'],
-  [skillsZip, '仅技能'],
-  [path.join(outputDirectory, offline.filename), '离线安装包，解压后双击 install.cmd'],
-  [infoFile, 'commit、target、Observer 指纹与打包信息'],
-  [checksums, '全部资产的 SHA-256']
+  [path.join(outputDirectory, offline.filename), '不想碰命令行 —— 解压后双击 `install.cmd`'],
+  [qoderZip, 'Qoder 桌面版 —— 在 Qoder 里「插件 → 上传插件」选中它'],
+  [hostsZip, 'WorkBuddy / CodeBuddy —— 按包内 README 复制到插件目录'],
+  [agentPacksZip, 'Gemini CLI / Kiro / Cline / Zed 等 —— 内含各宿主的安装包'],
+  [mcpZip, '只要 MCP —— 自包含 bundle'],
+  [skillsZip, '只要技能 —— 三份 SKILL.md'],
+  [checksums, '想核对文件没下坏 —— 一般用不上'],
+  [infoFile, '构建信息：commit、target、Observer 指纹']
 ]
 const formatSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 const assetTable = (await Promise.all(assetRows.map(async ([file, purpose]) =>
-  `| \`${path.basename(file)}\` | ${formatSize((await stat(file)).size)} | ${purpose} |`))).join('\n')
+  `| ${purpose} | [\`${path.basename(file)}\`](${downloadUrl(file)})（${formatSize((await stat(file)).size)}） |`))).join('\n')
 const notes = customNotes ?? (`# ModCrafting Fabric ${tag}\n\n` +
   `> ${tag} 属于 \`release\` 发布主线，面向 Fabric 1.21.4，提供 Qoder 桌面 Plugin 和跨宿主插件包。\n\n` +
   '| 项目 | 值 |\n|---|---|\n' +
   `| 版本 | \`${tag}\` |\n` +
   `| 目标平台 | Windows x64 / Fabric 1.21.4 / Observer V2 |\n` +
   '| 运行要求 | Node.js 22.15+ |\n\n' +
-  '## 📦 下载\n\n' +
-  '| 资产 | 大小 | 用途 |\n|---|---|---|\n' +
-  `${assetTable}\n\n` +
-  '一句话安装（推荐）：\n\n' +
+  '## 📦 下载安装\n\n' +
+  '用 Claude Code、Codex、Cursor 这类工具的话，复制一行命令最省事：\n\n' +
   '```powershell\n' +
   `npx -y github:newstarbar/ModCrafting#${tag} install --auto --json\n` +
   '```\n\n' +
+  '不想碰命令行，就点下面的文件直接下载：\n\n' +
+  '| 你用的是 | 下载 |\n|---|---|\n' +
+  '| **Claude Code / Codex / Cursor / Copilot** | 不用下载，运行上面那行命令即可 |\n' +
+  `${assetTable}\n\n` +
   '## ✅ 验证范围\n\n' +
   `${verificationSummary}\n\n` +
   '## ⚠️ 已知边界\n\n' +
