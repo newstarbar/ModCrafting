@@ -251,7 +251,7 @@ function buildServer(): McpServer {
   })
   registerTool('minecraft_test_status', { ...metaFor('minecraft_test_status'), description: 'Read a deterministic Minecraft test job and report owned by this session.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1) }) }, async ({ sessionId, jobId }) => result(runtime.jobStatus(jobId, sessionId)))
   registerTool('minecraft_build_studio', { ...metaFor('minecraft_build_studio'),
-    description: 'Open a saved structure NBT in the in-game void studio, read back in-game edits, and apply a build to the session test world. open requires an absolute structurePath; commit writes the edited structure to the outbox; apply uses the latest commit automatically, or an explicit structurePath when provided. Requires the bundled builder component and a ready test world (canRunTests=true). There is no browser building editor; spatial preview happens in Minecraft.',
+    description: 'Open a saved structure NBT in the in-game void studio, read back in-game edits, and apply a build to the session test world. open requires an absolute structurePath; commit writes the edited structure to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. Requires the bundled builder component and a ready test world (canRunTests=true). There is no browser building editor; spatial preview happens in Minecraft.',
     inputSchema: z.object({
       action: z.enum(['status', 'open', 'commit', 'apply', 'undo', 'exit', 'clear']),
       sessionId: z.string().uuid(),

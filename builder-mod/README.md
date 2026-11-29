@@ -30,7 +30,7 @@ The runtime jar is `build/libs/modcrafting-builder-0.1.0.jar`.
 
 Commands require permission level 2. In singleplayer the integrated server loads the mod automatically; on a dedicated server install it on the server only. A vanilla client can join and use the dimension because the dimension is data-driven.
 
-`open` and `apply` use the latest commit in `outbox/<buildId>` when one exists, otherwise the imported `inbox/<buildId>` structure. The HTTP API accepts `"source": "inbox"` to force the imported structure; omitting `source` keeps the inbox behavior for older clients.
+`open` and `apply` prefer the latest commit in `outbox/<buildId>` when its `manifest.json` exists and its `createdAt` is not older than the imported `inbox/<buildId>` structure; a newer import therefore survives an older commit, and a structure-only outbox left by an interrupted commit is ignored. The HTTP API accepts `"source": "inbox"` to force the imported structure; omitting `source` keeps the inbox behavior for older clients.
 
 ## Boundaries
 

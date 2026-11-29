@@ -1,6 +1,6 @@
 # 归档索引
 
-- [2026-11-29] [建筑工作室 commit→apply 断链修复](./2026-11-29-building-studio-apply-latest.md) — 玩家 commit 后的微调不再被 apply 旧 inbox 覆盖：玩家命令默认使用最近一次 outbox 提交，Core 无显式结构时自动回读 outbox 并兼容旧 builder，open/apply 读取前校验 manifest sha256；467/467 回归、typecheck 与 builder `compileJava` 通过，真实 Minecraft 未执行。触发：主流程修复自动归档。
+- [2026-11-29] [建筑工作室 commit→apply 断链修复](./2026-11-29-building-studio-apply-latest.md) — 玩家 commit 后的微调不再被 apply 旧 inbox 覆盖：玩家命令使用不早于当前导入的最近一次 outbox 提交，Core 无显式结构时自动回读 outbox 并兼容旧 builder，复制前校验 outbox 的 manifest sha256，较新的导入与缺失 manifest 的中断提交都有明确回退；470/470 回归、typecheck 与 builder `build` 通过，真实 Minecraft 未执行。触发：主流程修复自动归档。
 
 - [2026-11-29] [多平台 / 多版本能力与证据链修复](./2026-11-29-multiplatform-version-integrity.md) — 同步/探针/物化共用同一份 `release.build` 元组，能力表区分具体阻塞与 `probeRequired`，运行时对无 Observer 目标 fail closed，wrapper 校验与 Forge 26.x 结构阻塞补齐；平台层补齐食物映射、NeoForge 元数据路径、TOML 校验、跨 loader 拒绝与非 Fabric 探针内容注入；465/465 回归、typecheck 通过，NeoForge/Forge/26.x 真实编译与 1.21.4 之外的游戏测试未执行。触发：大功能与构建链调整自动归档。
 

@@ -28,7 +28,7 @@
 
 ### 修复
 
-- 修正建筑工作室 `commit` 后 `apply` 仍读取原始 inbox、导致玩家游戏内微调不生效的问题：玩家 `open`/`apply` 默认使用最近一次提交，Core 在没有显式 `structurePath` 时自动回读 outbox 并兼容旧 builder，读取前校验 manifest sha256。
+- 修正建筑工作室 `commit` 后 `apply` 仍读取原始 inbox、导致玩家游戏内微调不生效的问题：玩家 `open`/`apply` 使用不早于当前导入的最近一次提交（outbox），Core 在没有显式 `structurePath` 时自动回读 outbox 并兼容旧 builder；Core 在复制前校验 outbox 的 manifest sha256，较新的显式导入不会被旧提交覆盖。
 - 修正 `versions:sync` 丢失 `evidence` / `probedAt` / `javaMajor`，以及探针记录上游最新而非实际工具链的问题。
 - 修正 NeoForge 1.20.1 被错误当作可创建目标、`loaderVersion` 被当成 Java 版本、共享 `mods.toml` 取错 `modId` 的问题。
 - 修正非 Fabric 探针 `--content` 只更新 `fabric.mod.json`、无 JSON 输出仍被判成功的问题。

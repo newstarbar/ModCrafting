@@ -22,14 +22,52 @@ export type StudioApplySource = { source: 'inbox' | 'latest'; structurePath?: st
 /**
  * Choose the structure an apply should use. An explicit path always wins; otherwise
  * the latest in-game commit (outbox) is copied into inbox so builders that only
- * read inbox still see the edited structure.
+ * read inbox still see the edited structure. The commit is used only when it is not
+ * older than the imported inbox, and only after its manifest sha256 matches the
+ * structure bytes: a newer import survives an older commit, and a tampered commit is
+ * rejected instead of being laundered through a freshly minted inbox manifest.
  */
 export function resolveStudioApplySource(gameDirectory: string, buildId: string, structurePath?: string): StudioApplySource {
   assertBuildId(buildId)
   if (structurePath) return { source: 'inbox', structurePath, fromCommit: false }
   const outbox = readStudioOutbox(gameDirectory, buildId)
-  if (outbox) return { source: 'inbox', structurePath: outbox.structurePath, fromCommit: true }
-  return { source: 'latest', fromCommit: false }
+  if (!outbox) return { source: 'latest', fromCommit: false }
+  const inboxCreatedAt = readStudioInboxCreatedAt(gameDirectory, buildId)
+  const outboxCreatedAt = studioTimestamp(outbox.structurePath, outbox.manifest)
+  if (inboxCreatedAt !== null && outboxCreatedAt !== null && outboxCreatedAt < inboxCreatedAt) return { source: 'inbox', fromCommit: false }
+  verifyStudioOutbox(outbox)
+  return { source: 'inbox', structurePath: outbox.structurePath, fromCommit: true }
+}
+
+function readStudioInboxCreatedAt(gameDirectory: string, buildId: string): number | null {
+  const directory = path.join(studioRoot(gameDirectory), 'inbox', buildId)
+  const structurePath = path.join(directory, 'structure.nbt')
+  try {
+    const value = lstatSync(structurePath)
+    if (value.isSymbolicLink() || !value.isFile()) return null
+  } catch {
+    return null
+  }
+  return studioTimestamp(structurePath, readStudioManifest(path.join(directory, 'manifest.json')))
+}
+
+function studioTimestamp(structurePath: string, manifest: Record<string, unknown> | null): number | null {
+  if (typeof manifest?.createdAt === 'string') {
+    const parsed = Date.parse(manifest.createdAt)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  try { return statSync(structurePath).mtimeMs } catch { return null }
+}
+
+function readStudioManifest(manifestPath: string): Record<string, unknown> | null {
+  try { return JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown> } catch { return null }
+}
+
+function verifyStudioOutbox(outbox: StudioOutbox): void {
+  const expected = typeof outbox.manifest.sha256 === 'string' ? outbox.manifest.sha256 : null
+  if (!expected) return
+  const actual = createHash('sha256').update(readFileSync(outbox.structurePath)).digest('hex')
+  if (actual !== expected) throw new StudioError('HASH_MISMATCH', 'outbox 结构文件与 manifest 的 sha256 不一致，请重新 commit。')
 }
 
 export function studioRoot(gameDirectory: string): string {
