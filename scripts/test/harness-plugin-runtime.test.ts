@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fixtureObserver } from './fixtures/observer.ts'
-import { FabricRuntime, CoreError, createRuntimePaths, localAssetStatus, lookupMinecraftData, projectRuntimePaths, searchFabricDocs, FABRIC_TARGET, GAME_TEST_WORLD, DEFAULT_TEST_PROFILE, type TestProfile, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
+import { FabricRuntime, CoreError, createRuntimePaths, localAssetStatus, lookupMinecraftData, projectRuntimePaths, searchFabricDocs, FABRIC_TARGET, GAME_TEST_WORLD, DEFAULT_TEST_PROFILE, createPack, emptyWorkspaceDocument, writeWorkspace, type TestProfile, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
 
 async function fixture(t: { after: (work: () => Promise<void>) => void }, withMods = false, clientExit?: number) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'modcrafting-core-runtime-'))
@@ -279,4 +279,67 @@ test('Client exit failure and explicit cancellation have distinct terminal resul
   const limit = Date.now() + 5000; let state = running.runtime.jobStatus(stopped.jobId)
   while ('status' in state && !state.result && Date.now() < limit) { await new Promise((resolve) => setTimeout(resolve, 10)); state = running.runtime.jobStatus(stopped.jobId) }
   assert.ok('status' in state); assert.equal(state.status, 'stopped'); assert.equal(state.result?.code, 'CANCELLED')
+})
+test('A pack root binds the session as a modpack, including a pack created after the session', async (t) => {
+  const f = await fixture(t)
+  const packRoot = path.join(f.root, 'visibility-pack'); await mkdir(packRoot)
+  createPack(packRoot, { name: 'Visibility Pack', targetId: 'fabric@1.21.4' })
+  const created = f.runtime.createSession({ name: 'pack task', projectPath: packRoot })
+  assert.equal(created.workspaceKind, 'modpack')
+  assert.equal(created.workspacePath, packRoot)
+
+  // The workbench may already be open on a folder that only becomes a pack
+  // later. The next session update (the same path /api/state polls) must correct
+  // the kind so the modpack panels appear without recreating the session.
+  const earlyRoot = path.join(f.root, 'early-pack'); await mkdir(earlyRoot)
+  const early = f.runtime.createSession({ name: 'early task', projectPath: earlyRoot })
+  assert.equal(early.workspaceKind, 'mod')
+  createPack(earlyRoot, { name: 'Early Pack', targetId: 'fabric@1.21.4' })
+  assert.equal(f.runtime.updateSession(early.sessionId, { phase: '准备开始' }).workspaceKind, 'modpack')
+})
+test('A malformed pack.json still selects the modpack scope so the Pack panel can show the error', async (t) => {
+  const f = await fixture(t)
+  const packRoot = path.join(f.root, 'broken-pack'); await mkdir(packRoot)
+  await writeFile(path.join(packRoot, 'pack.json'), '{"formatVersion":1}\n')
+  const session = f.runtime.createSession({ name: 'broken pack', projectPath: packRoot })
+  assert.equal(session.workspaceKind, 'modpack')
+})
+test('Opening a member project keeps the session on its pack and selects that member', async (t) => {
+  const f = await fixture(t)
+  const packRoot = path.join(f.root, 'member-pack'); await mkdir(packRoot)
+  createPack(packRoot, { name: 'Member Pack', targetId: 'fabric@1.21.4' })
+  const memberRoot = path.join(packRoot, 'bridge'); await mkdir(memberRoot)
+  writeWorkspace({
+    ...emptyWorkspaceDocument({
+      kind: 'modpack',
+      name: 'Member Pack',
+      targetId: 'fabric@1.21.4',
+      members: [{ memberId: 'bridge', path: 'bridge', role: 'bridge' }]
+    }),
+    workspacePath: packRoot
+  })
+
+  const session = f.runtime.createSession({ name: 'pack task', workspacePath: packRoot })
+  assert.equal(session.workspaceKind, 'modpack')
+  const opened = f.runtime.updateSession(session.sessionId, { projectPath: memberRoot })
+  assert.equal(opened.workspaceKind, 'modpack')
+  assert.equal(opened.projectPath, memberRoot)
+  assert.equal(opened.activeMemberId, 'bridge')
+
+  // Reading the member profile is a normal workbench path and must not downgrade
+  // the pack session back to a single-mod workspace.
+  f.runtime.getTestProfile(session.sessionId, memberRoot)
+  assert.equal(f.runtime.readSession(session.sessionId).workspaceKind, 'modpack')
+})
+test('A legacy pack without workspace.json still keeps pack panels when a member path is opened', async (t) => {
+  const f = await fixture(t)
+  const packRoot = path.join(f.root, 'legacy-pack'); await mkdir(packRoot)
+  createPack(packRoot, { name: 'Legacy Pack', targetId: 'fabric@1.21.4' })
+  const memberRoot = path.join(packRoot, 'bridge'); await mkdir(memberRoot)
+  const session = f.runtime.createSession({ name: 'legacy task', projectPath: packRoot })
+  assert.equal(session.workspaceKind, 'modpack')
+  const opened = f.runtime.updateSession(session.sessionId, { projectPath: memberRoot })
+  assert.equal(opened.workspaceKind, 'modpack')
+  assert.equal(opened.workspacePath, packRoot)
+  assert.equal(opened.projectPath, memberRoot)
 })
