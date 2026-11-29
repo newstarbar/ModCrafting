@@ -1,0 +1,20 @@
+{
+  "name": "modcrafting-fabric",
+  "description": "Develop Minecraft Fabric 1.21.4 mods and author modpacks from Claude Code.",
+  "version": "0.2.2",
+  "author": {
+    "name": "newstarbar",
+    "url": "https://github.com/newstarbar"
+  },
+  "homepage": "https://github.com/newstarbar/ModCrafting",
+  "repository": "https://github.com/newstarbar/ModCrafting",
+  "license": "GPL-3.0",
+  "keywords": [
+    "minecraft",
+    "fabric",
+    "modding",
+    "modpack",
+    "gradle",
+    "observer"
+  ]
+}

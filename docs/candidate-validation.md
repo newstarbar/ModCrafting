@@ -1,39 +1,49 @@
-# 本地候选版本与首次使用验收
+# 候选包验收记录
 
-P0～P5 主体转型后，以“干净源码可构建完整包”和“新模组实际行为可验证”收口。此流程只做本地构建/验收，不修改账户插件、不创建发布 tag、不推送。旧 Desktop 基线和 Qoder 调用待验收项继续单列。
+该清单区分源码构建、插件接口、浏览器、Minecraft 运行和宿主聊天。每次正式交付均记录分支基线、插件版本、候选目录和 SHA-256 manifest。
 
-## 从源码构建完整候选包
+## 当前分支
 
-```powershell
-pnpm install --frozen-lockfile --ignore-scripts
-$env:JAVA_HOME = 'C:/Program Files/Java/jdk-21'
-$env:PATH = "$env:JAVA_HOME/bin;$env:PATH"
-# 可选：显式使用已有 Gradle 缓存；未设置则由标准 Wrapper 采用 Gradle 默认位置
-# $env:GRADLE_USER_HOME = 'D:/your-gradle-cache'
-pnpm run candidate:build
-# 仅在 Wrapper 分发和所有依赖已缓存时使用 --offline
-```
+`release` 基于 `61428f6`（GitHub Actions 验收记录），本地已合入 AI 物品纹理工作台、构建工作台、AI 3D 体素模型（0.1.5），并以本地实现为主整合 PR #5 的生物外观编辑器、通用 GUI 纹理、JDK 工具链与知识检索改进，产品版本升为 `0.1.6`。版本号语义见 AGENTS.md：Z（第三位）= 本地开发/测试验证更新，Y（第二位）= GitHub 发行版变更，X（第一位）= 大版本更新。该发布线已移除旧 Electron/Desktop 源码、旧 Harness、旧 Windows 安装/发布链与 Desktop 迁移工具；原 `main` 保留历史记录。
 
-candidate:build 复用现有 MCP/Bench/迁移构建和 Stage 校验，使用系统 JAVA_HOME + bridge-mod 自带 Wrapper 从当前源码构建 Observer V2，输出完整产品及三宿主包。日志、candidate.json 位于新 temp/candidate-artifacts/run-*，不依赖历史临时 JAR。默认 pnpm build 仍是纯 Node 构建，不要求 Java。--offline 是 Gradle 的依赖离线模式，缺失 Wrapper 分发时 Wrapper 本身仍可能下载，不能称为完整冷离线安装。
+| 项目 | 本分支状态 |
+|---|---|
+| 旧 Desktop 源码、依赖和命令清理 | 已完成 |
+| Core 与浏览器类型检查 | 通过（合并后待复跑） |
+| 插件回归 | 合并后待重跑（本地线 107/107，PR 线 127/127，合并后用例数会变化） |
+| 插件结构校验与 MCP Smoke | 合并后待重跑；合并后注册 37 个工具（本地 28 + PR 的工具链/GUI 纹理/外观等，加上只读的 `modcrafting_targets`，无重名） |
+| 工作台真实浏览器面板 | 合并后待重跑：内容、配方、界面、纹理、画板、模型等模块需逐面板核验 |
+| 生物外观编辑器（PR #5 集成） | 浏览器实际绘制 256×256 纹理、UV 分区/部件编辑、预览/保存均通过；保存 PNG 像素已核验 |
+| 通用 GUI 纹理与 HUD 图片（PR #5 集成） | 浏览器创建 64×16 GUI 纹理、绘制并保存，PNG 像素核验；GUI 图片元素预览/应用通过；生成的 drawTexture 代码 Gradle 编译通过 |
+| 自定义模型编译（PR #5 集成） | 生成的 EntityModel/LivingEntityRenderer 在临时 Fabric 1.21.4 工程中 Gradle build 通过 |
+| AI 物品纹理 / 构建 / 体素模型（本地线） | 合并后待重跑 |
+| Fabric Bench fixture | 21/21 用例符合预期：5 PASS、5 FAIL、11 INCONCLUSIVE |
+| 完整候选构建 | 合并 0.1.6 后待重跑（源码构建可用本地 Gradle 9.5.0 种子缓存，不加 `--offline`）；Observer V2、插件、产品和三宿主分发均需通过 Stage |
+| Qoder ZIP | 0.1.6 合并后待重出包；根清单、MCP 配置、命令、Skills、bundle 与兼容性文件齐全 |
+| 空目录首次启动与真实游戏 | 尚未在该发布候选上重跑；当前不宣称 Minecraft 验收通过 |
+| Qoder 新聊天的真实模型行为 | 待已登录的 Qoder 桌面宿主复验 |
 
-MCP 新建 Fabric 工程现在包含仓库已有 Windows Wrapper、固定 Gradle 9.5.0 和分发 SHA-256；首次 build 可通过标准 Wrapper 下载 Gradle/依赖，不自动安装 JDK。Wrapper 的 Apache-2.0 许可随插件 THIRD_PARTY_NOTICES 分发。直接调用 Core scaffold 时可由调用方注入 Wrapper，未注入时保持原有不写 Wrapper 的行为。
+GitHub Actions 的静态检查与 tag Release 构建规则见仓库根目录 [RELEASE.md](../RELEASE.md)。Actions 可以证明代码检查、候选构建和 ZIP 结构通过，不会自动完成表中的真实游戏或 Qoder 登录聊天验收。
 
-## 真实模组场景
+本轮候选产物（均在本地 `temp/`，不提交到仓库）：
 
-examples/iron-ticket 包含 GPL-3.0 的最小示例源码与 V2 spec。通过 MCP scaffold 创建新工程，再复制示例 src，构建后启动隔离 Minecraft。右键消耗一张 iron_ticket:ticket，并得到一枚 minecraft:iron_ingot；只在服务端发奖励，测试不通过 give 铁锭模拟功能。
+- 候选目录：`temp/candidate-artifacts/run-XkrXE4`
+- 产品目录：`temp/product-artifacts/modcrafting-VAJTiz`
+- 宿主分发：`temp/host-artifacts/modcrafting-LbVP5g`
+- Qoder 插件目录：`temp/qoder-artifacts/modcrafting-laAXpS/modcrafting-fabric`
+- Qoder ZIP：`temp/qoder-artifacts/modcrafting-laAXpS/modcrafting-fabric-qoder.zip`
 
-编写示例前已调用 minecraft_data_lookup：minecraft:iron_ingot / stackSize=64；开发参考 [Fabric 物品交互](https://docs.fabricmc.net/1.21.4/develop/items/custom-item-interactions) 与对应 [Yarn Item API](https://maven.fabricmc.net/docs/yarn-1.21.4%2Bbuild.1/net/minecraft/item/Item.html)。使用 Yarn 名称，不能直接复制新版 Mojang mappings 示例。
+本次候选 bundle SHA-256：`d7f504193b6aa3a5d9c341b532ebc851e8ad573783160ca5b1213dccde1a5412`；Qoder ZIP SHA-256：`a9dd72d6a44af305c51ddec2e50ebd987fc1a13b19e433339e8f54b15de68cf6`。Observer V2 `2.0.0`（协议 2）SHA-256 为 `1d5f46db6cddbf6ea4e1c12e73dad3c3ef4b08c860c20e028a61bf534cf308e4`，已内嵌在 bundle 中。外观编辑器验证使用临时数据目录和独立 fixture 工程，不写入真实 Qoder 配置；模型编译只证明 Java/渲染器可编译，不替代游戏内外观验收。
 
-验收包含未启动 MC 的 INCONCLUSIVE、未使用物品的 FAIL、真实右键的 PASS、错误奖励数量的 FAIL、重复操作 PASS。断言读取新鲜库存、精确兑换券减少 2→1 和铁锭数量；每次 finally 清理。截图只作展示。普通世界禁止执行，区域限定 x/z [-16,16]、y [96,112]。
+## 发布候选门槛
 
-```powershell
-pnpm run acceptance:first-use -- --product-dir 'ABSOLUTE-COMPLETE-PRODUCT' --assets-data 'ABSOLUTE-PREPARED-DATA' --world-input 'ABSOLUTE-PATH/ModCrafting Test World' --run-root 'ABSOLUTE-RESULTS-ROOT'
-```
+1. **静态检查**：`pnpm run typecheck`、`pnpm test`、`pnpm run plugin:validate`、`pnpm run plugin:smoke`、`pnpm run bench:fabric` 全部通过。
+2. **候选构建**：设置系统 JDK 21 后执行 `pnpm run candidate:build`；确认 Observer V2 和 MCP bundle 是同次源码构建，并核对 manifest 指纹。
+3. **Qoder 包**：从候选产品目录的 `plugin` 子目录构建 Qoder ZIP，检查 `.qoder-plugin/plugin.json`、`.mcp.json`、commands、Skills、bundle 和兼容性指纹；不写入真实配置。
+4. **首次启动**：对空 session 数据目录，不预写 `options.txt`、测试地图或向导状态；从产品入口准备到 `canRunTests=true`。
+5. **真实玩法**：至少执行正例、反例与清理检查；分别记录实例准备、Minecraft 启动、桥接和玩法断言结果。
+6. **宿主聊天**：使用真实登录的 Qoder 桌面新聊天调用本版插件。工具结构、SDK Smoke 和旧聊天均不能代替此项。
 
-脚本使用本仓官方 MCP SDK，调用仓库外完整产品入口；默认不接模型 API，也不使用回放伪造游戏结果。需要系统 JDK 21、工程依赖可获取和有效专用世界。每次新建工程/数据/世界副本；输入目录的指纹前后检查，拒绝链接和嵌套输出。显式复用准备好的知识/基础模组缓存，并将完整包 V2 应用到新缓存；这不是冷下载验收。
+## 证据记录格式
 
-输出包含 tool-trace.json、构建结果、四份真实游戏报告、acceptance.json 和 export/iron_ticket-0.1.0.jar。MCP/浏览器共用一个 Runtime；所有作业结束后关闭服务。该脚本会启动 Minecraft 并操作专用世界，不放入无游戏 CI 自动运行。
-
-## 本地固化
-
-先审查源码、配置和许可，精确暂存；不加入 node_modules、缓存、个人配置、原 main 的用户未跟踪日志和游戏数据。将候选源码保存为本地提交，以 git archive 导出到独立目录，再用 pnpm 共享 Store 安装独立 node_modules，验证 build/typecheck/test/candidate:build。源码可重建、协议可用和真实模组验收分别记录；本地通过不代替远端 CI 或真实账户升级。
+每个结果记录：分支与 commit、插件版本、操作入口、数据目录是否为空、启动准备阶段、当前界面、`bridgeReady`、`canRunTests`、测试 verdict、清理结果和产物哈希。只说明实际观察到的结果；不以浏览器可访问、桥接已连接或游戏窗口出现推断玩法通过。

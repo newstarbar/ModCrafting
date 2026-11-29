@@ -1,48 +1,43 @@
-> P5 起旧 Desktop 不再随标签自动发布。此文保留历史流程；当前入口与手动发布限制见 [Desktop 退役指南](docs/desktop-retirement.md)。旧本地发布脚本改名 desktop:release:publish，任何远端写入须明确授权。
+# GitHub Actions 与 Release 规则
 
-# 发布流程
+`release` 是 Fabric/Qoder Plugin 的发布主线；`main` 保留旧版 Desktop 历史，不参与新产品构建和发布。GitHub Release 不再使用 Windows Setup/Portable、Gitee 上传、旧自动更新索引或 Desktop 安装器规则。
 
-ModCrafting v1.0.0 仅发布 Windows x64 的两个应用产物：
+## 持续集成
 
-- `ModCrafting-Setup-1.0.0.exe`
-- `ModCrafting-1.0.0-Portable.exe`
+`.github/workflows/plugin.yml` 在针对 `release` 的 Pull Request、推送和手动运行时执行 Windows x64 检查：
 
-JDK、Gradle、Fabric/Loom、Minecraft 依赖和游戏 assets 不随发布包分片。两种版本均在首次启动后使用同一在线初始化管线，并在离线 Fabric build 通过前保持未就绪状态。
+- Node.js 22、pnpm 10.34.7 与锁文件安装。
+- Core/工作台类型检查、Fabric 插件回归、MCP 协议 Smoke。
+- 插件 manifest、白名单 Stage 和 Fabric-Bench 离线案例。
+- Minecraft 真实玩法不在 CI 中启动；fixture 结果只验证离线断言与错误分类。
 
-## 本地质量门禁
+CI 只拥有 `contents: read` 权限。它不上传候选安装包、不访问宿主账户，也不发布 Release。
 
-```bash
-npm test
-npm run build
-npm run build:win
+## 版本与发布
+
+1. 在 `release` 分支更新根 `package.json` 和 `plugins/modcrafting-fabric/.codex-plugin/plugin.json` 的产品版本，并完成 [候选验收记录](docs/candidate-validation.md) 中适用的人工验收。
+2. 创建并推送与 `package.json` 完全一致的版本 tag，例如 `v0.2.0`。稳定版使用 `vMAJOR.MINOR.PATCH`；预发布版可使用 `v0.2.0-rc.1`。
+3. `.github/workflows/release.yml` 复用 CI 检查，并拒绝版本不匹配或不属于 `release` 历史的 tag。随后在 Windows x64 / JDK 21 上从当前 tag 构建完整 Observer V2 候选包。
+4. Actions 创建 7 类资产：Qoder 桌面 Plugin ZIP、多宿主插件包、MCP bundle ZIP、Skills ZIP、离线安装 ZIP、构建信息 JSON、SHA-256 清单，并发布到 GitHub Releases。稳定版显式标记为 Latest，以免旧 Desktop 的 `v1.0.x` 标签继续显示为新产品；预发布版标记为 prerelease，不抢占 Latest。创建/上传是幂等的：重跑同一 tag 时已存在则走 `gh release upload --clobber` 并重新断言状态，不再因 422 失败；也可本地用 `pnpm run release:upload -- --directory <目录> --tag <tag>` 补传。
+5. Release 创建后，若仓库配置了 `NPM_TOKEN` secret，Actions 会发布 `modcrafting`、`modcrafting-mcp`、`modcrafting-skills` 三个 npm 包（已存在的版本跳过）；没有凭据时该步骤整体跳过，`npx github:...` 通道不受影响。
+
+tag 是发布触发器。GitHub Actions 不会自行递增版本或创建 tag；不得把旧版 `v1.0.x` tag 重用于新产品。旧 Release 留作历史记录，不由此流程改写或删除。
+
+## 本地打包
+
+设置 JDK 21 并运行 `pnpm run candidate:build`，再补充分发产物：
+
+```powershell
+pnpm run bundle:stage
+pnpm run release:npm
+pnpm run release:offline
+pnpm run release:package -- --candidate-json 'D:\path\to\candidate.json' --output-root 'D:\path\to\release-output' --tag 'v0.1.8'
 ```
 
-`build:win` 会检查：
+`release:package` 需要 `temp/bundle-artifacts/modcrafting-bundle` 已存在，并校验其 `dist/mcp-server.js` 指纹与候选收据一致。所有命令只生成本地文件，不推送 tag、不创建远端 Release、不发布 npm，也不修改宿主配置。tag 必须与当前 package 版本一致。
 
-- Setup 与 Portable 文件名；
-- `latest.yml` 指向 Setup 文件且 SHA-512 完整；
-- Electron 核心运行文件（包括 chrome pak 与 `dxcompiler.dll`）；
-- Windows x64 原生终端模块；
-- Setup 严格小于 `100,000,000` 字节。
+资产名与校验和见 [分发产物](docs/distribution.md)；资产命名格式 `<Name>-<tag>.zip` 是安装器下载逻辑的契约，不要改。
 
-任一门禁失败均不得创建、替换或上传 Release。禁止通过删除 Electron 核心文件绕过体积限制。
+## 发布证据边界
 
-## 发布步骤
-
-1. 确认 `package.json` 的版本和本地质量门禁全部通过。
-2. 运行 `npm run release:publish`。该脚本生成发布说明和归档、创建并推送 tag，并同步 GitHub/Gitee Release 应用产物。
-3. 检查 GitHub 与 Gitee 上的 Setup、Portable、`latest.yml` 和校验值。
-
-当需要重置既有版本 tag/release 时，先归档旧版元数据和哈希，再在两个远端删除旧 Release、强制移动 tag、重建 Release。此操作只能在全部本地门禁通过后执行。
-
-## 产物分发策略（2026-08 重构）
-
-- **GitHub Release**：承载全部发布产物（Setup / Portable / latest.yml / blockmap / seed 分片 / jre 分片 / extra-zips），是唯一的「全量」分发源。所有环境产物（seed / jre / extra-zips）的下载均通过 `https://gh.xmly.dev/` 反代加速 GitHub Release 直链，应用内下载器在主进程用 `pickFastestUrls` 实测「代理 / 直连」两源并取最快。
-- **Gitee Release**：仅上传 Setup / Portable / latest.yml / blockmap 等发布二进制（< 100MB），作为国内浏览器手动下载的备用入口；不再上传环境产物。
-- **环境产物**：seed / jre / extra-zips 不再上传 Gitee，全部从 GitHub Release 获取（应用内自动选择 `gh.xmly.dev` 代理或直连）。
-
-发布脚本（`scripts/release/sync-gitee-release.mjs`）已移除环境仓（envRepo）相关代码，仅同步主仓二进制。
-
-## v1.0.0 迁移说明
-
-旧 v1.0.0 客户端不会自动升级到新的运行时布局。用户需要重新下载 Setup 或 Portable；旧安装版的有效运行时缓存会在首次启动时迁移至 `%LOCALAPPDATA%\ModCrafting\runtime`。
+Actions 证明本工作流运行的静态检查、构建和文件打包通过。它不会登录 Qoder、驱动宿主聊天或自动启动交互式 Minecraft。需要真实玩法或宿主聊天结果时，应先按候选验收记录完成并保存证据，再推送版本 tag。Release 说明和随包 `release-info.json` 会明确写出 CI 未执行的验收项。

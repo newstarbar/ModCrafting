@@ -10,7 +10,7 @@ function fixture() {
   ensureRuntimePaths(paths); mkdirSync(path.join(project, 'src/main/resources'), { recursive: true })
   writeFileSync(path.join(project, 'src/main/resources/fabric.mod.json'), JSON.stringify({ schemaVersion: 1, id: 'gui_test', version: '1', entrypoints: { main: ['custom.Main'], client: [{ adapter: 'kotlin', value: 'custom.Client' }] } }))
   writeFileSync(path.join(project, 'gradlew.bat'), '@echo fixture'); writeFileSync(path.join(project, 'gradle.properties'), 'minecraft_version=1.21.4\n')
-  mkdirSync(path.join(paths.knowledgeRoot, 'minecraft-data/1.21.4'), { recursive: true }); writeFileSync(path.join(paths.knowledgeRoot, 'minecraft-data/1.21.4/index.json'), JSON.stringify({ itemsById: { 'minecraft:iron_ingot': { id: 'minecraft:iron_ingot' } } }))
+  mkdirSync(path.join(project, '.modcrafting/knowledge/minecraft-data/1.21.4'), { recursive: true }); writeFileSync(path.join(project, '.modcrafting/knowledge/minecraft-data/1.21.4/index.json'), JSON.stringify({ itemsById: { 'minecraft:iron_ingot': { id: 'minecraft:iron_ingot' } } }))
   const call = (value: Record<string, unknown>) => guiWorkspace(paths, { projectPath: project, ...value } as GuiRequest)
   const preview = (value: GuiLayout, expectedRevision: string | null = null) => call({ action: 'preview', value, expectedRevision })
   const save = (value: GuiLayout, expectedRevision: string | null = null) => call({ action: 'save', value, expectedRevision, previewRevision: preview(value, expectedRevision).previewRevision }).document as GuiDocument
@@ -19,7 +19,7 @@ function fixture() {
 test('Three GUI layout types round-trip with native client resources and preserve unrelated entrypoints', () => {
   const f = fixture()
   assert.deepEqual(f.call({ action: 'template', layoutType: 'custom-screen' }).value, f.value)
-  assert.equal(existsSync(path.join(f.project, '.modcrafting')), false)
+  assert.equal(existsSync(path.join(f.project, '.modcrafting/gui')), false)
   for (const [index, type] of (['custom-screen', 'option-list', 'hud-overlay'] as const).entries()) {
     const value = { ...newGuiLayout('gui_test', type), id: 'gui_test:layout_' + index, keyCode: 71 + index, elements: [newGuiElement('label', 'heading')] }
     const saved = f.save(value); assert.equal(saved.editable, true, saved.reason); assert.deepEqual(saved.value, value)
@@ -31,7 +31,7 @@ test('Three GUI layout types round-trip with native client resources and preserv
 })
 test('GUI preview never writes; shared-file changes and preview changes reject stale saves', () => {
   const f = fixture(), plan = f.preview(f.value)
-  assert.equal(existsSync(path.join(f.project, '.modcrafting')), false)
+  assert.equal(existsSync(path.join(f.project, '.modcrafting/gui')), false)
   writeFileSync(path.join(f.project, 'build.gradle'), '// Agent edit\n')
   assert.throws(() => f.call({ action: 'save', value: f.value, expectedRevision: null, previewRevision: plan.previewRevision }), /预览后/)
   assert.equal(existsSync(path.join(f.project, '.modcrafting/gui/new_screen.json')), false)
@@ -68,6 +68,19 @@ test('GUI contracts reject duplicate IDs, overflow, broken bindings, invalid wid
   f.save(f.value); assert.throws(() => f.preview({ ...f.value, id: 'gui_test:other' }), /快捷键/)
   assert.throws(() => f.preview({ ...f.value, id: 'other:outside' }), /命名空间/)
 })
+test('GUI image elements reference painted textures in generated HUD code', () => {
+  const f = fixture(), value: GuiLayout = { ...newGuiLayout('gui_test', 'hud-overlay'), id: 'gui_test:image_hud', elements: [{ ...newGuiElement('image', 'health_icon'), texture: 'gui_test:gui/health_bar', width: 64, height: 16 }] }
+  const texture = path.join(f.project, 'src/main/resources/assets/gui_test/textures/gui/health_bar.png'); mkdirSync(path.dirname(texture), { recursive: true }); writeFileSync(texture, Buffer.from('89504e470d0a1a0a00000000', 'hex'))
+  const saved = f.save(value)
+  assert.equal(saved.editable, true, saved.reason)
+  const file = saved.files.find(file => file.endsWith('GuiClient.java'))!
+  const source = readFileSync(path.join(f.project, file), 'utf8')
+  assert.match(source, /drawTexture\(RenderLayer::getGuiTextured/)
+  assert.match(source, /"textures\/"/)
+  const layout = saved.files.find(file => file.endsWith('image_hud.json'))!
+  assert.match(readFileSync(path.join(f.project, layout), 'utf8'), /gui_test:gui\/health_bar/)
+})
+
 test('Legacy grid/edge geometry clamps moves and resizes, honors disabled snapping and viewport anchors', () => {
   const layout = newGuiLayout('gui_test'), element = { ...newGuiElement('label', 'moving'), x: 24, y: 24, width: 64, height: 24 }
   layout.elements = [element, { ...element, id: 'other', x: 80, y: 80 }]

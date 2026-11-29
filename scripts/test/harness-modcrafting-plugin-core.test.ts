@@ -4,7 +4,9 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import * as fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import {
   GAME_TEST_WORLD,
   createRuntimePaths,
@@ -12,20 +14,28 @@ import {
   FABRIC_TARGET,
   searchFabricDocs,
   isAllowedBridgeApiPath,
+  compactSnapshot,
+  portIsListening,
+  customTextureSize,
+  defaultEntityBox,
+  entityAppearanceSchema,
+  layoutEntityBoxes,
   scaffoldFabricProject,
   testVerdict,
   validateFabricProject,
   validateGameTestSpec
 } from '../../packages/modcrafting-core/src/index.ts'
 
-test('standalone regression guard rejects Desktop, Electron and transitive Desktop imports', () => {
-  const guard = new URL('../plugin/desktop-import-guard.mjs', import.meta.url).href
-  const renderer = new URL('../../src/renderer/src/harness/game-test-runner.ts', import.meta.url).href
-  for (const target of [renderer, new URL('../../src/main/index.ts', import.meta.url).href, 'electron', `data:text/javascript,${encodeURIComponent(`import ${JSON.stringify(renderer)}`)}`]) {
-    const result = spawnSync(process.execPath, ['--experimental-strip-types', '--import', guard, '--input-type=module', '-e', `await import(${JSON.stringify(target)})`], { encoding: 'utf8', timeout: 5000, windowsHide: true })
-    assert.equal(result.status, 1)
-    assert.match(result.stderr, /DESKTOP_DEPENDENCY_FORBIDDEN/)
-  }
+test('release branch excludes the retired Desktop application and dependency chain', async () => {
+  const packageJson = JSON.parse(await fs.readFile('package.json', 'utf8'))
+  // Assert on tracked content, not the local checkout: an old untracked
+  // Desktop `src/` left on someone's disk does not make the release branch
+  // ship Desktop, and deleting local leftovers is not this test's job.
+  const tracked = execFileSync('git', ['ls-files', '--', 'src', 'electron.vite.config.ts', 'scripts/plugin/migrate-desktop.ts'], { encoding: 'utf8' }).trim()
+  assert.equal(tracked, '', 'the release branch must not track retired Desktop sources')
+  assert.equal(packageJson.dependencies?.electron, undefined)
+  assert.equal(packageJson.devDependencies?.electron, undefined)
+  assert.equal(packageJson.scripts['build:win'], undefined)
 })
 
 test('shared core exposes the deterministic Observer and game-test contracts without Electron', () => {
@@ -66,6 +76,64 @@ test('system-toolchain project inspection does not create a wrapper or download 
   }
 })
 
+test('compact snapshots drop recipe/trace bulk and item fingerprints while preserving limits', () => {
+  const result = {
+    ok: true, status: 200,
+    data: {
+      ok: true,
+      recipes: Array.from({ length: 20 }, (_, index) => `recipe_${index}`),
+      hudTrace: [{ text: 'hud' }], renderTrace: [{ text: 'render' }], combatTrace: [{ text: 'combat' }],
+      entities: Array.from({ length: 20 }, (_, index) => ({ type: 'minecraft:cow', name: `cow_${index}`, health: 10 })),
+      blocks: Array.from({ length: 4 }, (_, index) => ({ x: index, y: 100, z: 0, blockId: 'minecraft:stone' })),
+      player: { health: 20, mainHand: { id: 'minecraft:name_tag', componentFingerprint: 'large payload' } },
+      inventory: { ok: true, main: [{ id: 'minecraft:stone', componentFingerprint: 'large payload' }] }
+    }
+  }
+  const compact = compactSnapshot(result, { entityLimit: 3 })
+  const data = compact.data as Record<string, unknown>
+  assert.equal((data.recipes as unknown[]).length, 0)
+  assert.equal((data.hudTrace as unknown[]).length, 0)
+  assert.equal((data.entities as unknown[]).length, 3)
+  assert.equal(data.blocks, undefined)
+  assert.equal((data.omitted as Record<string, number>).recipes, 20)
+  assert.equal((data.omitted as Record<string, number>).entities, 17)
+  assert.equal((data.player as { mainHand: Record<string, unknown> }).mainHand.componentFingerprint, undefined)
+  assert.equal((data.inventory as { main: Array<Record<string, unknown>> }).main[0].componentFingerprint, undefined)
+})
+
+test('creature appearance boxes pack into a deterministic atlas and reject invalid geometry', () => {
+  const boxes = [defaultEntityBox(0), { ...defaultEntityBox(1), id: 'head', name: '头' }]
+  const layout = layoutEntityBoxes(boxes, customTextureSize())
+  assert.deepEqual(layout.textureSize, [256, 256])
+  assert.equal(layout.regions.length, 2)
+  for (const region of layout.regions) {
+    assert.ok(region.x >= 0 && region.y >= 0 && region.x + region.width <= 256 && region.y + region.height <= 256)
+  }
+  const appearance = { version: 1, mode: 'custom', textureSize: layout.textureSize, boxes }
+  assert.equal(entityAppearanceSchema.safeParse(appearance).success, true)
+  assert.equal(entityAppearanceSchema.safeParse({ ...appearance, boxes: [] }).success, false)
+  assert.equal(entityAppearanceSchema.safeParse({ ...appearance, boxes: [boxes[0], boxes[0]] }).success, false)
+  assert.equal(entityAppearanceSchema.safeParse({ ...appearance, textureSize: [64, 64], boxes: [{ ...boxes[0], size: [64, 64, 64] }] }).success, false)
+  assert.throws(() => layoutEntityBoxes([{ ...boxes[0], size: [64, 64, 64] }], [64, 64]))
+})
+
+test('Observer test-world lookup is rooted at the vanilla saves directory', async () => {
+  const source = await fs.readFile('bridge-mod/src/client/java/com/modcrafting/observer/GamePreparation.java', 'utf8')
+  assert.match(source, /LevelStorage\.create\(client\.runDirectory\.toPath\(\)\.resolve\("saves"\)\)/)
+})
+
+test('bridge discovery port probe distinguishes a dead port from a live one', async () => {
+  const server = createServer((request, response) => { response.writeHead(404, { 'content-type': 'application/json' }); response.end(JSON.stringify({ ok: false })) })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as AddressInfo).port
+  try {
+    assert.equal(portIsListening(port), true)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+  assert.equal(portIsListening(port), false)
+})
+
 test('supplied pinned Wrapper makes a new project buildable without executing Java or overwriting user files', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'modcrafting-scaffold-wrapper-'))
   const projectPath = path.join(directory, 'new project')
@@ -80,6 +148,36 @@ test('supplied pinned Wrapper makes a new project buildable without executing Ja
   await fs.writeFile(path.join(projectPath, 'user-file'), 'preserve')
   await assert.rejects(scaffoldFabricProject(projectPath, 'wrapper_fixture', 'Again', wrapper), /non-empty/)
   assert.equal(await fs.readFile(path.join(projectPath, 'user-file'), 'utf8'), 'preserve')
+})
+
+test('resource validation reports missing 1.21.4 item definitions, model/texture references and legacy recipe directories', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'modcrafting-validation-'))
+  try {
+    const project = await scaffoldFabricProject(path.join(root, 'project'), 'validation_fixture', 'Validation Fixture')
+    const assets = path.join(project.path, 'src/main/resources/assets/validation_fixture')
+    await fs.mkdir(path.join(assets, 'models/item'), { recursive: true })
+    await fs.writeFile(path.join(assets, 'models/item/blueberry.json'), JSON.stringify({ parent: 'item/missing_parent', textures: { layer0: 'validation_fixture:item/missing_texture' } }))
+    const recipes = path.join(project.path, 'src/main/resources/data/validation_fixture/recipes')
+    await fs.mkdir(recipes, { recursive: true })
+    await fs.writeFile(path.join(recipes, 'legacy.json'), JSON.stringify({ type: 'minecraft:crafting_shaped' }))
+    const result = validateFabricProject(project.path)
+    assert.equal(result.ok, false)
+    for (const code of ['MISSING_ITEM_MODEL_DEFINITION', 'MISSING_MODEL', 'MISSING_TEXTURE', 'LEGACY_RECIPE_DIRECTORY']) {
+      assert.ok(result.diagnostics.some((diagnostic) => diagnostic.code === code), `missing diagnostic ${code}: ${JSON.stringify(result.diagnostics)}`)
+    }
+    assert.equal(result.checks.targetResolved, true)
+    assert.equal(result.checks.resourceReferences, false)
+    // A real but unshipped version warns, and must not be judged by 1.21.4 rules.
+    await fs.writeFile(path.join(project.path, 'gradle.properties'), 'minecraft_version=1.21.3\n')
+    const older = validateFabricProject(project.path)
+    assert.ok(older.diagnostics.some((diagnostic) => diagnostic.code === 'TARGET_NOT_IN_MATRIX'), JSON.stringify(older.diagnostics))
+    assert.ok(!older.diagnostics.some((diagnostic) => diagnostic.code === 'MISSING_ITEM_MODEL_DEFINITION'), '1.21.3 does not use assets/<ns>/items definitions')
+    // A version no release ever had is a hard error.
+    await fs.writeFile(path.join(project.path, 'gradle.properties'), 'minecraft_version=not.a.version\n')
+    assert.ok(validateFabricProject(project.path).diagnostics.some((diagnostic) => diagnostic.code === 'INVALID_MINECRAFT_VERSION'))
+  } finally {
+    await fs.rm(root, { recursive: true, force: true })
+  }
 })
 
 test('Windows Gradle wrapper launcher runs a fixture batch through cmd without a real JDK/Gradle', { skip: process.platform !== 'win32' ? 'Windows-only batch fixture' : false }, async () => {

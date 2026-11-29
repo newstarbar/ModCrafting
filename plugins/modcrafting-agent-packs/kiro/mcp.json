@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "modcrafting-fabric": {
+      "command": "node",
+      "args": ["${powerPath}/dist/mcp-server.js"],
+      "env": { "MODCRAFTING_DATA": "${powerPath}/.data" }
+    }
+  }
+}

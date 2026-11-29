@@ -1,257 +1,87 @@
-name: Legacy Desktop Release (manual only)
+name: ModCrafting Fabric Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      confirm_legacy_desktop:
-        description: 'Explicitly publish the retired Desktop for a selected existing v* tag'
-        required: true
-        type: boolean
-        default: false
+  push:
+    tags:
+      - 'v*'
 
 permissions:
-  contents: write
-
-# 防止同 tag 多次手动派发时并发运行。
-# 取消旧 run，让新 run 基于 latest code 独占执行，cleanup 步骤会清理旧 draft。
-concurrency:
-  group: release-${{ github.ref_name }}
-  cancel-in-progress: true
+  contents: read
 
 jobs:
-  release:
-    if: ${{ inputs.confirm_legacy_desktop && startsWith(github.ref, 'refs/tags/v') }}
-    runs-on: windows-latest
-    timeout-minutes: 120
-    env:
-      ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-      ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  validate:
+    uses: ./.github/workflows/plugin.yml
 
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: validate
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - uses: pnpm/action-setup@v4
+      - name: Verify version tag belongs to the release branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module -e 'import fs from "node:fs"; const version = JSON.parse(fs.readFileSync("package.json", "utf8")).version; if (process.env.RELEASE_TAG !== `v${version}`) throw new Error(`Tag ${process.env.RELEASE_TAG} must match package.json version v${version}`)'
+          git fetch --no-tags origin +refs/heads/release:refs/remotes/origin/release
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/release || { echo 'Release tags must point to a commit on the release branch.' >&2; exit 1; }
+      - uses: pnpm/action-setup@v6
         with:
           version: 10.34.7
-
-      - uses: actions/setup-node@v4
+          run_install: false
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
-          cache: 'pnpm'
-
-      - name: Cache toolchain resources
-        uses: actions/cache@v4
+          cache: pnpm
+      - uses: actions/setup-java@v6
         with:
-          path: |
-            resources/jdk-21
-            resources/gradle-9.5
-            resources/gradle-home-seed
-            resources/jre-21-minimal
-          key: toolchain-${{ hashFiles('resources/fabric-versions.json') }}
-
-      - name: Cache Minecraft client assets
-        uses: actions/cache@v4
-        with:
-          path: temp/minecraft-assets-1.21.4
-          key: mc-assets-${{ hashFiles('resources/fabric-versions.json') }}
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install Python asset dependencies
-        run: pip install -r scripts/assets/requirements-assets.txt
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Cache NSISBI toolset
-        uses: actions/cache@v4
-        with:
-          path: packaging/nsisbi
-          key: nsisbi-3.10.3-${{ runner.os }}
-
-      - name: Setup NSISBI toolset
-        run: node scripts/packaging/setup-nsisbi.mjs
-
-      - name: Typecheck
-        run: pnpm run desktop:typecheck
-
-      - name: Run harness tests
-        run: pnpm run test:harness
-
-      - name: Setup full toolchain
-        run: pnpm run toolchain:setup
-
-      - name: Prefetch Fabric deps
-        run: pnpm run toolchain:prefetch
-
-      - name: Verify toolchain
-        run: pnpm run toolchain:verify
-
-      - name: Generate Fabric symbol index
-        run: pnpm run toolchain:symbol-index
-
-      - name: Download knowledge bases
-        run: node scripts/knowledge/download-knowledge-base.mjs
-
-      - name: Archive extra resources (knowledge base + symbol index + base mods)
-        run: node scripts/release/archive-extra-resources.mjs
-
-      - name: Prepare installer assets
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build complete Windows candidate with Observer V2
+        run: pnpm run candidate:build
+      - name: Stage the runtime bundle for every installer channel
+        run: pnpm run bundle:stage
+      - name: Package versioned release assets
+        id: package
+        shell: pwsh
         run: |
-          pnpm run assets:icon
-          node scripts/packaging/patch-nsis-install-ui.mjs
-
-      - name: Prepare renderer assets
-        run: pnpm run assets:prepare
-
-      - name: Render release notes
-        run: pnpm run release:notes "${{ github.ref_name }}"
-
-      - name: Render update manifest
-        run: pnpm run release:manifest "${{ github.ref_name }}"
-
-      - name: Build app
-        run: pnpm run desktop:build
-
-      - name: Verify version matches tag
-        shell: bash
-        run: |
-          PKG_VER=$(node -p "require('./package.json').version")
-          TAG_VER="${GITHUB_REF_NAME#v}"
-          if [ "$PKG_VER" != "$TAG_VER" ]; then
-            echo "ERROR: package.json version ($PKG_VER) != tag ($TAG_VER)"
-            exit 1
-          fi
-          echo "Version OK: $PKG_VER"
-
-      - name: Cleanup duplicate GitHub Release
-        shell: bash
-        run: pnpm run release:cleanup-github "${{ github.ref_name }}"
-
-      - name: Build Setup (NSIS) and publish GitHub Release
-        run: node scripts/packaging/run-electron-builder.mjs --win nsis --publish always
-
-      - name: Ensure unique Release for tag (auto-converge)
-        shell: bash
+          $candidateFiles = @(Get-ChildItem -Path 'temp/candidate-artifacts/run-*/candidate.json' -File)
+          if ($candidateFiles.Count -ne 1) { throw "Expected exactly one candidate receipt, found $($candidateFiles.Count)." }
+          $result = node scripts/release/package-release.mjs --candidate-json "$($candidateFiles[0].FullName)" --output-root "$env:RUNNER_TEMP\modcrafting-release" --tag "$env:RELEASE_TAG" | ConvertFrom-Json
+          if (-not $result.ok) { throw 'Release package creation did not return success.' }
+          "directory=$($result.directory)" >> $env:GITHUB_OUTPUT
+          "notes=$($result.notesFile)" >> $env:GITHUB_OUTPUT
+          "prerelease=$($result.prerelease.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Publish GitHub Release (idempotent)
         env:
-          MSYS_NO_PATHCONV: '1'
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ steps.package.outputs.prerelease }}
+          RELEASE_DIRECTORY: ${{ steps.package.outputs.directory }}
+        shell: pwsh
         run: |
-          # cleanup 已删除所有同 tag Release，electron-builder 刚创建了 draft Release。
-          # 但若 CI 被并发触发（重复推送 tag / 手动重试），可能出现多个 draft。
-          # 此处自愈：按创建时间保留最新一个，删除其余的，使后续步骤无歧义。
-          # 注意：Windows Git Bash 会把 /repos/... 转换为文件系统路径，设置
-          # MSYS_NO_PATHCONV=1 禁用路径转换，确保 gh api 路径正确传递。
-          TAG="${{ github.ref_name }}"
-          REPO="${{ github.repository }}"
-          # 用 API 列出同 tag 的全部 Release（含 draft），按创建时间降序
-          ALL_JSON=$(gh api "repos/$REPO/releases?per_page=100" --jq \
-            "[.[] | select(.tag_name == \"$TAG\")] | sort_by(.created_at) | reverse")
-          COUNT=$(echo "$ALL_JSON" | jq 'length')
-          echo "Found $COUNT release(s) for tag $TAG"
-          echo "$ALL_JSON" | jq -c '.[]' | while read -r r; do
-            RID=$(echo "$r" | jq -r '.id')
-            DRAFT=$(echo "$r" | jq -r '.draft')
-            NAME=$(echo "$r" | jq -r '.name')
-            CREATED=$(echo "$r" | jq -r '.created_at')
-            echo "  - id=$RID draft=$DRAFT name=$NAME created=$CREATED"
-          done
-          if [ "$COUNT" -eq 0 ]; then
-            echo "ERROR: no release found for tag $TAG — electron-builder --publish always 可能失败了"
-            exit 1
-          fi
-          if [ "$COUNT" -gt 1 ]; then
-            echo "Multiple releases detected (likely concurrent CI runs). Keeping the newest, deleting the rest."
-            # 第一个（index 0）是最新的，删除 index 1 及以后
-            KEEP_ID=$(echo "$ALL_JSON" | jq -r '.[0].id')
-            echo "$ALL_JSON" | jq -c '.[1:][]' | while read -r r; do
-              RID=$(echo "$r" | jq -r '.id')
-              echo "  deleting duplicate release id=$RID"
-              gh api -X DELETE "repos/$REPO/releases/$RID"
-            done
-            echo "Kept release id=$KEEP_ID (newest), deleted $((COUNT - 1)) duplicate(s)."
-          fi
-          # 重新查询确认只剩 1 个
-          FINAL_JSON=$(gh api "repos/$REPO/releases?per_page=100" --jq \
-            "[.[] | select(.tag_name == \"$TAG\")] | sort_by(.created_at) | reverse")
-          FINAL_COUNT=$(echo "$FINAL_JSON" | jq 'length')
-          if [ "$FINAL_COUNT" -ne 1 ]; then
-            echo "ERROR: convergence failed, still $FINAL_COUNT releases for tag $TAG"
-            exit 1
-          fi
-          DRAFT=$(echo "$FINAL_JSON" | jq -r '.[0].draft')
-          echo "OK — unique release for tag=$TAG (draft=$DRAFT)"
-
-      - name: Build Portable
-        run: node scripts/packaging/run-electron-builder.mjs --config electron-builder.portable.json --win portable --publish never
-
-      - name: Upload Portable to GitHub Release
-        shell: bash
+          $arguments = @('scripts/release/upload-release.mjs', '--directory', $env:RELEASE_DIRECTORY, '--tag', $env:RELEASE_TAG)
+          if ($env:PRERELEASE -eq 'true') { $arguments += '--prerelease' } else { $arguments += '--latest' }
+          node @arguments
+          if ($LASTEXITCODE -ne 0) { throw "Release publishing failed (exit $LASTEXITCODE)" }
+      - name: Build npm tarballs
+        run: pnpm run release:npm
+      - name: Publish npm packages (skipped without NPM_TOKEN)
+        if: ${{ env.NPM_TOKEN != '' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        shell: pwsh
         run: |
-          VER=$(node -p "require('./package.json').version")
-          PORTABLE="release/ModCrafting-${VER}-Portable.exe"
-          if [ -f "$PORTABLE" ]; then
-            # 使用 tag 操作，但前面 Resolve 步骤已保证同 tag 只有 1 个 Release，不会歧义
-            gh release upload "${{ github.ref_name }}" "$PORTABLE" --clobber
-          else
-            echo "Portable not found: $PORTABLE"
-            echo "Contents of release/ dir:"
-            ls -la release/ || true
-            exit 1
-          fi
-
-      - name: Upload extra resources to GitHub Release
-        shell: bash
-        run: |
-          EXTRA_DIR="resources/extra-zips"
-          if [ ! -d "$EXTRA_DIR" ]; then
-            echo "Extra resources dir not found: $EXTRA_DIR"
-            exit 1
-          fi
-          echo "Uploading extra resources (agent-knowledge / fabric-symbol-index / base-mods)..."
-          shopt -s nullglob
-          for f in "$EXTRA_DIR"/*.zip "$EXTRA_DIR"/*.tar.xz "$EXTRA_DIR"/*.xz; do
-            if [ -f "$f" ]; then
-              echo "  uploading $(basename "$f")"
-              gh release upload "${{ github.ref_name }}" "$f" --clobber
-            fi
-          done
-          echo "Extra resources uploaded."
-
-      - name: Apply release notes to GitHub Release
-        shell: bash
-        run: |
-          # Resolve 步骤已保证同 tag 只有 1 个 Release，gh release edit 不会歧义
-          gh release edit "${{ github.ref_name }}" \
-            --title "ModCrafting ${{ github.ref_name }}" \
-            --notes-file packaging/release-body.md \
-            --draft=false
-
-      - name: Commit update manifest
-        continue-on-error: true
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          MANIFEST="packaging/update-manifest.json"
-          if [ ! -f "$MANIFEST" ]; then
-            echo "Manifest not found, skip"
-            exit 0
-          fi
-          git remote remove gitee 2>/dev/null || true
-          git fetch origin main
-          git checkout -B main origin/main
-          git pull --ff-only origin main
-          git checkout "${{ github.sha }}" -- "$MANIFEST"
-          git add "$MANIFEST"
-          if git diff --staged --quiet; then
-            echo "Manifest unchanged on main, skip"
-            exit 0
-          fi
-          git commit -m "chore: update manifest for ${{ github.ref_name }}"
-          git push origin main
+          npm config set //registry.npmjs.org/:_authToken "$env:NODE_AUTH_TOKEN"
+          node scripts/release/publish-npm.mjs --provenance

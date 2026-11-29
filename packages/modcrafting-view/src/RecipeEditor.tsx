@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { action } from './client.ts'
+import { action, currentSession } from './client.ts'
 import { ItemVisual, useVisuals } from './visuals.tsx'
 import { newRecipeDraft, recipeContentFromDraft, recipeDraftFromContent, type RecipeDraft } from '../../modcrafting-core/src/recipe-editor.ts'
 import { slotFromRef, applySlot, type SlotRef } from '../../modcrafting-core/src/recipe-grid.ts'
@@ -11,11 +11,13 @@ const mime = 'application/x-modcrafting-recipe-slot'
 type Request = RecipeRequest extends infer T ? T extends { projectPath: string } ? Omit<T, 'projectPath'> : never : never
 type Reply = { recipes?: RecipeDocument[]; document?: RecipeDocument; items?: RecipeItem[] }
 export function RecipeEditor({ projectPath, modId }: { projectPath: string; modId: string }) {
+  const storageKey = `modcrafting-draft:${currentSession()}:recipe:${projectPath}`
+  const [restored] = useState(() => { try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null') as { document?: RecipeDocument; draft?: RecipeDraft; recipeId?: string; query?: string; target?: SlotRef } | null } catch { return null } })
   const [recipes, setRecipes] = useState<RecipeDocument[]>([]), [items, setItems] = useState<RecipeItem[]>([])
-  const [document, setDocument] = useState<RecipeDocument>(), [draft, setDraft] = useState<RecipeDraft>(newRecipeDraft)
-  const [recipeId, setRecipeId] = useState(modId + ':new_recipe'), [query, setQuery] = useState('')
-  const [target, setTarget] = useState<SlotRef>({ kind: 'grid', row: 0, col: 0 }), [message, setMessage] = useState(''), [error, setError] = useState('')
-  const [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [preview, setPreview] = useState(false)
+  const [document, setDocument] = useState<RecipeDocument | undefined>(restored?.document), [draft, setDraft] = useState<RecipeDraft>(restored?.draft || newRecipeDraft)
+  const [recipeId, setRecipeId] = useState(restored?.recipeId || modId + ':new_recipe'), [query, setQuery] = useState(restored?.query || '')
+  const [target, setTarget] = useState<SlotRef>(restored?.target || { kind: 'grid', row: 0, col: 0 }), [message, setMessage] = useState(''), [error, setError] = useState('')
+  const [busy, setBusy] = useState(false), [dirty, setDirty] = useState(Boolean(restored?.draft)), [preview, setPreview] = useState(false)
   const request = (value: Request) => action<Reply>({ operation: 'recipe', request: { ...value, projectPath } as RecipeRequest })
   useEffect(() => {
     if (!dirty) return
@@ -26,9 +28,16 @@ export function RecipeEditor({ projectPath, modId }: { projectPath: string; modI
   async function run(work: () => Promise<void>) { setBusy(true); setError(''); try { await work() } catch (cause) { setError(String(cause)) } finally { setBusy(false) } }
   useEffect(() => {
     let active = true
-    void Promise.all([request({ action: 'list' }), request({ action: 'catalog' })]).then(([list, catalog]) => { if (active) { setRecipes(list.recipes || []); setItems(catalog.items || []) } }).catch(cause => { if (active) setError(String(cause)) })
+    void Promise.all([request({ action: 'list' }), request({ action: 'catalog' })]).then(([list, catalog]) => { if (active) {
+      const rows = list.recipes || []; setRecipes(rows); setItems(catalog.items || [])
+      if (restored?.document) {
+        const latest = rows.find(value => value.recipeId === restored.document!.recipeId)
+        if (!latest || latest.revision !== restored.document.revision) { setDocument(undefined); setDirty(false); sessionStorage.removeItem(storageKey); setError('草稿没有恢复：配方文件已在其他位置改变。请重新读取后再编辑。') }
+      }
+    } }).catch(cause => { if (active) setError(String(cause)) })
     return () => { active = false }
   }, [projectPath])
+  useEffect(() => { if (dirty) sessionStorage.setItem(storageKey, JSON.stringify({ document, draft, recipeId, query, target })); else sessionStorage.removeItem(storageKey) }, [dirty, document, draft, recipeId, query, target, storageKey])
   function change(value: RecipeDraft) { setDraft(value); setDirty(true); setPreview(false); setMessage('') }
   async function load(id: string) {
     if (dirty && !window.confirm('放弃尚未保存的配方草稿，重新读取工程文件？')) return
@@ -36,7 +45,7 @@ export function RecipeEditor({ projectPath, modId }: { projectPath: string; modI
     setDocument(value); setRecipeId(id); setDraft(value.editable ? recipeDraftFromContent(value.content) : newRecipeDraft()); setDirty(false); setPreview(false); setMessage('已从工程读取最新版本')
   }
   let content = '', issue = ''
-  try { content = recipeContentFromDraft(draft, document?.content); const validation = validateRecipeContent(content); if (!validation.valid) issue = validation.errors.join('；') } catch (cause) { issue = String(cause).replace(/^Error: /, '') }
+  try { content = recipeContentFromDraft(draft, document?.content, document?.minecraft); const validation = validateRecipeContent(content, { mcVersion: document?.minecraft }); if (!validation.valid) issue = validation.errors.join('；') } catch (cause) { issue = String(cause).replace(/^Error: /, '') }
   const readonly = document && !document.editable
   const oneIngredient = !['shaped', 'shapeless'].includes(draft.type)
   const names = new Map(items.map(item => [item.id, item.zhName || item.name]))
@@ -69,7 +78,7 @@ export function RecipeEditor({ projectPath, modId }: { projectPath: string; modI
     }}>{value.itemId ? <><ItemVisual image={visuals.items?.[value.itemId]} label={label(value.itemId)} /><small>{label(value.itemId)}</small>{ref.kind === 'output' && draft.outputCount > 1 && <b>{draft.outputCount}</b>}</> : <span className="recipe-slot-empty">＋</span>}</button>
   }
   return <section className="panel recipe-workspace" aria-label="配方创作工作区">
-    <div className="row"><div className="grow"><p className="eyebrow">CRAFT / FABRIC 1.21.4</p><h2>配方工坊</h2><p className="muted">拖放材料，调整产物。确认后的配方可由 Agent 直接读回。</p></div><span className={`badge ${dirty ? 'badge-INCONCLUSIVE' : 'badge-PASS'}`}>{dirty ? '未保存草稿' : document ? '已读回工程' : '新配方'}</span></div>
+    <div className="row"><div className="grow"><p className="eyebrow">CRAFT / FABRIC</p><h2>配方工坊</h2><p className="muted">拖放材料，调整产物。确认后的配方可由 Agent 直接读回。</p></div><span className={`badge ${dirty ? 'badge-INCONCLUSIVE' : 'badge-PASS'}`}>{dirty ? '未保存草稿' : document ? '已读回工程' : '新配方'}</span></div>
     <div className="recipe-layout">
       <aside className="recipe-list"><div className="row"><strong>工程配方 · {recipes.length}</strong><button disabled={busy} onClick={() => { if (dirty && !window.confirm('放弃当前未保存草稿？')) return; setDocument(undefined); setDraft(newRecipeDraft()); setRecipeId(modId + ':new_recipe'); setDirty(false); setPreview(false); setError(''); setMessage('') }}>新建配方</button></div>
         {!recipes.length && <p className="muted">还没有配方，从右侧材料开始创建。</p>}
@@ -92,7 +101,7 @@ export function RecipeEditor({ projectPath, modId }: { projectPath: string; modI
           const saved = (await request({ action: 'save', recipeId, expectedRevision: document?.revision ?? null, content } as Request)).document!
           setDocument(saved); setDraft(recipeDraftFromContent(saved.content)); setRecipes((await request({ action: 'list' })).recipes || []); setDirty(false); setPreview(false); setMessage('已保存并读回工程。Agent 可通过 fabric_recipe_workspace 读取同一配方；构建或重新启动游戏后生效。')
         })}>{busy ? '处理中…' : '确认保存配方'}</button>{document && <button disabled={busy} onClick={() => void run(() => load(document.recipeId))}>重新加载工程版本</button>}{issue && <span className="muted">{issue}</span>}</div>}
-        {(preview || readonly) && <div className="recipe-diff"><h3>{readonly ? '原始配方（只读）' : '确认写入 · ' + (document?.file || `data/${recipeId.replace(':', '/recipe/')}.json`)}</h3><div className="columns"><div><h4>工程中的原版本</h4><pre>{document?.content || '新建文件，不覆盖已有配方'}</pre></div>{!readonly && <div><h4>待写入版本</h4><pre data-testid="recipe-preview">{content}</pre></div>}</div></div>}
+        {(preview || readonly) && <div className="recipe-diff"><h3>{readonly ? '原始配方（只读）' : '确认写入 · ' + (document?.file || '保存后按工程目标版本确定路径')}</h3><div className="columns"><div><h4>工程中的原版本</h4><pre>{document?.content || '新建文件，不覆盖已有配方'}</pre></div>{!readonly && <div><h4>待写入版本</h4><pre data-testid="recipe-preview">{content}</pre></div>}</div></div>}
       </div>
     </div>
   </section>

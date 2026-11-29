@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { action } from './client.ts'
+import { action, currentSession } from './client.ts'
 import { useVisuals, ItemVisual } from './visuals.tsx'
 import { guiLayoutSchema, newGuiLayout, newGuiElement, guiTypes, guiTypeLabels, guiOrigin, moveGuiElement, resizeGuiElement, type GuiLayout, type GuiElement, type GuiDocument, type GuiFile } from '../../modcrafting-core/src/gui-model.ts'
 import type { GuiRequest } from '../../modcrafting-core/src/gui-workspace.ts'
@@ -8,22 +8,37 @@ type Request = GuiRequest extends infer T ? T extends { projectPath: string } ? 
 type Reply = { documents?: GuiDocument[]; document?: GuiDocument; files?: GuiFile[]; previewRevision?: string; configName?: string }
 const layouts = { 'custom-screen': '自定义 Screen', 'option-list': '配置界面', 'hud-overlay': 'HUD 叠层' }
 export function GuiEditor({ projectPath, modId }: { projectPath: string; modId: string }) {
-  const [documents, setDocuments] = useState<GuiDocument[]>([]), [document, setDocument] = useState<GuiDocument>()
-  const [draft, setDraft] = useState<GuiLayout>(() => newGuiLayout(modId)), [selectedId, select] = useState('')
-  const [dirty, setDirty] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState(''), [plan, setPlan] = useState<Reply>()
-  const [simulate, setSimulate] = useState(false), [values, setValues] = useState<Record<string, number | boolean>>({}), [grid, setGrid] = useState(true)
-  const [resolution, setResolution] = useState('1280x720'), [guiScale, setGuiScale] = useState(3), [available, setAvailable] = useState(600)
+  const storageKey = `modcrafting-draft:${currentSession()}:gui:${projectPath}`
+  const [restored] = useState(() => { try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null') as { document?: GuiDocument; draft?: GuiLayout; selectedId?: string; values?: Record<string, number | boolean>; simulate?: boolean; grid?: boolean; resolution?: string; guiScale?: number } | null } catch { return null } })
+  const [documents, setDocuments] = useState<GuiDocument[]>([]), [document, setDocument] = useState<GuiDocument | undefined>(restored?.document)
+  const [draft, setDraft] = useState<GuiLayout>(() => restored?.draft || newGuiLayout(modId)), [selectedId, select] = useState(restored?.selectedId || '')
+  const [dirty, setDirty] = useState(Boolean(restored?.draft)), [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState(''), [plan, setPlan] = useState<Reply>()
+  const [simulate, setSimulate] = useState(restored?.simulate || false), [values, setValues] = useState<Record<string, number | boolean>>(restored?.values || {}), [grid, setGrid] = useState(restored?.grid ?? true)
+  const [resolution, setResolution] = useState(restored?.resolution || '1280x720'), [guiScale, setGuiScale] = useState(restored?.guiScale || 3), [available, setAvailable] = useState(600)
   const [guides, setGuides] = useState<{ guideX?: number; guideY?: number }>({})
   const frame = useRef<HTMLDivElement>(null), drag = useRef<{ id: string; x: number; y: number; element: GuiElement; resize: boolean } | undefined>(undefined)
   const request = (value: Request) => action<Reply>({ operation: 'gui', request: { ...value, projectPath } as GuiRequest })
   const refresh = async () => setDocuments((await request({ action: 'list' })).documents || [])
   async function run(work: () => Promise<void>) { setBusy(true); setError(''); try { await work() } catch (cause) { setError(String(cause)) } finally { setBusy(false) } }
-  useEffect(() => { void run(refresh) }, [projectPath])
+  useEffect(() => {
+    let active = true
+    void run(async () => {
+      const rows = (await request({ action: 'list' })).documents || []
+      if (!active) return
+      setDocuments(rows)
+      if (restored?.document) {
+        const latest = rows.find(value => value.id === restored.document!.id)
+        if (!latest || latest.revision !== restored.document.revision) { setDocument(undefined); setDirty(false); sessionStorage.removeItem(storageKey); setError('草稿没有恢复：界面文件已在其他位置改变。请重新读取后再编辑。') }
+      }
+    })
+    return () => { active = false }
+  }, [projectPath])
+  useEffect(() => { if (dirty) sessionStorage.setItem(storageKey, JSON.stringify({ document, draft, selectedId, values, simulate, grid, resolution, guiScale })); else sessionStorage.removeItem(storageKey) }, [dirty, document, draft, selectedId, values, simulate, grid, resolution, guiScale, storageKey])
   useEffect(() => { if (!frame.current) return; const observer = new ResizeObserver(entries => setAvailable(entries[0].contentRect.width)); observer.observe(frame.current); return () => observer.disconnect() }, [])
   useEffect(() => { if (!dirty) return; const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = '' }; window.addEventListener('beforeunload', warn); return () => window.removeEventListener('beforeunload', warn) }, [dirty])
   const selected = draft.elements.find(element => element.id === selectedId), readonly = !!document && !document.editable
   const validation = guiLayoutSchema.safeParse(draft), issues = validation.success ? [] : validation.error.issues
-  const visuals = useVisuals(projectPath, [...new Set(draft.elements.filter(element => element.type === 'slot').map(element => element.itemId))])
+  const visuals = useVisuals(projectPath, [...new Set(draft.elements.filter(element => element.type === 'slot').map(element => element.itemId))], [...new Set(draft.elements.filter(element => element.type === 'image' && element.texture).map(element => element.texture!))])
   const [windowWidth, windowHeight] = resolution.split('x').map(Number), actualScale = Math.max(1, Math.min(guiScale, Math.floor(windowWidth / 320), Math.floor(windowHeight / 240)))
   const viewport = simulate ? { width: Math.ceil(windowWidth / actualScale), height: Math.ceil(windowHeight / actualScale) } : { width: draft.width, height: draft.height }
   const scale = Math.max(0.15, Math.min(2, available / viewport.width, 480 / viewport.height)), origin = simulate ? guiOrigin(draft, viewport.width, viewport.height) : { x: 0, y: 0 }
@@ -97,7 +112,7 @@ export function GuiEditor({ projectPath, modId }: { projectPath: string; modId: 
         {draft.elements.map(element => <div key={element.id} data-layout-id={element.id} data-element-type={element.type} className={`gui-node gui-node-${element.type} ${!simulate && selectedId === element.id ? 'gui-selected' : ''}`} role={['button', 'toggle'].includes(element.type) ? 'button' : undefined} tabIndex={simulate ? 0 : -1}
           style={{ left: origin.x + element.x, top: origin.y + element.y, width: element.width, height: element.height, color: element.color, opacity: ['label', 'panel'].includes(element.type) ? element.alpha : 1, backgroundColor: element.type === 'panel' ? element.color : undefined, textShadow: element.shadow ? '1px 1px #202020' : 'none' }}
           onPointerDown={event => begin(event, element)} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onClick={() => interact(element)} onKeyDown={event => { if (simulate && ['Enter', ' '].includes(event.key)) { event.preventDefault(); interact(element) } }}>
-          {element.type === 'slot' ? <ItemVisual image={visuals.items?.[element.itemId]} label={element.itemId.split(':')[1]} /> : element.type === 'panel' ? null : element.type === 'slider' && simulate ? <label>{text(element)}<input type="range" min={element.min} max={element.max} step={1} value={Number(currentValue(element))} onChange={event => { const value = Number(event.target.value); setValues(previous => ({ ...previous, [element.id]: value })) }} /></label> : text(element)}
+          {element.type === 'slot' ? <ItemVisual image={visuals.items?.[element.itemId]} label={element.itemId.split(':')[1]} /> : element.type === 'image' ? (visuals.textures?.[element.texture || ''] ? <img className="gui-node-image" src={visuals.textures[element.texture!]!} alt={element.label} draggable={false} /> : <span className="gui-node-image-missing">图片</span>) : element.type === 'panel' ? null : element.type === 'slider' && simulate ? <label>{text(element)}<input type="range" min={element.min} max={element.max} step={1} value={Number(currentValue(element))} onChange={event => { const value = Number(event.target.value); setValues(previous => ({ ...previous, [element.id]: value })) }} /></label> : text(element)}
           {!simulate && selectedId === element.id && <span className="gui-resize" aria-label="调整元素尺寸" onPointerDown={event => begin(event, element, true)} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />}
         </div>)}
         {!simulate && guides.guideX !== undefined && <i className="gui-guide gui-guide-x" style={{ left: guides.guideX }} />}{!simulate && guides.guideY !== undefined && <i className="gui-guide gui-guide-y" style={{ top: guides.guideY }} />}
@@ -111,6 +126,7 @@ export function GuiEditor({ projectPath, modId }: { projectPath: string; modId: 
           {selected.type === 'toggle' && <label><input type="checkbox" aria-label="界面开关默认开启" checked={selected.checked} onChange={event => patch(selected, { checked: event.target.checked })} />默认开启</label>}
           {selected.type === 'button' && <><label>点击行为<select aria-label="界面按钮行为" value={selected.action} onChange={event => patch(selected, { action: event.target.value as GuiElement['action'] })}><option value="close">关闭界面</option><option value="reset">恢复本布局默认值</option><option value="increment">递增指定滑块</option></select></label>{selected.action === 'increment' && <label>目标滑块<select aria-label="界面按钮目标" value={selected.target} onChange={event => patch(selected, { target: event.target.value })}><option value="">选择滑块</option>{draft.elements.filter(element => element.type === 'slider').map(element => <option value={element.id} key={element.id}>{element.id}</option>)}</select></label>}</>}
           {selected.type === 'slot' && <label>展示物品 ID<input aria-label="界面展示物品" value={selected.itemId} onChange={event => patch(selected, { itemId: event.target.value })} /></label>}
+          {selected.type === 'image' && <label>图片纹理 ID<input aria-label="界面图片纹理" placeholder="mymod:gui/icon" value={selected.texture || ''} onChange={event => patch(selected, { texture: event.target.value })} /><small className="muted">在“纹理”工作区绘制并保存，例如 mymod:gui/health_bar；也可以在内容工作区绘制物品图标。</small></label>}
         </div>}
       </div>
       {issues.length > 0 && <p role="alert" className="error">{issues.map(issue => issue.path.join('.') + '：' + issue.message).join('；')}</p>}

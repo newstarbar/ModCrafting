@@ -1,6 +1,20 @@
 # 归档索引
 
-- [2026-10-16] [Qoder 国际版原生插件接入](./2026-10-16-qoder-native-plugin.md) — 两份 Skill、三个命令与 22 工具 MCP 统一打包，官方用户级安装及真实桌面发现通过，保留模型聊天验收边界。触发：修改插件分发流程自动归档。
+- [2026-11-23] [整合包创作、分级改造与三栏工作台](./2026-11-23-modpack-authoring-and-tiered-transform.md) — 双源发现/底座/求解/锁/`.mrpack`+Prism 导出、桥接工程、L1–L4 许可证门与审计、三栏 shell 与实例 scope；366/366 回归、43 工具冒烟通过，真实网络/编译/实机未验收。触发：大功能自动归档。
+
+- [2026-11-16] [多渠道安装与分发](./2026-11-16-installer-distribution.md) — 零依赖 CLI（15 宿主适配）、`bundle.json` 单一运行时契约、npm 三包、MCP/Skills/Offline 三类新 Release 资产、GitHub 与 QQ 群一句话安装；57 项 CLI 测试与分发相关回归通过，真实 `npx github:` 待干净 runner 冒烟。触发：大功能自动归档。
+
+- [2026-11-08] [WorkBuddy 生态适配](./2026-11-08-workbuddy-adapter.md) — 插件包 + 专家包双形态、Hooks 三件套（会话预热/会话守卫/输出瘦身）、`ui://` 内联卡片、工作台走宿主内置浏览器、`--plan` 无头回归；三宿主 36 工具零回归，内联卡片与专家市场待真实宿主验收。触发：新增宿主与主流程调整自动归档。
+
+- [2026-10-26] [AI 3D 体素模型专项功能](./2026-10-26-ai-voxel-model.md) — `fabric_voxel_workspace` 语义体素 DSL + 确定性编译（贪心网格/图集/PNG）+ Three.js 体素画布；方块/物品首轮闭环；128/131 回归（3 项为既有无关失败）。触发：大功能自动归档。
+
+- [2026-10-26] [知识库随工程存放](./2026-10-26-project-knowledge-storage.md) — 四个知识工具与工作区校验支持 projectPath，知识资源默认存入工程 `.modcrafting/`，后端目录兜底；122/123 回归（1 项为既有未跟踪残留）。触发：主流程存储位置变更自动归档。
+
+- [2026-10-19] [Fabric Plugin GitHub Actions 与 Release 规则](./2026-10-19-plugin-github-release.md) — 将 CI 改为当前插件与工作台验证；按版本 tag 构建 Observer V2、Qoder 桌面 ZIP 和跨宿主发布包，显式校验分支/版本并保留旧 Desktop Release 历史。
+
+- [2026-10-18] [测试实例准备、任务会话隔离与工作台重排](./2026-10-18-test-session-workbench.md) — session 配置和归属、真实首次启动自动进专用世界、Agent 推荐的单工作区及窄屏导航；插件 114/114 回归与首次启动真实玩法验收。触发：运行时、Agent 行为及工作台流程大改自动归档。
+
+- [2026-10-18] [Qoder 实测问题的整链修复](./2026-10-18-qoder-experience-repair.md) — 配套桥接组件随包、Java/缓存一致性、按需资源、浏览器工程定位与通俗引导；113 项回归及真实游戏 2 正例/2 反例匹配。触发：复杂修复与交付流程调整自动归档。
 
 - [2026-10-16] [Core/MCP 重构分支交付](./2026-10-16-core-mcp-git-delivery.md) — Git 导出/共享 Store 复建、提交范围与草稿 PR 边界；统一 CSS 行尾以稳定 bundle 哈希。触发：构建修正自动归档。
 
