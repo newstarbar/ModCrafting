@@ -8,6 +8,7 @@
 - `plugins/modcrafting-fabric/`：MCP 服务、工具 Schema、浏览器服务和工作台入口。
 - `packages/modcrafting-view/`：React 浏览器工作台；不要引入另一套 UI 框架。
 - `packages/modcrafting-cli/`：多宿主安装器（`bin` + `lib` + `test`）。零运行时依赖、无构建产物；不要给它加 `prepare` 脚本或 `dist/` 目录，否则 `npx github:` 会失败或打包漏文件。
+- `plugins/modcrafting-agent-packs/`：各宿主 Agent Pack 的手写模板；共享 bundle 与 skills 由 `scripts/hosts/stage-agent-packs.mjs` 注入。
 - `bridge-mod/`：Minecraft 1.21.4 Observer V2。
 - `scripts/bench/`、`scripts/plugin/`：测试夹具、构建、候选包和宿主分发。
 - 详细接口见 [`docs/architecture.md`](docs/architecture.md) 与 [`docs/core-contracts.md`](docs/core-contracts.md)。
@@ -22,6 +23,10 @@ pnpm test
 pnpm run plugin:smoke
 pnpm run cli:test
 pnpm run cli:pack:check
+pnpm run hosts:matrix
+pnpm run hosts:check
+pnpm run agent-packs:stage
+pnpm run agent-packs:validate
 pnpm run candidate:build
 pnpm run plugin:qoder -- --source ABSOLUTE_CANDIDATE_PLUGIN_DIR
 ```

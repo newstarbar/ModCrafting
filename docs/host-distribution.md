@@ -5,7 +5,7 @@ Core/MCP bundle 与 Skills 在各宿主之间复用；宿主清单和安装机�
 | 路径 | 谁改宿主配置 | 覆盖宿主 |
 |---|---|---|
 | Stage 脚本（`plugin:stage` / `host:stage` / `workbuddy:stage` / `plugin:qoder`） | **不改**，只生成目录或 ZIP | Codex、Claude Code、Qoder、WorkBuddy |
-| 安装器（`modcrafting install`） | **默认直写**，写前 `.bak`、幂等、只动自己的键 | 15 个宿主，见 [安装指南](install.md) |
+| 安装器（`modcrafting install`） | **默认直写**，写前 `.bak`、幂等、只动自己的键 | 26 个具名宿主 + generic，见 [安装指南](install.md) |
 
 ## 宿主清单
 
@@ -17,6 +17,31 @@ Core/MCP bundle 与 Skills 在各宿主之间复用；宿主清单和安装机�
 | WorkBuddy | `.codebuddy-plugin/plugin.json` + `.mcp.json` | Skills、commands、agents、hooks、内联卡片、专家包 | `workbuddy:stage` |
 | Cursor / OpenCode / Pi / Trae / Copilot / Kimi / Devin CLI / Devin Desktop | 无仓库内插件清单 | Skills（Kimi 未验证） | `modcrafting install --host <id>` |
 | DeepSeek Harness | 无仓库内插件清单 | 官方插件机制 | `dsh plugin --profile web add github:newstarbar/ModCrafting` |
+
+## Agent Packs
+
+`ModCrafting-Agent-Packs-<tag>.zip` 覆盖 11 个宿主，默认输出到 `temp/agent-packs/`。每个包都带共享 bundle、三份 Skills、`pack.json` 与安装说明：
+
+| Pack | 宿主 | 形态 |
+|---|---|---|
+| `gemini-cli` | Gemini CLI | 可安装扩展（`gemini extensions install <目录>`） |
+| `qwen-code` | Qwen Code | 可安装扩展（`qwen extensions install <目录>`） |
+| `kiro` | Kiro | Power（Kiro > Powers > Add Power from Local Path） |
+| `amazon-q` | Amazon Q Developer CLI | starter |
+| `goose` | Goose | starter |
+| `crush` | Crush | starter |
+| `cline` | Cline | starter |
+| `roo-code` | Roo Code | starter |
+| `junie` | Junie | starter |
+| `zed` | Zed | starter |
+| `warp` | Warp | starter |
+
+```powershell
+pnpm run agent-packs:stage      # 从已 stage 的 bundle 生成 temp/agent-packs
+pnpm run agent-packs:validate   # 校验结构、文件哈希与路径边界，不登录宿主
+```
+
+校验只证明包结构与内容一致，不代表已在真实宿主会话中安装或调用。
 
 ## WorkBuddy 插件包 + 专家包
 
