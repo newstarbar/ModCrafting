@@ -91,7 +91,7 @@ Cursor、Trae、Devin Desktop、WorkBuddy、CodeBuddy、Qoder、Pi 由图形界�
 |---|---|
 | Codex | 仓库 `.agents/plugins/marketplace.json`；或 Release 里的 Multi-Host ZIP |
 | Claude Code | `.claude-plugin/marketplace.json`；或 `claude --plugin-url <Release ZIP URL>` |
-| Qoder | 下载 `ModCrafting-Fabric-Qoder-Plugin-<tag>.zip`，在扩展面板导入 |
+| Qoder | 下载 `ModCrafting-Qoder-Plugin-<tag>.zip`，在扩展面板导入 |
 | WorkBuddy / CodeBuddy | `codebuddy --plugin-dir <插件目录>`（插件包由 `pnpm run workbuddy:stage` 生成） |
 | DeepSeek Harness | `dsh plugin --profile web add github:newstarbar/ModCrafting` |
 

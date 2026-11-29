@@ -7,8 +7,12 @@ export function releaseAssetUrl(tag, asset) {
   return `${RELEASE_BASE.replace(/\/$/, '')}/${tag}/${asset}`
 }
 
-export function releaseSumsUrl(tag) {
-  return releaseAssetUrl(tag, `ModCrafting-Fabric-SHA256SUMS-${tag}.txt`)
+/** Canonical name first, then the Fabric-prefixed name used by releases up to v0.2.4. */
+export function releaseSumsUrls(tag) {
+  return [
+    releaseAssetUrl(tag, `ModCrafting-SHA256SUMS-${tag}.txt`),
+    releaseAssetUrl(tag, `ModCrafting-Fabric-SHA256SUMS-${tag}.txt`)
+  ]
 }
 
 export function parseSums(text) {
