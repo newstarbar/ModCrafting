@@ -25,6 +25,16 @@ const entry = (overrides: Partial<{ entryId: string; fileName: string }> = {}) =
   enabled: true
 })
 
+const locked = (entryId: string, origin?: 'declared' | 'dependency') => ({
+  entryId,
+  fileName: `${entryId}.jar`,
+  downloadUrl: `https://cdn.modrinth.com/${entryId}.jar`,
+  hashes: { sha1: 'b'.repeat(40) },
+  dependencies: [],
+  license: { id: 'MIT', redistributable: true },
+  ...(origin ? { origin } : {})
+})
+
 test('a new manifest starts with the baseline selected but no entries', () => {
   const manifest = emptyPackManifest({ name: 'Sky Pack', targetId: 'fabric@1.21.4' })
   assert.equal(manifest.schemaVersion, 1)
@@ -67,6 +77,9 @@ test('lockfile records enough to reproduce a pack offline', () => {
   // A local-only entry cannot be reproduced, and saying so is part of the contract.
   assert.equal(packLockSchema.safeParse({ ...lock, entries: [{ ...pinned.entries[0], downloadUrl: null }] }).success, true)
   assert.equal(packLockSchema.safeParse({ ...lock, entries: [{ ...pinned.entries[0], downloadUrl: 'not-a-url' }] }).success, false)
+  // Origin distinguishes a declared entry from the solver's dependency closure.
+  assert.equal(packLockSchema.safeParse({ ...lock, entries: [{ ...pinned.entries[0], origin: 'dependency' }] }).success, true)
+  assert.equal(packLockSchema.safeParse({ ...lock, entries: [{ ...pinned.entries[0], origin: 'stale' }] }).success, false)
 })
 
 test('drift between manifest and lockfile is reported both ways', () => {
@@ -76,6 +89,20 @@ test('drift between manifest and lockfile is reported both ways', () => {
   assert.deepEqual(lockDrift(manifest, lock), { missingInLock: ['lithium'], extraInLock: [] })
   assert.deepEqual(lockDrift({ ...manifest, entries: [] }, lock), { missingInLock: [], extraInLock: ['sodium'] })
   assert.deepEqual(lockDrift(manifest, lock).missingInLock.length + lockDrift(manifest, lock).extraInLock.length, 1)
+})
+
+test('solver-added dependencies are not drift, but a removed declaration is', () => {
+  const manifest = { ...emptyPackManifest({ name: 'P', targetId: 'fabric@1.21.4' }), entries: [entry()] }
+  const lock = {
+    ...emptyPackLock('fabric@1.21.4', '2026-11-29T00:00:00.000Z'),
+    entries: [locked('sodium', 'declared'), locked('fabric-api', 'dependency')]
+  }
+
+  assert.deepEqual(lockDrift(manifest, lock), { missingInLock: [], extraInLock: [] })
+  assert.deepEqual(lockDrift({ ...manifest, entries: [] }, lock), { missingInLock: [], extraInLock: ['sodium'] })
+  // A legacy lock without an origin is treated as declared, never as a dependency.
+  const legacy = { ...lock, entries: [locked('sodium'), locked('fabric-api')] }
+  assert.deepEqual(lockDrift({ ...manifest, entries: [] }, legacy), { missingInLock: [], extraInLock: ['fabric-api', 'sodium'] })
 })
 
 test('the shipped baseline profile is valid and covers the three groups', () => {

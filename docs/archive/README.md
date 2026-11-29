@@ -1,5 +1,7 @@
 # 归档索引
 
+- [2026-11-29] [整合包依赖闭包导出修复](./2026-11-29-modpack-dependency-closure-export.md) — 锁条目增加 declared/dependency 来源，drift 不再把 solver 补出的必需依赖判成过期，导出自动带上依赖闭包；398/398 回归、真实 Modrinth 10 模组/12 文件 `.mrpack` 验证通过。触发：主流程修复自动归档。
+
 - [2026-11-23] [整合包创作、分级改造与三栏工作台](./2026-11-23-modpack-authoring-and-tiered-transform.md) — 双源发现/底座/求解/锁/`.mrpack`+Prism 导出、桥接工程、L1–L4 许可证门与审计、三栏 shell 与实例 scope；366/366 回归、43 工具冒烟通过，真实网络/编译/实机未验收。触发：大功能自动归档。
 
 - [2026-11-16] [多渠道安装与分发](./2026-11-16-installer-distribution.md) — 零依赖 CLI（15 宿主适配）、`bundle.json` 单一运行时契约、npm 三包、MCP/Skills/Offline 三类新 Release 资产、GitHub 与 QQ 群一句话安装；57 项 CLI 测试与分发相关回归通过，真实 `npx github:` 待干净 runner 冒烟。触发：大功能自动归档。

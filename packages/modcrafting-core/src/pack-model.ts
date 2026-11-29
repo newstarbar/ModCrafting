@@ -94,6 +94,17 @@ export const lockedDependencySchema = z.object({
 }).strict()
 export type LockedDependency = z.infer<typeof lockedDependencySchema>
 
+/**
+ * Why a lock entry exists.
+ *
+ * `declared` entries come from `pack.json`; `dependency` entries were closed by
+ * the solver because an enabled entry requires them. The distinction is what lets
+ * export include the required closure without mistaking a removed declaration for
+ * a dependency, or a dependency for a stale lock.
+ */
+export const lockEntryOrigins = ['declared', 'dependency'] as const
+export type LockEntryOrigin = (typeof lockEntryOrigins)[number]
+
 export const lockedEntrySchema = z.object({
   entryId: z.string().min(1),
   fileName: z.string().min(1),
@@ -101,6 +112,8 @@ export const lockedEntrySchema = z.object({
   registry: z.enum(registryIds).optional(),
   projectId: z.string().min(1).max(128).optional(),
   versionId: z.string().min(1).max(128).optional(),
+  /** Absent on locks written before 2026-11-29; those are treated as `declared`. */
+  origin: z.enum(lockEntryOrigins).optional(),
   /** Where the bytes come from. `null` means "present locally only", which cannot be reproduced. */
   downloadUrl: z.string().url().nullable(),
   hashes: z.object({
@@ -422,12 +435,22 @@ export function baselineSlugs(groups: readonly BaselineGroup[]): Array<{ slug: s
 
 export const loaderIdSchema = z.enum(loaderIds)
 
-/** Entries a manifest declares but a lockfile does not have (or vice versa). */
+/**
+ * Entries a manifest declares but a lockfile does not have, or lock entries that
+ * no longer belong to the pack.
+ *
+ * `origin: 'dependency'` entries are the solver's required closure, not stale
+ * declarations, so they are not drift. A removed declaration still is: its lock
+ * entry has `origin: 'declared'` (or no origin on a legacy lock).
+ */
 export function lockDrift(manifest: PackManifest, lock: PackLock): { missingInLock: string[]; extraInLock: string[] } {
   const declared = new Set(manifest.entries.map((entry: PackEntry) => entry.entryId))
   const locked = new Set(lock.entries.map((entry) => entry.entryId))
+  const extra = lock.entries
+    .filter((entry) => entry.origin !== 'dependency' && !declared.has(entry.entryId))
+    .map((entry) => entry.entryId)
   return {
     missingInLock: [...declared].filter((id) => !locked.has(id)).sort(),
-    extraInLock: [...locked].filter((id) => !declared.has(id)).sort()
+    extraInLock: [...new Set(extra)].sort()
   }
 }

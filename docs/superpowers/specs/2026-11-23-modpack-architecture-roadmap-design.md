@@ -2,7 +2,7 @@
 
 - 日期：2026-11-23
 - 分支：`release`
-- 状态：已实现 M0–M6（2026-11-23）；验收记录见 `docs/archive/2026-11-23-modpack-authoring-and-tiered-transform.md`
+- 状态：已实现 M0–M6（2026-11-23）；验收记录见 `docs/archive/2026-11-23-modpack-authoring-and-tiered-transform.md`。2026-11-29 修复 solve→export 的依赖闭包导出，见 `docs/archive/2026-11-29-modpack-dependency-closure-export.md`。
 - 相关：`packages/modcrafting-core/src/pack-model.ts`、`workspace-model.ts`、`packages/modcrafting-view/src/shell/`
 
 ## 1. 产品边界

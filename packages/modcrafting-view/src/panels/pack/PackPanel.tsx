@@ -210,6 +210,7 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly }: { worksp
 
   const entries = workspace?.manifest.entries ?? []
   const lockEntries = workspace?.lock?.entries ?? []
+  const dependencyEntries = lockEntries.filter((entry) => entry.origin === 'dependency')
   const drift = workspace?.drift
   const drifted = Boolean(drift && (drift.missingInLock.length > 0 || drift.extraInLock.length > 0))
 
@@ -255,6 +256,7 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly }: { worksp
       })}</tbody>
     </table>
     {entries.length === 0 && <p className="muted">清单还没有条目。到“通用底座”装配优化/操作模组，或到“发现模组”搜索社区模组；加入后会出现在这里。</p>}
+    {dependencyEntries.length > 0 && <p className="muted">锁文件还包含 {dependencyEntries.length} 条必需依赖，导出时会自动加入：{dependencyEntries.map((entry) => entry.entryId).join('、')}。</p>}
 
     {workspace!.lock?.warnings.length ? <details className="pack-warnings"><summary>锁文件警告 · {workspace!.lock.warnings.length}</summary><ul>{workspace!.lock.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></details> : null}
 

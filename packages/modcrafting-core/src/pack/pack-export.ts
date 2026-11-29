@@ -7,16 +7,19 @@
  * license allows redistribution. Neither path downloads mods, and neither inlines
  * bytes it has no right to redistribute.
  *
- * Export refuses to run from a stale lock. A lock that no longer matches
- * `pack.json` would produce a package that disagrees with the workspace, which is
- * worse than a failed export.
+ * The manifest decides which declared entries are enabled; the solver's required
+ * dependency closure is recorded only in the lock. Export includes both, so a
+ * pack is not silently missing a library it needs. A lock entry that is neither
+ * enabled in the manifest nor a solver-added dependency means the lock predates an
+ * edit, and export refuses it rather than shipping a package that disagrees with
+ * the workspace.
  */
 
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { PACK_LOCK_FILE } from '../pack-model.ts'
 import type { LockedEntry, PackLock } from '../pack-model.ts'
-import type { EntrySide, PackEntry } from '../workspace-model.ts'
+import type { EntrySide } from '../workspace-model.ts'
 import type { LoaderId } from '../version/schema.ts'
 import { parseTargetId, resolveTarget } from '../version/targets.ts'
 import { safeEntryFileName } from './pack-entry.ts'
@@ -109,14 +112,15 @@ function mrpackEnvironment(side: EntrySide | undefined): { client: string; serve
 }
 
 /**
- * The lock is the source of truth for bytes and versions, but the manifest is the
- * source of truth for inclusion. A disagreement in file name or target means the
- * lock predates an edit, so exporting would ship the wrong jar.
+ * The lock is the source of truth for bytes and versions. The manifest says which
+ * declared entries are enabled; the lock adds the solver's required-dependency
+ * closure. A disagreement in file name or target means the lock predates an edit,
+ * so exporting would ship the wrong jar.
  */
-function assertLockFresh(workspace: PackWorkspace): { lock: PackLock; manifestEntries: PackEntry[] } {
+function assertLockFresh(workspace: PackWorkspace): { lock: PackLock; entries: LockedEntry[] } {
   const { lock, manifest } = workspace
   if (!lock) {
-    fail('PACK_LOCK_MISSING', `还没有 ${PACK_LOCK_FILE}。先求解（modcrafting_pack_solve）生成锁文件，再导出。`)
+    fail('PACK_LOCK_MISSING', `还没有 ${PACK_LOCK_FILE}。先调用 modcrafting_pack_workspace 的 solve 生成锁文件，再导出。`)
   }
   if (lock.targetId !== manifest.targetId) {
     fail('PACK_LOCK_STALE', `锁文件的目标是 ${lock.targetId}，清单已经把目标改为 ${manifest.targetId}。请重新求解后再导出。`)
@@ -129,15 +133,21 @@ function assertLockFresh(workspace: PackWorkspace): { lock: PackLock; manifestEn
     fail('PACK_LOCK_STALE', `锁文件与清单不一致（${detail}）。请重新求解后再导出。`)
   }
   const lockedById = new Map(lock.entries.map((entry) => [entry.entryId, entry]))
-  const enabled = manifest.entries.filter((entry) => entry.enabled)
-  for (const entry of enabled) {
+  const included = new Map<string, LockedEntry>()
+  for (const entry of manifest.entries.filter((entry) => entry.enabled)) {
     const locked = lockedById.get(entry.entryId)
     if (!locked) fail('PACK_LOCK_STALE', `清单条目 ${entry.entryId} 不在锁文件里。请重新求解后再导出。`)
     if (locked.fileName !== entry.fileName) {
       fail('PACK_LOCK_STALE', `清单条目 ${entry.entryId} 的文件名已从 ${locked.fileName} 改为 ${entry.fileName}。请重新求解后再导出。`)
     }
+    included.set(locked.entryId, locked)
   }
-  return { lock, manifestEntries: enabled }
+  // Required dependencies are in the lock but not in the manifest by design;
+  // they belong to the exported pack, otherwise the launcher would miss a library.
+  for (const entry of lock.entries) {
+    if (entry.origin === 'dependency') included.set(entry.entryId, entry)
+  }
+  return { lock, entries: [...included.values()] }
 }
 
 interface OverrideFile {
@@ -183,17 +193,14 @@ interface ExportPayload {
   warnings: string[]
 }
 
-function selectEntries(manifestEntries: readonly PackEntry[], lock: PackLock, warnings: string[]): ExportPayload {
-  const lockedById = new Map(lock.entries.map((entry) => [entry.entryId, entry]))
+function selectEntries(candidates: readonly LockedEntry[], warnings: string[]): ExportPayload {
   const entries: LockedEntry[] = []
-  for (const entry of manifestEntries) {
-    const locked = lockedById.get(entry.entryId)
-    if (!locked) continue
+  for (const locked of candidates) {
     if (!safeEntryFileName(locked.fileName)) {
-      fail('EXPORT_ENTRY_UNSAFE', `条目 ${entry.entryId} 的文件名 ${locked.fileName} 不能作为包内 jar 名。请修正清单后重新求解。`)
+      fail('EXPORT_ENTRY_UNSAFE', `条目 ${locked.entryId} 的文件名 ${locked.fileName} 不能作为包内 jar 名。请修正清单后重新求解。`)
     }
     if (!locked.license.redistributable) {
-      warnings.push(`${entry.entryId} 的许可证（${locked.license.id}）不允许再分发，导出只写官方下载引用，不内联字节。`)
+      warnings.push(`${locked.entryId} 的许可证（${locked.license.id}）不允许再分发，导出只写官方下载引用，不内联字节。`)
     }
     entries.push(locked)
   }
@@ -382,11 +389,11 @@ function writePrism(input: {
 
 export function exportPack(input: PackExportInput): PackExportResult {
   const workspace = loadPackWorkspace(input.root)
-  const { lock, manifestEntries } = assertLockFresh(workspace)
+  const { entries: exportEntries } = assertLockFresh(workspace)
   const outputDir = resolveOutputDir(workspace.path, input.outputDir)
   const { loader, minecraft, loaderVersion } = loaderVersionFor(workspace.manifest.targetId, input.loaderVersion)
   const warnings: string[] = []
-  const { entries } = selectEntries(manifestEntries, lock, warnings)
+  const { entries } = selectEntries(exportEntries, warnings)
   const overrides = collectOverrides(workspace.path, warnings)
   const generatedAt = input.generatedAt ?? new Date().toISOString()
   const baseName = `${slugOf(workspace.manifest.name, 'pack')}-${workspace.manifest.version}`
