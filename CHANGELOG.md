@@ -4,7 +4,7 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
-## [Unreleased]
+## [0.2.4] - 2026-11-29
 
 多平台 / 多版本能力与证据链修复：目标矩阵覆盖 10 个 Minecraft 里程碑 × Fabric / NeoForge / Forge，构建证据、运行时与内容工作区按目标 fail closed。
 
@@ -113,7 +113,8 @@ tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Win
 
 `v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
 
-[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.3...release
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.4...release
+[0.2.4]: https://github.com/newstarbar/ModCrafting/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/newstarbar/ModCrafting/compare/v0.2.1...v0.2.3
 [0.2.1]: https://github.com/newstarbar/ModCrafting/compare/v0.1.8...v0.2.1
 [0.1.8]: https://github.com/newstarbar/ModCrafting/commits/v0.1.8

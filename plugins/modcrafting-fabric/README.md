@@ -2,7 +2,7 @@
 
 面向 Qoder、Codex 等外部 Agent 的多加载器 Minecraft MCP 插件（Fabric 1.21.4 为主线，支持 NeoForge / Forge 工程与 item/block/food 内容生成）。Agent 负责交流、规划与源码编辑；ModCrafting 提供工程检查、知识查询、内容/配方/界面工作台、构建、Minecraft 启动准备和游戏内测试。
 
-当前插件版本：**0.2.3**。运行环境不依赖 Electron；默认验证目标 `fabric@1.21.4` 需要 JDK 21，其他目标按能力表使用 JDK 17 / 21 / 25；工程需提供 Gradle Wrapper。JDK 不可用时可用 `modcrafting_toolchain` 指定已有 JDK，无需重启 Qoder。Qoder 的 ZIP 安装方式见仓库 [Qoder 使用指南](../../docs/qoder-user-guide.md)。
+当前插件版本：**0.2.4**。运行环境不依赖 Electron；默认验证目标 `fabric@1.21.4` 需要 JDK 21，其他目标按能力表使用 JDK 17 / 21 / 25；工程需提供 Gradle Wrapper。JDK 不可用时可用 `modcrafting_toolchain` 指定已有 JDK，无需重启 Qoder。Qoder 的 ZIP 安装方式见仓库 [Qoder 使用指南](../../docs/qoder-user-guide.md)。
 
 ## 本插件提供什么
 
