@@ -229,7 +229,7 @@
 - 重启：重启 VS Code，或在 Cline 的 MCP 面板重新加载
 - 官方文档：https://docs.cline.bot/mcp/configuring-mcp-servers
 - 原生包：有（随发布包提供）
-- 注意：~/.cline 是当前根目录，MCP 配置在 data/settings 下；VS Code / Insiders / VSCodium 的旧 globalStorage 配置仅作回退；workflows 不替换 $ARGUMENTS，命令正文用自然语言说明参数
+- 注意：~/.cline 是当前根目录，MCP 配置在 data/settings 下；绝对 CLINE_DIR / CLINE_DATA_DIR / CLINE_MCP_SETTINGS_PATH 覆盖优先，不再回退旧 globalStorage；VS Code / Insiders / VSCodium 的旧 globalStorage 配置仅作回退；workflows 不替换 $ARGUMENTS，命令正文用自然语言说明参数
 
 ### Roo Code (`roo`)
 

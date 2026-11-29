@@ -119,6 +119,10 @@ test('cline pack carries Markdown workflows without argument substitution', asyn
     assert.doesNotMatch(text, /argument-hint/)
     assert.ok(pack.files[relative], `manifest missing ${relative}`)
   }
+  const build = await readFile(path.join(f.output, 'cline', '.cline', 'workflows', 'mc-build.md'), 'utf8')
+  assert.ok(build.includes('优先使用 本次消息中说明的工程路径或需求，否则使用当前工作目录'))
+  const inspect = await readFile(path.join(f.output, 'cline', '.cline', 'workflows', 'mc-inspect.md'), 'utf8')
+  assert.ok(inspect.includes('使用 本次消息中说明的工程路径或需求；省略时使用当前工作目录'))
   assert.equal(Object.keys(pack.files).filter((file) => file.startsWith('.cline/workflows/')).length, 3)
   validateAgentPacks(f.output)
 })

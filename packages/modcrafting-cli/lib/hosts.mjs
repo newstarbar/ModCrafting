@@ -71,6 +71,21 @@ export function clineDataRoot(ctx) {
   return path.join(clineRoot(ctx), 'data')
 }
 
+/** An absolute `CLINE_MCP_SETTINGS_PATH` replaces the MCP settings file itself. */
+export function clineMcpSettingsPath(ctx) {
+  const configured = ctx.env?.CLINE_MCP_SETTINGS_PATH
+  if (configured && path.isAbsolute(configured)) return path.resolve(configured)
+  return path.join(clineDataRoot(ctx), 'settings', 'cline_mcp_settings.json')
+}
+
+/** Any absolute Cline override is authoritative; legacy globalStorage must not win. */
+export function clineHasExplicitOverride(ctx) {
+  return ['CLINE_MCP_SETTINGS_PATH', 'CLINE_DIR', 'CLINE_DATA_DIR'].some((name) => {
+    const value = ctx.env?.[name]
+    return typeof value === 'string' && path.isAbsolute(value)
+  })
+}
+
 /** Cline and Roo Code are VS Code extensions; older installs keep MCP in globalStorage. */
 function vscodeGlobalStorageDirs(ctx, extension) {
   return ['Code', 'Code - Insiders', 'VSCodium'].map((flavor) =>
@@ -84,9 +99,15 @@ export function junieHome(ctx) {
   return path.join(ctx.home, '.junie')
 }
 
-/** Zed uses `%APPDATA%\Zed` on Windows and the XDG config directory elsewhere. */
+/**
+ * Zed uses `%APPDATA%\Zed` on Windows. macOS and Linux both follow
+ * `$XDG_CONFIG_HOME/zed`, defaulting to `~/.config/zed` even on macOS.
+ */
 export function zedConfigDir(ctx) {
-  return ctx.platform === 'win32' ? path.join(ctx.appData, 'Zed') : path.join(ctx.configHome, 'zed')
+  if (ctx.platform === 'win32') return path.join(ctx.appData, 'Zed')
+  const configured = ctx.env?.XDG_CONFIG_HOME
+  const configHome = configured && path.isAbsolute(configured) ? path.resolve(configured) : path.join(ctx.home, '.config')
+  return path.join(configHome, 'zed')
 }
 
 export const HOSTS = [
@@ -559,9 +580,18 @@ export const HOSTS = [
     docsUrl: 'https://docs.cline.bot/mcp/configuring-mcp-servers',
     status: 'documented',
     restartHint: '重启 VS Code，或在 Cline 的 MCP 面板重新加载',
-    detect: { env: ['CLINE_DIR', 'CLINE_DATA_DIR', 'CLINE_MCP_SETTINGS_PATH'], paths: (ctx) => [clineRoot(ctx), ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev')] },
+    detect: {
+      env: ['CLINE_DIR', 'CLINE_DATA_DIR', 'CLINE_MCP_SETTINGS_PATH'],
+      paths: (ctx) => {
+        const candidates = [clineRoot(ctx), ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev')]
+        const configured = ctx.env?.CLINE_MCP_SETTINGS_PATH
+        if (configured && path.isAbsolute(configured)) candidates.push(path.dirname(path.resolve(configured)))
+        return candidates
+      }
+    },
     quirks: [
       '~/.cline 是当前根目录，MCP 配置在 data/settings 下',
+      '绝对 CLINE_DIR / CLINE_DATA_DIR / CLINE_MCP_SETTINGS_PATH 覆盖优先，不再回退旧 globalStorage',
       'VS Code / Insiders / VSCodium 的旧 globalStorage 配置仅作回退',
       'workflows 不替换 $ARGUMENTS，命令正文用自然语言说明参数'
     ],
@@ -569,10 +599,14 @@ export const HOSTS = [
       mcp: {
         kind: 'json',
         entryShape: 'mcpServers',
-        paths: (ctx) => [
-          path.join(clineDataRoot(ctx), 'settings', 'cline_mcp_settings.json'),
-          ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev').map((directory) => path.join(directory, 'settings', 'cline_mcp_settings.json'))
-        ],
+        paths: (ctx) => {
+          const primary = clineMcpSettingsPath(ctx)
+          if (clineHasExplicitOverride(ctx)) return [primary]
+          return [
+            primary,
+            ...vscodeGlobalStorageDirs(ctx, 'saoudrizwan.claude-dev').map((directory) => path.join(directory, 'settings', 'cline_mcp_settings.json'))
+          ]
+        },
         rootKey: ['mcpServers'],
         createParents: false,
         entry: (ctx) => stdioEntry(ctx)

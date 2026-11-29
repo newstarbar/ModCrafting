@@ -13,13 +13,13 @@ export const COMMAND_TEMPLATES = [
     name: 'mc-inspect',
     description: '检查模组工程并打开可视化工作台。',
     argumentHint: '工程路径（可省略，使用当前工作目录）',
-    prompt: '按 modcrafting-start 的沟通约定执行。使用 $ARGUMENTS 中的工程路径；省略时使用当前工作目录，只有无法确定时才问。检查环境和工程，调用 modcrafting_open_workbench 打开同一后端的工作台；空目录先打开不带 projectPath 的介绍页，说明可以新建模组。用普通中文简短说明当前能否开始、需要处理的实际问题和下一步，附可点击链接。此命令不编辑工程、不下载资料、不构建、不启动游戏、不执行 Git 操作。'
+    prompt: '按 modcrafting-start 的沟通约定执行。使用 $ARGUMENTS；省略时使用当前工作目录，只有无法确定时才问。检查环境和工程，调用 modcrafting_open_workbench 打开同一后端的工作台；空目录先打开不带 projectPath 的介绍页，说明可以新建模组。用普通中文简短说明当前能否开始、需要处理的实际问题和下一步，附可点击链接。此命令不编辑工程、不下载资料、不构建、不启动游戏、不执行 Git 操作。'
   },
   {
     name: 'mc-build',
     description: '打包当前模组并说明结果。',
     argumentHint: '工程路径（可省略）',
-    prompt: '按 modcrafting-start 的沟通约定执行。优先使用 $ARGUMENTS 路径，否则使用当前工作目录。检查环境和 fabric_validate，再执行 fabric_build_start(task="build")，通过 fabric_job_status 等待真实结束；任务编号不等于成功。首次下载前说明网络和实际缓存位置，遵循用户授权与宿主策略。成功后用普通中文给出模组产物位置；失败时解释原因与下一步，详细日志按需提供。不自动修改代码、启动游戏或发布。'
+    prompt: '按 modcrafting-start 的沟通约定执行。优先使用 $ARGUMENTS，否则使用当前工作目录。检查环境和 fabric_validate，再执行 fabric_build_start(task="build")，通过 fabric_job_status 等待真实结束；任务编号不等于成功。首次下载前说明网络和实际缓存位置，遵循用户授权与宿主策略。成功后用普通中文给出模组产物位置；失败时解释原因与下一步，详细日志按需提供。不自动修改代码、启动游戏或发布。'
   },
   {
     name: 'mc-test',

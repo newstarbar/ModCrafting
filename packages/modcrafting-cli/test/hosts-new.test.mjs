@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { makeBundle, makeHome, repoRoot, run } from './helpers.mjs'
-import { HOST_IDS, crushConfigDir, gooseConfigDir } from '../lib/hosts.mjs'
+import { HOST_IDS, crushConfigDir, gooseConfigDir, zedConfigDir } from '../lib/hosts.mjs'
 import { HELP } from '../lib/args.mjs'
 
 const bundle = makeBundle('new-hosts')
@@ -688,6 +688,7 @@ test('cline writes MCP under ~/.cline/data and creates workflows only', () => {
   assert.equal(fs.existsSync(workflow), true)
   const workflowText = fs.readFileSync(workflow, 'utf8')
   assert.ok(workflowText.includes('本次消息中说明的工程路径或需求'))
+  assert.ok(workflowText.includes('优先使用 本次消息中说明的工程路径或需求，否则使用当前工作目录'))
   assert.equal(workflowText.includes('$ARGUMENTS'), false)
   assert.equal(workflowText.includes('{{args}}'), false)
   assert.equal(workflowText.includes('argument-hint'), false)
@@ -840,4 +841,94 @@ test('warp writes ~/.warp/.mcp.json and project WARP.md', () => {
   assert.equal(removed.status, 0, removed.stderr)
   assert.equal(fs.readFileSync(mcpFile, 'utf8').includes('modcrafting-fabric'), false)
   assert.equal(!fs.existsSync(rulesFile) || !fs.readFileSync(rulesFile, 'utf8').includes('modcrafting:begin'), true)
+})
+
+test('zed config dir follows Zed XDG rules on every platform', () => {
+  const home = path.resolve('virtual-home')
+  const base = {
+    env: {},
+    home,
+    appData: path.join(home, 'appdata'),
+    configHome: path.join(home, 'Library', 'Application Support')
+  }
+  // macOS uses ~/.config/zed, not ~/Library/Application Support.
+  assert.equal(zedConfigDir({ ...base, platform: 'darwin' }), path.join(home, '.config', 'zed'))
+  const xdg = path.join(home, 'xdg-config')
+  assert.equal(zedConfigDir({ ...base, platform: 'darwin', env: { XDG_CONFIG_HOME: xdg } }), path.join(xdg, 'zed'))
+  assert.equal(zedConfigDir({ ...base, platform: 'linux' }), path.join(home, '.config', 'zed'))
+  assert.equal(zedConfigDir({ ...base, platform: 'linux', env: { XDG_CONFIG_HOME: 'relative' } }), path.join(home, '.config', 'zed'))
+  assert.equal(zedConfigDir({ ...base, platform: 'win32' }), path.join(base.appData, 'Zed'))
+})
+
+test('cline honours an absolute CLINE_MCP_SETTINGS_PATH over globalStorage', () => {
+  const home = makeHome('cline-settings-path')
+  const customDir = path.join(home, 'custom', 'cline-settings')
+  fs.mkdirSync(customDir, { recursive: true })
+  const customFile = path.join(customDir, 'cline_mcp_settings.json')
+  const legacyFile = path.join(clineStorageSettings(home), 'cline_mcp_settings.json')
+  fs.mkdirSync(path.dirname(legacyFile), { recursive: true })
+  fs.writeFileSync(legacyFile, `${JSON.stringify({ mcpServers: { other: { command: 'other' } } }, null, 2)}\n`)
+  const legacyBefore = fs.readFileSync(legacyFile, 'utf8')
+
+  const installed = run(['install', '--host', 'cline', '--bundle-dir', bundle, '--json'], {
+    home,
+    env: { CLINE_MCP_SETTINGS_PATH: customFile }
+  })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.ok(JSON.parse(fs.readFileSync(customFile, 'utf8')).mcpServers['modcrafting-fabric'])
+  assert.equal(fs.readFileSync(legacyFile, 'utf8'), legacyBefore)
+})
+
+test('cline honours an absolute CLINE_DIR and keeps legacy globalStorage untouched', () => {
+  const home = makeHome('cline-dir')
+  const root = path.join(home, 'custom-cline')
+  fs.mkdirSync(path.join(root, 'data', 'settings'), { recursive: true })
+  const legacyFile = path.join(clineStorageSettings(home), 'cline_mcp_settings.json')
+  fs.mkdirSync(path.dirname(legacyFile), { recursive: true })
+  fs.writeFileSync(legacyFile, `${JSON.stringify({ mcpServers: { other: { command: 'other' } } }, null, 2)}\n`)
+  const legacyBefore = fs.readFileSync(legacyFile, 'utf8')
+
+  const installed = run(['install', '--host', 'cline', '--bundle-dir', bundle, '--json'], { home, env: { CLINE_DIR: root } })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.ok(JSON.parse(fs.readFileSync(path.join(root, 'data', 'settings', 'cline_mcp_settings.json'), 'utf8')).mcpServers['modcrafting-fabric'])
+  assert.equal(fs.readFileSync(legacyFile, 'utf8'), legacyBefore)
+  assert.equal(fs.existsSync(path.join(home, '.cline', 'data', 'settings', 'cline_mcp_settings.json')), false)
+})
+
+test('cline fails instead of creating a missing settings directory', () => {
+  const home = makeHome('cline-missing')
+  const failed = run(['install', '--host', 'cline', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(failed.status, 5)
+  assert.equal(failed.json.code, 'UNSUPPORTED_HOST')
+  assert.equal(fs.existsSync(path.join(home, '.cline')), false)
+})
+
+test('roo-code alias writes an existing Insiders globalStorage file', () => {
+  const home = makeHome('roo-insiders')
+  const settings = rooStorageSettings(home, 'Code - Insiders')
+  fs.mkdirSync(settings, { recursive: true })
+  const file = path.join(settings, 'mcp_settings.json')
+  fs.writeFileSync(file, `${JSON.stringify({ mcpServers: { other: { command: 'other' } } }, null, 2)}\n`)
+
+  const installed = run(['install', '--host', 'roo-code', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  const document = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.ok(document.mcpServers['modcrafting-fabric'])
+  assert.ok(document.mcpServers.other)
+  assert.equal(fs.existsSync(path.join(rooStorageSettings(home), 'mcp_settings.json')), false)
+})
+
+test('zed refuses a trailing-comma JSONC file without touching it', () => {
+  const home = makeHome('zed-jsonc-trailing')
+  const configDir = zedConfigDirectory(home)
+  fs.mkdirSync(configDir, { recursive: true })
+  const settingsFile = path.join(configDir, 'settings.json')
+  const original = '{\n  "theme": "One Dark",\n}\n'
+  fs.writeFileSync(settingsFile, original)
+
+  const failed = run(['install', '--host', 'zed', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(failed.status, 3)
+  assert.equal(failed.json.code, 'CONFIG_INVALID')
+  assert.equal(fs.readFileSync(settingsFile, 'utf8'), original)
+  assert.equal(fs.existsSync(path.join(configDir, 'AGENTS.md')), false)
 })

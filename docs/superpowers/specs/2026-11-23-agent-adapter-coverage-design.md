@@ -194,11 +194,11 @@ plugin:build → plugin:stage → bundle:stage
 | Amazon Q Developer CLI (`amazon-q`) | `~/.aws/amazonq/mcp.json` | — | 项目级 `.amazonq/rules/*.md`（无官方全局规则） | — | CLI 配置 starter pack | documented |
 | Goose (`goose`) | Windows `%APPDATA%\Block\goose\config\config.yaml`；macOS `$XDG_CONFIG_HOME/goose/config.yaml` 或 `~/.config/goose/config.yaml`；Linux 同 macOS；绝对 `GOOSE_PATH_ROOT` 覆盖为 `<root>/config/config.yaml` | — | 全局 `.goosehints`；项目 `AGENTS.md` | — | Goose starter pack | documented |
 | Crush (`crush`) | `$XDG_CONFIG_HOME/crush/crush.json` → `mcp`（Windows 默认 `%USERPROFILE%\.config\crush`；JSON 旧格式已弃用，新格式为 crushrc） | — | `CRUSH.md`（全局配置目录 + 项目） | — | Crush starter pack | documented |
-| Cline (`cline`) | `~/.cline/data/settings/cline_mcp_settings.json`（绝对 `CLINE_DIR` / `CLINE_DATA_DIR` 覆盖）；旧 VS Code globalStorage 仅在文件已存在时回退 | — | 全局 `~/.cline/rules/modcrafting.md`；项目 `.cline/rules/modcrafting.md` | `~/.cline/workflows/*.md`、`.cline/workflows/*.md`（不替换 `$ARGUMENTS`） | Cline 规则+工作流包 | documented |
+| Cline (`cline`) | `~/.cline/data/settings/cline_mcp_settings.json`（绝对 `CLINE_DIR` / `CLINE_DATA_DIR` / `CLINE_MCP_SETTINGS_PATH` 覆盖；任一显式覆盖生效时不回退旧 globalStorage）；旧 VS Code globalStorage 仅在文件已存在时回退 | — | 全局 `~/.cline/rules/modcrafting.md`；项目 `.cline/rules/modcrafting.md` | `~/.cline/workflows/*.md`、`.cline/workflows/*.md`（不替换 `$ARGUMENTS`） | Cline 规则+工作流包 | documented |
 | Roo Code (`roo`) | VS Code globalStorage `.../rooveterinaryinc.roo-cline/settings/mcp_settings.json`；项目级 `.roo/mcp.json` | — | 全局 `~/.roo/rules/*.md`；项目 `.roo/rules/*.md` | 全局 `~/.roo/commands/*.md`；项目 `.roo/commands/*.md` | Roo 规则+命令包 | documented |
 | Kiro (`kiro`) | `~/.kiro/settings/mcp.json`（尊重 `KIRO_HOME`） | 核对后写入 | `.kiro/steering/*.md` | — | Kiro Power（steering + MCP）与可选全局 hooks | documented |
 | Junie (`junie`) | `~/.junie/mcp/mcp.json`（尊重 `JUNIE_HOME`） | — | 全局 `~/.junie/AGENTS.md`；项目 `.junie/AGENTS.md`（`guidelines.md` 已弃用） | — | Junie starter pack | documented |
-| Zed (`zed`) | Windows `%APPDATA%\Zed\settings.json`，其它平台 `$XDG_CONFIG_HOME/zed/settings.json` → 扁平 `context_servers`（JSONC；含注释/尾逗号时拒绝写入） | — | 全局 `<zed 配置目录>/AGENTS.md`；项目 `.rules` | — | Zed 配置包 | documented |
+| Zed (`zed`) | Windows `%APPDATA%\Zed\settings.json`；其它平台 `$XDG_CONFIG_HOME/zed/settings.json`，未设置时 `~/.config/zed/settings.json`（macOS 同样走 `~/.config`，不是 `~/Library/Application Support`） → 扁平 `context_servers`（JSONC；含注释/尾逗号时拒绝写入） | — | 全局 `<zed 配置目录>/AGENTS.md`；项目 `.rules` | — | Zed 配置包 | documented |
 | Warp (`warp`) | `~/.warp/.mcp.json`（项目级也可用 `.warp/.mcp.json`）→ `mcpServers` | — | 项目 `WARP.md`；全局规则只在 Settings → AI → Rules（Warp Drive）中维护 | — | Warp starter pack | documented |
 
 能力边界：
@@ -318,7 +318,7 @@ agent-packs/
 | 测试 | 内容 |
 |---|---|
 | 宿主目录契约 | 26 个具名宿主 + generic 的 id/别名唯一、能力描述完整、状态合法、重定向 HOME/APPDATA 路径可用 |
-| 写入器单测 | rules 专用文件与共享块（插入、幂等、CRLF、用户改块保留）、commands 增删改、Goose YAML 合并与拒写、Zed `context_servers` 与 JSONC 拒绝写入、Cline `~/.cline`/`CLINE_DATA_DIR` 与 globalStorage 回退、Roo globalStorage、Junie `JUNIE_HOME`、Warp `~/.warp/.mcp.json` 与项目 `WARP.md` |
+| 写入器单测 | rules 专用文件与共享块（插入、幂等、CRLF、用户改块保留）、commands 增删改、Goose YAML 合并与拒写、Zed `context_servers`、JSONC（注释与尾逗号）拒绝写入及 macOS/XDG 路径、Cline `~/.cline`/`CLINE_DIR`/`CLINE_DATA_DIR`/`CLINE_MCP_SETTINGS_PATH` 与 globalStorage 回退及覆盖优先级、Roo 三个 VS Code 渠道与 `roo-code` 别名、Junie `JUNIE_HOME`、Warp `~/.warp/.mcp.json` 与项目 `WARP.md` |
 | CLI 端到端 | 全部可直写宿主：安装 → 第二次 `unchanged` → 卸载无残留；旧 state 可读 |
 | 发布包 | 每个 Agent Pack 清单存在、无绝对路径/`../`、占位符已替换、bundle 指纹一致、skills 齐全 |
 | 文档漂移 | `hosts:check` 比对生成内容与仓库文件 |
