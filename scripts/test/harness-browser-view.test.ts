@@ -55,6 +55,21 @@ test('Browser view uses loopback, authenticates APIs and rejects cross-site/rebi
   assert.equal((await f.call({ operation: 'project', projectPath: path.join(f.root, 'missing') })).code, 'PROJECT_UNAVAILABLE')
   assert.equal((await f.state()).jobs.length, 0)
 })
+test('Browser state carries workspace fingerprints so panels can refresh after an Agent write', async (t) => {
+  const f = await fixture(t)
+  const before = await f.state()
+  assert.match(before.revisions.project, /^[0-9a-f]{64}$/)
+  assert.match(before.revisions.pack, /^[0-9a-f]{64}$/)
+  assert.match(before.revisions.quest, /^[0-9a-f]{64}$/)
+  assert.match(before.revisions.workspace, /^[0-9a-f]{64}$/)
+  await mkdir(path.join(f.project, 'src/main/resources'), { recursive: true })
+  await writeFile(path.join(f.project, 'src/main/resources/agent-write.txt'), 'Agent wrote this file')
+  const after = await f.state()
+  assert.notEqual(after.revisions.project, before.revisions.project)
+  assert.equal(after.revisions.quest, before.revisions.quest)
+  assert.equal(after.revisions.workspace, before.revisions.workspace)
+})
+
 test('Browser and Core share jobs in both directions; closing view leaves a running build intact', async (t) => {
   const f = await fixture(t), first = f.runtime.startBuild(f.project, 'build', f.sessionId)
   assert.equal((await f.state()).jobs[0].id, first.jobId)

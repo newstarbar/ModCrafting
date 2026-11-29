@@ -3,7 +3,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema, textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook, discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, createRegistryClient, packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema, transformAction, transformActionRequestSchema, type RegistryReader } from '../../../packages/modcrafting-core/src/index.ts'
+import { FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema, textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook, discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, createRegistryClient, packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema, transformAction, transformActionRequestSchema, workspaceRevisions, type RegistryReader } from '../../../packages/modcrafting-core/src/index.ts'
 import { guiWorkspace, guiRequestSchema } from '../../../packages/modcrafting-core/src/gui-workspace.ts'
 import { visualAssets } from '../../../packages/modcrafting-core/src/visual-assets.ts'
 import { gameTestTemplate, gameTestSpecSchema, testProfileSchema, type GameFeatureType } from '../../../packages/modcrafting-core/src/domain.ts'
@@ -78,7 +78,13 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
       if (request.headers['x-modcrafting-backend'] !== runtime.backendId) throw new CoreError('BACKEND_MISMATCH', '这个浏览器链接连接的不是原来的任务后端，请从当前任务重新打开工作台。')
       const sessionId = String(request.headers['x-modcrafting-session'] || '')
       if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new CoreError('SESSION_REQUIRED', '工作台没有选择任务会话，请从当前任务链接重新打开。')
-      if (request.method === 'GET' && url.pathname === '/api/state') { json(200, runtime.state(sessionId)); return }
+      if (request.method === 'GET' && url.pathname === '/api/state') {
+        const value = runtime.state(sessionId)
+        // Fingerprints travel with the state the panels already poll, so a panel
+        // can reload a file the Agent changed without a second round trip.
+        const current = value.sessions?.find((row) => row.sessionId === value.sessionId)
+        json(200, { ...value, revisions: workspaceRevisions({ workspacePath: current?.workspacePath, projectPath: current?.projectPath }) }); return
+      }
       if (request.method === 'GET' && url.pathname === '/api/sessions') { json(200, { sessions: runtime.state(sessionId).sessions || [] }); return }
       if (request.method === 'GET' && url.pathname === '/api/quest-book') {
         // The query may name a workspace, but only the one this session owns:

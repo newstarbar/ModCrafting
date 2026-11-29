@@ -3,6 +3,7 @@ import type { PackLock, PackManifest, ResolveFinding, ResolveVerdict } from '../
 import type { PackEntry } from '../../../../modcrafting-core/src/workspace-model.ts'
 import { PanelEmptyState, PanelErrorState } from '../../shell/PanelState.tsx'
 import { action } from '../../client.ts'
+import { useRevisionReload } from '../../useRevisionReload.ts'
 
 interface PackWorkspaceView {
   path: string
@@ -59,7 +60,7 @@ function sourceLabel(entry: PackEntry): string {
  * here through the same revision-checked action; the manifest stays the single
  * review surface, and the lock/export view can never disagree with it silently.
  */
-export function PackPanel({ workspacePath, initialTargetId, readOnly }: { workspacePath: string; initialTargetId: string; readOnly: boolean }) {
+export function PackPanel({ workspacePath, initialTargetId, readOnly, revision }: { workspacePath: string; initialTargetId: string; readOnly: boolean; revision?: string }) {
   const [workspace, setWorkspace] = useState<PackWorkspaceView>()
   const [phase, setPhase] = useState<'loading' | 'missing' | 'ready' | 'error' | 'idle'>('idle')
   const [loadError, setLoadError] = useState('')
@@ -94,6 +95,10 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly }: { worksp
     setError(''); setNotice('')
     void reload(true)
   }, [workspacePath])
+
+  // An Agent write to pack.json/pack.lock.json refreshes the manifest view;
+  // actions already in flight keep their own result instead of being replaced.
+  useRevisionReload(revision, !busy, reload)
 
   async function call<T>(label: string, work: () => Promise<T>): Promise<T | undefined> {
     setBusy(label); setError(''); setNotice('')

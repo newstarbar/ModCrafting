@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { action, currentSession } from './client.ts'
+import { useRevisionReload } from './useRevisionReload.ts'
 import { contentObjectSchema, newContentObject, type ContentDocument, type ContentFile, type ContentObject } from '../../modcrafting-core/src/content-model.ts'
 import type { ContentRequest } from '../../modcrafting-core/src/content-workspace.ts'
 import type { VoxelDsl } from '../../modcrafting-core/src/voxel-dsl.ts'
@@ -24,7 +25,7 @@ function remapGrid(grid: Uint8Array, previous: string[], next: string[]): Uint8A
   return output
 }
 
-export function ModelEditor({ projectPath, modId }: { projectPath: string; modId: string }) {
+export function ModelEditor({ projectPath, modId, revision }: { projectPath: string; modId: string; revision?: string }) {
   const storageKey = `modcrafting-draft:${currentSession()}:voxel:${projectPath}`
   const [restored] = useState(() => { try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null') as { document?: ContentDocument; draft?: ContentObject } | null } catch { return null } })
   const [documents, setDocuments] = useState<ContentDocument[]>([])
@@ -102,6 +103,24 @@ export function ModelEditor({ projectPath, modId }: { projectPath: string; modId
     setSymbolName(value.value?.voxel ? paletteSymbolsOf(value.value.voxel)[0] ?? 'a' : 'a')
     persist({ document: value, draft: value.value, dirty: false })
   }
+  async function reloadFromDisk() {
+    const rows = ((await request({ action: 'list' })).documents || []).filter(doc => doc.value?.voxel)
+    setDocuments(rows)
+    if (!document) return
+    const latest = rows.find(row => row.id === document.id)
+    if (!latest) {
+      setDocument(undefined); setDraft(undefined); setDirty(false); setPreview(undefined)
+      persist({ draft: undefined, dirty: false }); setMessage('这个模型已在工程中删除。'); return
+    }
+    if (latest.revision === document.revision) return
+    const value = latest.value ? (await request({ action: 'read', id: latest.id })).document! : latest
+    setDocument(value); setDraft(value.value); setDirty(false); setPreview(undefined)
+    undoRef.current = []; redoRef.current = []; setHistoryVersion(version => version + 1)
+    setSymbolName(value.value?.voxel ? paletteSymbolsOf(value.value.voxel)[0] ?? 'a' : 'a')
+    persist({ document: value, draft: value.value, dirty: false })
+    setMessage('检测到工程在其他位置更新，已重新读取。')
+  }
+  useRevisionReload(revision, !dirty && !busy, reloadFromDisk)
   function applyEdits(edits: VoxelEdit[]) {
     if (!grid || !draft?.voxel || flattenPending) return
     const [sx, , sz] = sizeOf(draft.voxel)

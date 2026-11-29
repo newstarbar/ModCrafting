@@ -1,5 +1,6 @@
 import type { BrowserAction } from '../../../plugins/modcrafting-fabric/src/browser-server.ts'
 import type { CoreRuntimeState } from '../../modcrafting-core/src/contracts.ts'
+import type { WorkspaceRevisions } from '../../modcrafting-core/src/revisions.ts'
 import type { QuestRequest } from '../../modcrafting-core/src/quest-workspace.ts'
 import type { QuestBookResponse } from './panels/quest/types.ts'
 
@@ -35,7 +36,9 @@ export async function uploadTextureSource(file: File): Promise<{ sourceToken: st
   if (!response.ok || value.ok === false) throw Error(`${value.code || 'OPERATION_FAILED'}: ${value.error || JSON.stringify(value)}`)
   return value
 }
-export const state = () => request<CoreRuntimeState>('/api/state')
+/** `/api/state` is still the Core snapshot; revisions are a browser-only addition. */
+export type BrowserState = CoreRuntimeState & { revisions?: WorkspaceRevisions }
+export const state = () => request<BrowserState>('/api/state')
 
 /**
  * The whole quest book in one GET.
