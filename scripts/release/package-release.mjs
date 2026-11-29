@@ -7,6 +7,8 @@ import { execFileSync } from 'node:child_process'
 import { parseArgs } from 'node:util'
 import { stageQoder, createPortableZip } from '../plugin/stage-qoder.mjs'
 import { stageHosts } from '../plugin/stage-hosts.mjs'
+import { stageWorkbuddy } from '../plugin/stage-workbuddy.mjs'
+import { stageAgentPacks } from '../hosts/stage-agent-packs.mjs'
 import { zipDirectory } from './zip-dir.mjs'
 import { packageOffline } from './package-offline.mjs'
 
@@ -65,11 +67,19 @@ const hostsZip = path.join(outputDirectory, `ModCrafting-Fabric-Multi-Host-${tag
 const mcpZip = path.join(outputDirectory, `ModCrafting-MCP-${tag}.zip`)
 const skillsZip = path.join(outputDirectory, `ModCrafting-Skills-${tag}.zip`)
 let offline
+let agentPacksZip
 try {
   const qoder = await stageQoder({ source: path.join(product, 'plugin'), outputRoot: path.join(stagingRoot, 'qoder') })
-  const hosts = await stageHosts(product, path.join(stagingRoot, 'hosts'))
+  const workbuddyDirectory = path.join(root, 'temp/plugin-artifacts/modcrafting-workbuddy')
+  const workbuddy = existsSync(path.join(workbuddyDirectory, '.codebuddy-plugin/plugin.json'))
+    ? { directory: workbuddyDirectory }
+    : await stageWorkbuddy()
+  const hosts = await stageHosts(product, path.join(stagingRoot, 'hosts'), { workbuddyDirectory: workbuddy.directory })
   await cp(qoder.zip, qoderZip, { errorOnExist: true, force: false })
   createPortableZip(hosts.directory, hostsZip)
+  const agentPacks = await stageAgentPacks({ source: path.join(product, 'plugin'), output: path.join(stagingRoot, 'agent-packs') })
+  agentPacksZip = path.join(outputDirectory, `ModCrafting-Agent-Packs-${tag}.zip`)
+  zipDirectory(agentPacks.directory, agentPacksZip)
   zipDirectory(bundleDirectory, mcpZip)
   const skillsStage = path.join(stagingRoot, 'skills')
   await cp(path.join(bundleDirectory, 'skills'), path.join(skillsStage, 'skills'), { recursive: true })
@@ -103,6 +113,7 @@ const releaseInfo = {
     multiHost: path.basename(hostsZip),
     mcp: path.basename(mcpZip),
     skills: path.basename(skillsZip),
+    agentPacks: path.basename(agentPacksZip),
     offline: path.basename(path.join(outputDirectory, offline.filename))
   },
   validation: {
@@ -113,7 +124,7 @@ const releaseInfo = {
 }
 const infoFile = path.join(outputDirectory, `ModCrafting-Fabric-Release-Info-${tag}.json`)
 await writeFile(infoFile, `${JSON.stringify(releaseInfo, null, 2)}\n`, { flag: 'wx' })
-const assets = [qoderZip, hostsZip, mcpZip, skillsZip, path.join(outputDirectory, offline.filename), infoFile]
+const assets = [qoderZip, hostsZip, mcpZip, skillsZip, agentPacksZip, path.join(outputDirectory, offline.filename), infoFile]
 const sums = (await Promise.all(assets.map(async file => `${sha256(await readFile(file))}  ${path.basename(file)}`))).join('\n') + '\n'
 const checksums = path.join(outputDirectory, `ModCrafting-Fabric-SHA256SUMS-${tag}.txt`)
 await writeFile(checksums, sums, { flag: 'wx' })
@@ -133,6 +144,7 @@ const notes = customNotes ?? (`# ModCrafting Fabric ${tag}\n\n` +
   `- **Qoder 桌面版**：下载 \`${path.basename(qoderZip)}\`，在 Qoder Plugin 管理界面导入。\n` +
   `- **一句话安装（推荐）**：\`npx -y github:newstarbar/ModCrafting#${tag} install --auto --json\`\n` +
   `- **Codex / Claude Code / Qoder CLI**：下载 \`${path.basename(hostsZip)}\`，按压缩包中的 README 和宿主目录配置。\n` +
+  `- **各宿主 Agent Packs**：\`${path.basename(agentPacksZip)}\`，含 Gemini/Qwen/Kiro 扩展与 Cline/Roo/Zed/Warp 等 starter pack。\n` +
   `- **仅 MCP / 仅技能**：\`${path.basename(mcpZip)}\`、\`${path.basename(skillsZip)}\`。\n` +
   `- **离线安装（QQ 群）**：\`${offline.filename}\`，解压后双击 install.cmd 或把包内 PROMPT.md 发给 Agent。\n` +
   `- **校验**：\`${path.basename(checksums)}\` 包含全部资产与构建信息的 SHA-256。\n\n` +
@@ -140,5 +152,5 @@ const notes = customNotes ?? (`# ModCrafting Fabric ${tag}\n\n` +
   `${verificationSummary} 该工作流不登录 Qoder、不启动交互式 Minecraft；真实宿主聊天与实机玩法结果需按仓库的候选验收记录单独确认。\n`)
 await writeFile(notesFile, notes, { flag: 'wx' })
 
-const result = { ok: true, tag, version: packageJson.version, prerelease, directory: outputDirectory, qoderZip, hostsZip, mcpZip, skillsZip, offlineZip: path.join(outputDirectory, offline.filename), infoFile, checksums, notesFile }
+const result = { ok: true, tag, version: packageJson.version, prerelease, directory: outputDirectory, qoderZip, hostsZip, mcpZip, skillsZip, agentPacksZip, offlineZip: path.join(outputDirectory, offline.filename), infoFile, checksums, notesFile }
 console.log(JSON.stringify(result))
