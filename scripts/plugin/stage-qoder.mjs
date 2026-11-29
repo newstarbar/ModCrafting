@@ -60,8 +60,8 @@ export async function stageQoder({ source, outputRoot = path.join(root, 'temp/qo
   const { name, version, author, homepage, repository, license } = identity
   const manifest = {
     name, displayName: 'ModCrafting Fabric', version: version.replace(/\+(?:desktop|codex)\./, '+qoder.'),
-    description: 'Develop and validate Fabric 1.21.4 mods with Qoder.',
-    descriptionZh: '通过技能、命令、可视化工作台与游戏测试完成 Fabric 模组开发。',
+    description: 'Develop and validate Minecraft mods (Fabric, NeoForge, Forge) with Qoder.',
+    descriptionZh: '通过技能、命令、可视化工作台与游戏测试完成 Minecraft 模组开发（Fabric 1.21.4 为默认验证目标）。',
     author, homepage, repository, license, logo: './assets/modcrafting.png',
     skills: './skills/', commands: './commands/', mcpServers: './.mcp.json'
   }

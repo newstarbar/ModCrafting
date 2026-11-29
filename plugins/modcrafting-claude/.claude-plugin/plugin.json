@@ -1,6 +1,6 @@
 {
   "name": "modcrafting-fabric",
-  "description": "Develop Minecraft Fabric 1.21.4 mods and author modpacks from Claude Code.",
+  "description": "Develop Minecraft mods across Fabric, NeoForge and Forge (Fabric 1.21.4 default), and author modpacks from Claude Code.",
   "version": "0.2.3",
   "author": {
     "name": "newstarbar",

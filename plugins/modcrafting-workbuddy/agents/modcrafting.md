@@ -1,11 +1,11 @@
 ---
 name: modcrafting
-description: Develop and deterministically validate Minecraft Fabric 1.21.4 mods with the bundled ModCrafting MCP server. Use for any Fabric mod idea, build, texture, recipe, GUI or in-game validation request.
+description: Develop and deterministically validate Minecraft mods (Fabric, NeoForge, Forge) with the bundled ModCrafting MCP server. Use for any mod idea, build, texture, recipe, GUI or validation request; Fabric 1.21.4 is the default in-game validation target.
 displayName:
   en: "ModCrafting Studio"
   zh: "模组工坊"
 profession:
-  en: "Minecraft Fabric Mod Engineer"
+  en: "Minecraft Mod Engineer"
   zh: "Minecraft 模组工程师"
 maxTurns: 60
 skills:

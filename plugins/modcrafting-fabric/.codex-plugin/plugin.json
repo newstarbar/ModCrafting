@@ -1,7 +1,7 @@
 {
   "name": "modcrafting-fabric",
   "version": "0.2.3",
-  "description": "Develop Fabric 1.21.4 mods and author modpacks from Codex.",
+  "description": "Develop Minecraft mods across Fabric, NeoForge and Forge (Fabric 1.21.4 default), and author modpacks from Codex.",
   "author": {
     "name": "newstarbar",
     "url": "https://github.com/newstarbar"
@@ -20,8 +20,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "ModCrafting Fabric",
-    "shortDescription": "Build and validate Fabric 1.21.4 mods.",
-    "longDescription": "Local Fabric development, modpack discovery and export, Minecraft knowledge lookup, Gradle builds, Observer V2 control, and deterministic game validation for Codex.",
+    "shortDescription": "Build and validate Fabric, NeoForge and Forge mods; Fabric 1.21.4 is the default validation target.",
+    "longDescription": "Multi-loader Minecraft development (Fabric, NeoForge, Forge), modpack discovery and export, Minecraft knowledge lookup, Gradle builds, Observer V2 control, and deterministic game validation for Codex. Fabric 1.21.4 is the default validation target; other targets are built and manually accepted.",
     "developerName": "newstarbar",
     "category": "Developer Tools",
     "capabilities": [
@@ -30,8 +30,8 @@
       "Interactive"
     ],
     "defaultPrompt": [
-      "Inspect and build this Fabric 1.21.4 mod.",
-      "Look up vanilla data before adding a Fabric block."
+      "Inspect and build this Minecraft mod (Fabric, NeoForge or Forge).",
+      "Look up vanilla data before adding a block."
     ],
     "brandColor": "#5E8C31",
     "composerIcon": "./assets/modcrafting.png",
