@@ -1,5 +1,4 @@
 /** Public data contracts. No Electron, MCP SDK or Node runtime imports. */
-import type { FABRIC_TARGET } from './domain.ts'
 import type { StorageStatus } from './storage.ts'
 import type { MemberRole, WorkspaceKind } from './workspace-model.ts'
 
@@ -7,10 +6,23 @@ export type RuntimePaths = { dataRoot: string; knowledgeRoot: string; assetsRoot
 export type RuntimeEvents = { onLog?: (scope: string, line: string) => void; onState?: (scope: string, state: Record<string, unknown>) => void }
 export type JavaSource = 'configured' | 'modcrafting-env' | 'java-home' | 'path' | 'discovered'
 export type JavaCandidate = { path: string; source: JavaSource; version?: string; javac: boolean; ok: boolean; error?: string }
-export type JavaStatus = { ok: boolean; version?: string; path?: string; source?: JavaSource; error?: string; javac?: boolean; candidates?: JavaCandidate[]; configPath?: string; configError?: string }
+export type JavaStatus = { ok: boolean; version?: string; path?: string; source?: JavaSource; error?: string; javac?: boolean; requiredMajor?: number; candidates?: JavaCandidate[]; configPath?: string; configError?: string }
 export type EnvironmentTarget = { id: string; loader: string; minecraft: string; status: string; javaTarget: number; runtimeObserver: boolean; reason?: string }
-export type EnvironmentStatus = { ok: boolean; platform: string; node: string; java: JavaStatus; gradleWrapper: boolean; target: typeof FABRIC_TARGET; targets?: EnvironmentTarget[]; remediation: string[]; storage?: StorageStatus }
-export type FabricProject = { path: string; valid: boolean; loader?: 'fabric' | 'neoforge' | 'forge'; modId?: string; minecraftVersion?: string; wrapperPath?: string; errors: string[] }
+export type EnvironmentStatusTarget = {
+  id?: string
+  /** Loader id for a project target; the pinned target also carries its loader version here. */
+  loader?: string
+  minecraft: string
+  status?: string
+  javaTarget?: number
+  runtimeObserver?: boolean
+  fabricApi?: string
+  yarn?: string
+  loom?: string
+  gradle?: string
+}
+export type EnvironmentStatus = { ok: boolean; platform: string; node: string; java: JavaStatus; gradleWrapper: boolean; target: EnvironmentStatusTarget; targets?: EnvironmentTarget[]; remediation: string[]; storage?: StorageStatus }
+export type FabricProject = { path: string; valid: boolean; loader?: 'fabric' | 'neoforge' | 'forge'; modId?: string; minecraftVersion?: string; wrapperPath?: string; gradleVersion?: string; errors: string[] }
 export type JobStatus = 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted'
 export type JobSnapshot = { id: string; kind: string; sessionId?: string; status: JobStatus; startedAt: string; finishedAt?: string; output: string[]; pid?: number; result?: Record<string, unknown>; error?: string; code?: string }
 export type CoreFailure = { ok: false; error: string; code: string }
@@ -84,7 +96,18 @@ export type CoreRuntimeState = {
   jobs: JobSnapshot[]
   instances: GameInstance[]
 }
-export type GameRuntimeStatus = GameInstance & { ok: true; job: JobSnapshot | CoreFailure; bridgeReady: boolean; canRunTests: boolean; preparation: { phase: string; blockedReason?: string; screen?: Record<string, unknown>; job?: JobSnapshot | CoreFailure }; capabilities?: Record<string, unknown>; code?: string; message?: string }
+export type GameRuntimeStatus = GameInstance & {
+  ok: true
+  job: JobSnapshot | CoreFailure
+  bridgeReady: boolean
+  canRunTests: boolean
+  /** The resolved catalog target and whether it can run the bundled Observer at all. */
+  target?: { id: string; runtimeTest: { state: 'available' | 'blocked'; reason?: string; requirement?: string } }
+  preparation: { phase: string; blockedReason?: string; screen?: Record<string, unknown>; job?: JobSnapshot | CoreFailure }
+  capabilities?: Record<string, unknown>
+  code?: string
+  message?: string
+}
 export type CoreCapabilities = {
   contractVersion: 1; supportedAssertions: readonly string[]; unsupportedAssertions: readonly string[]
   entityQuery: { radius: 32; limit: 64; tagFilters: false }

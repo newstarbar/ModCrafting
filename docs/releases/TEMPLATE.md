@@ -1,4 +1,4 @@
-# ModCrafting Fabric vX.Y.Z
+# ModCrafting vX.Y.Z
 
 > 一句话摘要：这个版本最值得知道的一件事。
 
@@ -6,7 +6,7 @@
 |---|---|
 | 版本 | `vX.Y.Z` |
 | 基线 | `vPREV`（`<commit>`） |
-| 目标平台 | Windows x64 / Fabric 1.21.4 / Observer V2 |
+| 目标平台 | Windows x64 / Fabric · NeoForge · Forge（Minecraft 1.20.1–26.3 的 10 个里程碑）/ Observer V2（仅 fabric@1.21.4） |
 | 运行要求 | Node.js 22.15+ |
 | 发布日期 | YYYY-MM-DD |
 
@@ -49,6 +49,10 @@ npx -y github:newstarbar/ModCrafting#vX.Y.Z install --auto --json
 
 ## ⚠️ 已知边界
 
+- 截至本版本，只有 8 个 Fabric 里程碑取得真实 Gradle 编译证据，暂无 supported 目标；Forge、NeoForge 与 26.x 的实际构建边界按能力表填写。
+- 截至本版本，游戏内自动测试仅覆盖 `fabric@1.21.4`；其他目标需构建后人工验收。
+- 随包 Skills 与默认示例仍以 Fabric 1.21.4 为主线；其他加载器通过 MCP 工具直接使用。
+- 发布资产名与安装键保留 `ModCrafting-Fabric-*` / `modcrafting-fabric` 以兼容既有安装，不代表只支持 Fabric。
 - 本工作流未执行的项目（真实宿主登录聊天、实机玩法、真实网络调用等）。
 - 仅按文档核对、未在真实会话中验证的宿主。
 - 其他需要用户自行确认的前提。

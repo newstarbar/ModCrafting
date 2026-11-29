@@ -7,16 +7,16 @@ flowchart LR
     Agent[Qoder / Codex / 其他 Agent] <-->|stdio MCP| Plugin[Fabric Plugin]
     Browser[可选浏览器工作台] <-->|受鉴权 HTTP| Plugin
     Plugin --> Core[ModCrafting Core]
-    Core --> Project[共享 Fabric 工程源码]
+    Core --> Project[共享多加载器工程源码]
     Core --> Session[session 专属游戏实例 / 作业 / 报告]
-    Core <-->|Observer V2| Game[Minecraft 1.21.4]
+    Core <-->|Observer V2| Game["Minecraft 1.21.4（Observer 仅此目标）"]
 ```
 
 ## 模块职责
 
 | 路径 | 职责 |
 |---|---|
-| `packages/modcrafting-core/` | Fabric 工程检查、资源准备、session、测试配置、Gradle/游戏任务、Observer、报告与创作工作区逻辑；AI 物品贴图的像素化、质检、候选库与 revision 保存；体素 DSL 解析、贪心网格、图集与模型编译 |
+| `packages/modcrafting-core/` | 多加载器（Fabric / Forge / NeoForge）工程检查与创建、资源准备、session、测试配置、Gradle/游戏任务、Observer、报告与创作工作区逻辑；默认发布目标为 `fabric@1.21.4`，Observer 运行时仅该目标；AI 物品贴图的像素化、质检、候选库与 revision 保存；体素 DSL 解析、贪心网格、图集与模型编译 |
 | `packages/modcrafting-view/` | 配方、内容参数、AI 物品贴图、MC 界面、3D 体素模型、构建、游戏、测试及报告页面；按 session 保存草稿 |
 | `plugins/modcrafting-fabric/src/mcp-server.ts` | 工具注册和输入校验；将操作委托给 Core |
 | `plugins/modcrafting-fabric/src/browser-server.ts` | Token 鉴权、静态工作台服务、按 session 查询和操作 |

@@ -3,18 +3,35 @@
 [![CI](https://github.com/newstarbar/ModCrafting/actions/workflows/plugin.yml/badge.svg?branch=release)](https://github.com/newstarbar/ModCrafting/actions/workflows/plugin.yml)
 [![Release](https://img.shields.io/github/v/release/newstarbar/ModCrafting?display_name=tag)](https://github.com/newstarbar/ModCrafting/releases/latest)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.15-3c873a?logo=node.js&logoColor=white)](https://nodejs.org)
-[![Minecraft](https://img.shields.io/badge/minecraft-1.21.4-62b47a)](https://www.minecraft.net)
+[![Minecraft](https://img.shields.io/badge/minecraft-1.20.1--26.3-62b47a)](https://www.minecraft.net)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 <p align="center"><img src="plugins/modcrafting-fabric/modcrafting.png" width="340" alt="ModCrafting workbench"></p>
 
-**Build, test and validate Minecraft Fabric mods together with an AI agent.**
+**Build, test and validate Minecraft mods across Fabric, NeoForge and Forge with an AI agent.**
 
 [简体中文](README.md) | English
 
-ModCrafting gives AI coding agents (Claude Code, Codex, Cursor, Qoder and 20+ others) **43 MCP tools** and a **local browser workbench** for Minecraft Fabric 1.21.4 development. The agent handles conversation, planning and Java code; ModCrafting handles project inspection, Minecraft data lookup, content/recipe/GUI/texture/voxel editing, Gradle builds, game preparation and validation reports.
+ModCrafting gives AI coding agents (Claude Code, Codex, Cursor, Qoder and 20+ others) **43 MCP tools** and a **local browser workbench** for Minecraft mod development across Fabric, NeoForge and Forge, with 10 target milestones from 1.20.1 to 26.3. The agent handles conversation, planning and Java code; ModCrafting handles project inspection, Minecraft data lookup, content/recipe/GUI/texture/voxel editing, Gradle builds, game preparation and validation reports.
 
 It does **not** ship the game, a launcher, or an account system. ModCrafting is not affiliated with Mojang or Microsoft.
+
+## Support and evidence
+
+**30 target cells = 10 Minecraft milestones × Fabric / NeoForge / Forge.** They share the same MCP tools and workbench, but "can generate" is not the same as "verified":
+
+| Area | Current scope |
+|---|---|
+| Projects & recipes | 10 milestones × 3 loaders, except NeoForge 1.20.1 (use `forge@1.20.1`) |
+| Content | `item` / `block` / `food` for Fabric (except 26.x), Forge and NeoForge 1.20.2+; `tool` / `armor` / `entity` for 1.21.2+ Yarn Fabric; GUI for Yarn Fabric |
+| Build evidence | 8 Fabric milestones are build-only (real Gradle compile); Forge, NeoForge and 26.x are still declared; no target is supported yet (full gameplay acceptance). Forge 26.x is also blocked by ForgeGradle 6 / Gradle 8 |
+| In-game tests | `fabric@1.21.4` only (bundled Observer V2); other targets have no bundled Observer and need manual acceptance after a build |
+
+Build-probed Fabric milestones: `1.20.1`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.4`, `1.21.5`, `1.21.8`, `1.21.11`.
+
+> Evidence ladder: `declared` (implemented, not really compiled) → `build-only` (real compile passed, no gameplay acceptance) → `supported` (full gameplay acceptance). No target is `supported` yet.
+
+> "Implemented but unverified" targets may still fail to build or need manual toolchain work. Check the target list and [capability table](docs/core-contracts.md) for evidence and blockers. The bundled Skills and default examples remain Fabric 1.21.4-first; for other loaders, ask the agent to call the MCP tools directly. Release assets keep the `ModCrafting-Fabric-*` prefix for install compatibility; that does not mean Fabric-only.
 
 ## Download
 
@@ -65,9 +82,9 @@ npx -y github:newstarbar/ModCrafting#release doctor --json
 
 ## What it does
 
-- **Write mods** — inspect or scaffold a Fabric 1.21.4 project, look up Minecraft data, wiki pages and Fabric docs, run Gradle builds and read back failures.
-- **Draw things** — tune content parameters, build recipes, lay out GUI screens, paint item textures, sculpt 3D voxel models and entity appearance in a local browser workbench. Drafts are isolated per session and never written back behind your back.
-- **Check the result** — spin up a dedicated test world, run assertions in-game and get a `PASS` / `FAIL` / `INCONCLUSIVE` verdict that keeps "the environment wasn't ready" separate from "the feature is broken".
+- **Write mods** — inspect or scaffold Fabric, NeoForge and Forge projects across 10 Minecraft milestones, look up Minecraft data, wiki pages and Fabric docs, run Gradle builds and read back failures.
+- **Draw things** — tune content parameters, build recipes, lay out GUI screens, paint item textures, sculpt 3D voxel models and entity appearance in a local browser workbench. Drafts are isolated per session and never written back behind your back. GUI is Yarn-mapped Fabric only, and Fabric 26.x content generation is not available yet.
+- **Check the result** — for `fabric@1.21.4`, spin up a dedicated test world, run assertions in-game and get a `PASS` / `FAIL` / `INCONCLUSIVE` verdict that keeps "the environment wasn't ready" separate from "the feature is broken"; other targets need manual acceptance after a build.
 - **Watch it live** — session status, project checks, build progress and test reports render inside the conversation, so you don't have to switch windows.
 
 Unknown or externally modified Java files stay read-only. A screenshot, a successful bridge connection or a successful build is not gameplay acceptance.
@@ -84,8 +101,8 @@ See the full matrix in the [Chinese README](README.md#支持的-agent-宿主). P
 |---|---|---|
 | Node.js | 22.15+ | MCP server, installer, workbench |
 | pnpm | 10.34.7 | Source development only |
-| JDK 21 | 21.x | Building Observer, running real game tests |
-| Minecraft | 1.21.4 (Fabric) | Current validation target, Windows x64 |
+| JDK | 17 / 21 / 25 | Per target: 1.20.1 / 1.20.4 use 17, 1.20.6–1.21.11 use 21, 26.x uses 25; bundled Observer tests use 21 |
+| Minecraft | 10 milestones from 1.20.1 to 26.3 (Fabric / NeoForge / Forge) | Default validation target `fabric@1.21.4`, Windows x64 |
 
 ## Documentation
 

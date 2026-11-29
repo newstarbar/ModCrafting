@@ -12,7 +12,8 @@ npx -y github:newstarbar/ModCrafting#release install --auto --json
 
 - Node.js 22.15 或更新版本（`node --version`）。
 - 首次安装需要能访问 GitHub Releases，且 `v<CLI 版本>` 已经发布（否则下载 404）；被墙/代理环境请用[离线包](#离线包qq-群下载)。
-- 游戏构建与实机测试还需要 JDK 21 与 Minecraft 1.21.4，这与安装无关。
+- 游戏构建按目标选择 JDK 17 / 21 / 25（1.20.1 / 1.20.4 用 17，1.20.6–1.21.11 用 21，26.x 用 25），这与安装无关。
+- 实机自动测试目前仅 `fabric@1.21.4` 有内置 Observer（JDK 21）；其他目标构建后需人工验收。
 
 ## 命令
 

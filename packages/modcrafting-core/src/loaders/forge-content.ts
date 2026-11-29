@@ -11,6 +11,7 @@
  */
 import type { ContentObject } from '../content-model.ts'
 import type { ResourceLayout } from '../resources/layout.ts'
+import type { JavaApiProfile } from '../version/java-profile.ts'
 import { blockLootTableFile, blockModelFile, blockstateFile, itemModelFile } from '../resources/transform.ts'
 
 export interface ForgeBundle {
@@ -119,7 +120,7 @@ public final class ModBlocks {
   }
 }
 
-export function forgeFoodBundle(value: ContentObject, layout: ResourceLayout): ForgeBundle {
+export function forgeFoodBundle(value: ContentObject, layout: ResourceLayout, api: JavaApiProfile): ForgeBundle {
   const [modId, name] = value.id.split(':')
   const entry = forgeRegistrationFor(modId, value)!
   const folder = entry.packageName.replaceAll('.', '/')
@@ -142,7 +143,7 @@ public final class ModItems {
     public static final RegistryObject<Item> ${constant} = ITEMS.register("${name}",
         () -> new Item(new Item.Properties()
             .stacksTo(${stack})
-            .food(new FoodProperties.Builder().nutrition(${hunger}).saturationModifier(${saturation}f).build())));
+            .food(new FoodProperties.Builder().${api.foodNutrition}(${hunger}).${api.foodSaturation}(${saturation}f).build())));
 
     private ModItems() { }
 

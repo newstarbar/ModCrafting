@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const HOSTS = ['codex', 'claude', 'qoder']
 export function hostManifest(source) {
   const { name, version, author, homepage, repository, license, keywords } = source
-  return { name, version, description: 'Develop and deterministically validate Fabric 1.21.4 mods with an external Agent.', author, homepage, repository, license, keywords }
+  return { name, version, description: 'Develop and deterministically validate Minecraft mods (Fabric, NeoForge, Forge) with an external Agent.', author, homepage, repository, license, keywords }
 }
 export function hostMcpConfig(host) {
   if (!['claude', 'qoder'].includes(host)) throw Error('Use the original Codex configuration for codex')

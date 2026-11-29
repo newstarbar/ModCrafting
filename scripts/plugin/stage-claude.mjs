@@ -25,7 +25,7 @@ async function render() {
   const version = manifest.version
   const pluginManifest = {
     name: 'modcrafting-fabric',
-    description: 'Develop Minecraft Fabric 1.21.4 mods and author modpacks from Claude Code.',
+    description: 'Develop Minecraft mods across Fabric, NeoForge and Forge (Fabric 1.21.4 default), and author modpacks from Claude Code.',
     version,
     author: manifest.author,
     homepage: manifest.homepage,
@@ -47,7 +47,7 @@ async function render() {
     plugins: [{
       name: 'modcrafting-fabric',
       source: './plugins/modcrafting-claude',
-      description: 'Fabric 1.21.4 模组开发与整合包创作、构建、游戏准备与测试报告（MCP + Skills）。',
+      description: 'Fabric 1.21.4 主线，支持 NeoForge / Forge 多加载器工程与内容生成、整合包创作、构建与测试报告（MCP + Skills）。',
       version,
       author: manifest.author,
       homepage: manifest.homepage,

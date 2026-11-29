@@ -22,10 +22,12 @@ import { capabilitiesFor } from '../../packages/modcrafting-core/src/version/cap
 import { materializeProject, materializeVersions } from '../../packages/modcrafting-core/src/node.ts'
 import { generateContent } from '../../packages/modcrafting-core/src/content-codegen.ts'
 import { newContentObject } from '../../packages/modcrafting-core/src/content-model.ts'
+import { neoForgeContentIndex } from '../../packages/modcrafting-core/src/loaders/neoforge-content.ts'
 import { generateGui } from '../../packages/modcrafting-core/src/gui-codegen.ts'
 import { newGuiLayout } from '../../packages/modcrafting-core/src/gui-model.ts'
 import { deriveResourceLayout } from '../../packages/modcrafting-core/src/resources/layout.ts'
 import { getRegistry } from '../../packages/modcrafting-core/src/version/registry.ts'
+import { buildProofTuple } from '../versions-sync.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const catalogFile = path.join(root, 'packages/modcrafting-core/src/version/catalog.json')
@@ -119,38 +121,48 @@ const project = await materializeProject({ projectPath: work, modId: 'probe_mod'
 // actually proves the Java dialect per Minecraft version.
 if (flag('content')) {
   const layout = deriveResourceLayout(minecraft, getRegistry())
-  const mains = [], guiEntries = []
+  const mains = [], guiEntries = [], registrations = []
   for (const kind of ['item', 'block', 'food']) {
-    // The capability table decides what may be generated; a neoforge probe stays scaffold-only.
-    if (capabilities.content[kind]?.state !== 'available') { process.stderr.write('skip ' + kind + ': ' + capabilities.content[kind]?.reason); continue }
-    // The capability table decides what may be generated; a neoforge probe stays scaffold-only.
-    if (capabilities.content[kind]?.state !== 'available') { process.stderr.write('skip ' + kind + ': ' + capabilities.content[kind]?.reason); continue }
+    // The capability table decides what may be generated; a blocked kind is skipped
+    // (and the reason stays visible in stderr), never emitted with the wrong dialect.
+    if (capabilities.content[kind]?.state !== 'available') { process.stderr.write('skip ' + kind + ': ' + capabilities.content[kind]?.reason + '\n'); continue }
     const value = newContentObject(kind, 'probe_mod')
     value.id = `probe_mod:probe_${kind}`
     value.displayName = `Probe ${kind}`
-    const output = generateContent(value, { layout })
+    // The loader is part of the generator input: a Forge/NeoForge probe must get
+    // Mojmap + the platform emitter, not Yarn classes written into a TOML project.
+    const output = generateContent(value, { layout, loader })
     for (const file of output.files) {
       const destination = path.join(project.path, ...file.path.split('/'))
       mkdirSync(path.dirname(destination), { recursive: true })
       writeFileSync(destination, file.content, 'utf8')
     }
-    mains.push(output.main)
+    if (output.main) mains.push(output.main)
+    if (output.registration) registrations.push(output.registration)
   }
-  if (flag('gui') && capabilities.gui.state === 'available') {
-    const layout = newGuiLayout('probe_mod')
-    const gui = generateGui(layout, false, minecraft)
-    for (const file of gui.files) {
-      const destination = path.join(project.path, ...file.path.split('/'))
-      mkdirSync(path.dirname(destination), { recursive: true })
-      writeFileSync(destination, file.content, 'utf8')
+  if (loader === 'fabric') {
+    const metadataFile = path.join(project.path, 'src/main/resources/fabric.mod.json')
+    const metadata = JSON.parse(readFileSync(metadataFile, 'utf8'))
+    metadata.entrypoints.main = [...(metadata.entrypoints.main ?? []), ...mains]
+    if (flag('gui') && capabilities.gui.state === 'available') {
+      const gui = generateGui(newGuiLayout('probe_mod'), false, minecraft)
+      for (const file of gui.files) {
+        const destination = path.join(project.path, ...file.path.split('/'))
+        mkdirSync(path.dirname(destination), { recursive: true })
+        writeFileSync(destination, file.content, 'utf8')
+      }
+      guiEntries.push(gui.client)
     }
-    guiEntries.push(gui.client)
+    if (guiEntries.length) metadata.entrypoints.client = [...(metadata.entrypoints.client ?? []), ...guiEntries]
+    writeFileSync(metadataFile, JSON.stringify(metadata, null, 2), 'utf8')
+  } else {
+    // NeoForge/Forge register through ContentIndex; regenerate it from the emitted classes.
+    const unique = [...new Map(registrations.map((entry) => [`${entry.packageName}.${entry.className}`, entry])).values()]
+    const busImport = loader === 'forge' ? 'net.minecraftforge.eventbus.api.IEventBus' : 'net.neoforged.bus.api.IEventBus'
+    const destination = path.join(project.path, 'src/main/java/modcrafting/generated/probe_mod/ContentIndex.java')
+    mkdirSync(path.dirname(destination), { recursive: true })
+    writeFileSync(destination, neoForgeContentIndex('probe_mod', unique, busImport), 'utf8')
   }
-  const metadataFile = path.join(project.path, 'src/main/resources/fabric.mod.json')
-  const metadata = JSON.parse(readFileSync(metadataFile, 'utf8'))
-  metadata.entrypoints.main = [...(metadata.entrypoints.main ?? []), ...mains]
-  if (guiEntries.length) metadata.entrypoints.client = [...(metadata.entrypoints.client ?? []), ...guiEntries]
-  writeFileSync(metadataFile, JSON.stringify(metadata, null, 2), 'utf8')
 }
 
 const gradleRoot = versions.gradle === '9.5.0' ? path.join(root, 'release/runtime/gradle-9.5') : path.join(root, 'temp/gradle-dist/gradle-' + versions.gradle)
@@ -203,7 +215,7 @@ if (flag('record')) {
   // real in-game test, which this probe never runs.
   cell.status = 'build-only'
   cell.release.evidence = 'probed'
-  cell.release.build = { ...cell.release.build, evidence: 'probed', probedAt: evidence.at, javaMajor: chosen.major }
+  cell.release.build = buildProofTuple(loader, cell.release.build, versions, chosen.major, evidence.at)
   cell.probedAt = evidence.at
   delete cell.reason
   cell.remediation = cell.runtimeObserver ? undefined : '已通过真实编译；游戏内测试仍需 Observer 运行时'

@@ -762,7 +762,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         "build": {
           "gradle": "9.5.0",
           "pluginId": "fabric-loom",
-          "pluginVersion": "1.19.4",
+          "pluginVersion": "1.17.12",
           "evidence": "probed",
           "probedAt": "2026-11-16T08:15:29.782Z",
           "javaMajor": 21
@@ -828,7 +828,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },
@@ -863,7 +863,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         "build": {
           "gradle": "9.5.0",
           "pluginId": "fabric-loom",
-          "pluginVersion": "1.19.4",
+          "pluginVersion": "1.17.12",
           "evidence": "probed",
           "probedAt": "2026-11-16T09:00:48.767Z",
           "javaMajor": 21
@@ -928,7 +928,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },
@@ -963,7 +963,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         "build": {
           "gradle": "9.5.0",
           "pluginId": "fabric-loom",
-          "pluginVersion": "1.19.4",
+          "pluginVersion": "1.17.12",
           "evidence": "probed",
           "probedAt": "2026-11-16T09:06:17.308Z",
           "javaMajor": 21
@@ -1028,7 +1028,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },
@@ -1063,7 +1063,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         "build": {
           "gradle": "9.5.0",
           "pluginId": "fabric-loom",
-          "pluginVersion": "1.19.4",
+          "pluginVersion": "1.17.12",
           "evidence": "probed",
           "probedAt": "2026-11-16T09:11:23.951Z",
           "javaMajor": 21
@@ -1128,7 +1128,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },
@@ -1163,7 +1163,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         "build": {
           "gradle": "9.5.0",
           "pluginId": "fabric-loom",
-          "pluginVersion": "1.19.4",
+          "pluginVersion": "1.17.12",
           "evidence": "probed",
           "probedAt": "2026-11-16T08:13:39.344Z",
           "javaMajor": 21
@@ -1227,7 +1227,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },
@@ -1262,7 +1262,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         "build": {
           "gradle": "9.5.0",
           "pluginId": "fabric-loom",
-          "pluginVersion": "1.19.4",
+          "pluginVersion": "1.17.12",
           "evidence": "probed",
           "probedAt": "2026-11-16T09:16:06.031Z",
           "javaMajor": 21
@@ -1327,7 +1327,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },
@@ -1362,7 +1362,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         "build": {
           "gradle": "9.5.0",
           "pluginId": "fabric-loom",
-          "pluginVersion": "1.19.4",
+          "pluginVersion": "1.17.12",
           "evidence": "probed",
           "probedAt": "2026-11-16T09:20:27.197Z",
           "javaMajor": 21
@@ -1427,7 +1427,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },
@@ -1462,7 +1462,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         "build": {
           "gradle": "9.5.0",
           "pluginId": "fabric-loom",
-          "pluginVersion": "1.19.4",
+          "pluginVersion": "1.17.12",
           "evidence": "probed",
           "probedAt": "2026-11-16T09:26:13.359Z",
           "javaMajor": 21
@@ -1527,7 +1527,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },
@@ -1559,7 +1559,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": "0.145.1+26.1",
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "9.8.0",
           "pluginId": "fabric-loom",
           "pluginVersion": "1.19.4"
         },
@@ -1623,7 +1623,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },
@@ -1655,7 +1655,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": "0.166.2+26.3",
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "9.8.0",
           "pluginId": "fabric-loom",
           "pluginVersion": "1.19.4"
         },
@@ -1719,7 +1719,7 @@ export const VERSION_CATALOG: VersionCatalog = {
         },
         "apiVersion": null,
         "build": {
-          "gradle": "9.5.0",
+          "gradle": "8.10.2",
           "pluginId": "net.minecraftforge.gradle",
           "pluginVersion": "6.0.54"
         },

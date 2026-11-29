@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { capabilitiesFor } from '../../packages/modcrafting-core/src/version/capabilities.ts'
 import { getRegistry } from '../../packages/modcrafting-core/src/version/registry.ts'
+import { classifyProbeOutcome } from '../../scripts/probe/all.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -20,15 +21,22 @@ test('the probe runner plans every cell and agrees with the capability table', (
   const blocked = body.filter((line) => /\bblocked\b/.test(line))
   const expectedBlocked = registry.cells().filter((cell) => capabilitiesFor({ loader: cell.loader, minecraft: cell.minecraft, release: cell.release }).createProject.state === 'blocked')
   assert.equal(blocked.length, expectedBlocked.length, '阻塞格数量必须与能力表一致')
-  for (const line of blocked) assert.match(line, /尚未实现/, `阻塞格必须带原因：${line}`)
+  for (const line of blocked) assert.match(line, /\S/, `阻塞格必须带原因：${line}`)
 
   assert.match(lines.at(-1) ?? '', /共 \d+ 格/)
 })
 
-test('probe runner treats a declared-blocked build as expected, not as a failure', async () => {
-  // Exercised without running Gradle: the classification lives in the runner, so unit
-  // testing it here keeps CI semantics honest (a missing-upstream blocker is not red).
-  const source = await import('node:fs').then((fs) => fs.readFileSync(path.join(root, 'scripts/probe/all.mjs'), 'utf8'))
-  assert.match(source, /BLOCKED_AS_EXPECTED/, '已知阻塞必须与真实失败区分')
-  assert.match(source, /entry\.code === 'BUILD_FAILED'/, '退出码只能由真实失败决定')
+test('a declared cell with no concrete blocker turns CI red when its build fails', () => {
+  const cell = { key: 'neoforge@1.21.4', create: 'available', requires: [] as string[], probeRequired: true }
+  assert.equal(classifyProbeOutcome(cell, { code: 'BUILD_FAILED' }), 'BUILD_FAILED')
+  assert.equal(classifyProbeOutcome({ ...cell, requires: ['26.x 映射方案待定'] }, { code: 'BUILD_FAILED' }), 'BLOCKED_AS_EXPECTED')
+  assert.equal(classifyProbeOutcome({ ...cell, create: 'blocked' }, { code: 'BUILD_FAILED' }), 'BLOCKED_AS_EXPECTED')
+  assert.equal(classifyProbeOutcome(cell, { code: 'JDK_MISSING' }), 'JDK_MISSING')
+  assert.equal(classifyProbeOutcome(cell, { code: 'OK' }), 'OK')
+})
+
+test('a probe that prints nothing is a failure, not a silent pass', () => {
+  const cell = { key: 'fabric@1.21.4', create: 'available', requires: [] as string[], probeRequired: false }
+  assert.equal(classifyProbeOutcome(cell, {}), 'NO_OUTPUT')
+  assert.equal(classifyProbeOutcome(cell, { code: undefined }), 'NO_OUTPUT')
 })

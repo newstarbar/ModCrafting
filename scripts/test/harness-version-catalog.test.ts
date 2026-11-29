@@ -4,7 +4,8 @@ import { getRegistry } from '../../packages/modcrafting-core/src/version/registr
 import { deriveResourceLayout } from '../../packages/modcrafting-core/src/version/resources-profile.ts'
 import { deriveJavaApiProfile } from '../../packages/modcrafting-core/src/version/java-profile.ts'
 import { matrix, resolveTarget, describeProjectTarget } from '../../packages/modcrafting-core/src/version/targets.ts'
-import { maxEvidenceFor, isBuildable } from '../../packages/modcrafting-core/src/version/availability.ts'
+import { capabilitiesFor } from '../../packages/modcrafting-core/src/version/capabilities.ts'
+import { describeCell, maxEvidenceFor, isBuildable } from '../../packages/modcrafting-core/src/version/availability.ts'
 import { recipeFolder, recipePath, usesResultIdField, usesStringRecipeIngredients } from '../../packages/modcrafting-core/src/recipe-format.ts'
 
 const registry = getRegistry()
@@ -99,7 +100,9 @@ test('beta-only and latest-only cells never claim full support', () => {
   assert.ok(beta?.release, 'NeoForge 26.1 must resolve')
   assert.equal(beta.release.channel, 'beta')
   assert.equal(beta.status, 'build-only')
-  assert.equal(maxEvidenceFor(beta), 'compile')
+  assert.equal(beta.release.build?.evidence, undefined, '这个 beta 从未经过真实编译')
+  assert.equal(maxEvidenceFor(beta), 'codegen', '未被探针证明的 beta 不能声称可构建')
+  assert.doesNotMatch(describeCell(beta).status, /可以构建/, 'summary 必须和能力表的 blocked 一致')
 
   const latestOnly = registry.cell('forge', '26.1')
   assert.ok(latestOnly?.release)
@@ -114,6 +117,14 @@ test('unproven cells are declared, and only verified cells may be buildable clai
   assert.equal(cell.status, 'declared')
   assert.equal(maxEvidenceFor(cell), 'codegen')
   assert.equal(isBuildable(cell), true)
+})
+
+test('the target list exposes the same build evidence as the capability table', () => {
+  for (const summary of matrix()) {
+    const capabilities = capabilitiesFor(resolveTarget(summary.loader, summary.minecraft))
+    assert.equal(summary.buildEvidence, capabilities.build.evidence, summary.id)
+    assert.equal(summary.buildState, capabilities.build.state, summary.id)
+  }
 })
 
 test('a probed cell reports compile evidence and never claims runtime', () => {

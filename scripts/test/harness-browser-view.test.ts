@@ -14,6 +14,10 @@ const assets = { html: '<!doctype html><title>fixture view</title>', js: '/* fix
 async function fixture(t: { after: (work: () => Promise<void>) => void }) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'modcrafting-view-'))
   const project = path.join(root, 'project'); await mkdir(project)
+  await mkdir(path.join(project, 'src', 'main', 'resources'), { recursive: true })
+  await writeFile(path.join(project, 'gradlew.bat'), '@echo off\r\n')
+  await writeFile(path.join(project, 'gradle.properties'), 'minecraft_version=1.21.4\n')
+  await writeFile(path.join(project, 'src', 'main', 'resources', 'fabric.mod.json'), JSON.stringify({ schemaVersion: 1, id: 'view_fixture', version: '1.0.0' }))
   const children: Promise<void>[] = []
   const runtime = new FabricRuntime({ paths: createRuntimePaths(path.join(root, 'data')), version: 'browser-fixture', observer: fixtureObserver, toolchain: {
     status: async () => ({ ok: true, platform: process.platform, node: process.version, java: { ok: true }, gradleWrapper: true, target: FABRIC_TARGET, remediation: [] }),

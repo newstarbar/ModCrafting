@@ -27,6 +27,7 @@ export interface ProjectLayout {
  */
 export function projectLayout(project: FabricProject): ProjectLayout {
   const raw = project.minecraftVersion?.trim()
+  const loader = project.loader ?? 'fabric'
   const fallback: ProjectLayout = {
     layout: deriveResourceLayout(FABRIC_TARGET.minecraft, getRegistry()),
     minecraft: FABRIC_TARGET.minecraft,
@@ -35,7 +36,7 @@ export function projectLayout(project: FabricProject): ProjectLayout {
   }
   if (!raw) return fallback
   try {
-    const target = describeProjectTarget('fabric', raw)
+    const target = describeProjectTarget(loader, raw)
     return { layout: target.layout, minecraft: raw, exact: true }
   } catch (cause) {
     return { ...fallback, warning: `${(cause as Error).message}；暂按 1.21.4 处理` }
@@ -50,15 +51,17 @@ export interface ProjectGate {
 }
 
 export function gateFabricProject(project: FabricProject): ProjectGate {
+  const loader = project.loader ?? 'fabric'
+  const label = loader === 'forge' ? 'Forge' : loader === 'neoforge' ? 'NeoForge' : 'Fabric'
   if (!project.valid || !project.modId) {
-    return { ok: false, message: `需要有效的 Fabric 工程：${project.errors.join('; ') || '未知原因'}` }
+    return { ok: false, message: `需要有效的 ${label} 工程：${project.errors.join('; ') || '未知原因'}` }
   }
   const raw = project.minecraftVersion?.trim()
   if (!raw) {
     return { ok: false, message: '工程缺少 minecraft_version；先在 gradle.properties 里声明目标版本（例如 1.21.4 或 26.3）' }
   }
   try {
-    return { ok: true, message: '', target: describeProjectTarget('fabric', raw) }
+    return { ok: true, message: '', target: describeProjectTarget(loader, raw) }
   } catch (cause) {
     const error = cause as { message?: string; remediation?: string }
     return { ok: false, message: [error.message, error.remediation].filter(Boolean).join('；') || `无法识别目标版本 ${raw}` }

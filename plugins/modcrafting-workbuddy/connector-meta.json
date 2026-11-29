@@ -2,9 +2,9 @@
   "name": "ModCrafting",
   "name_zh": "ModCrafting",
   "name_en": "ModCrafting",
-  "description": "Build and deterministically validate Minecraft Fabric 1.21.4 mods on this machine.",
-  "description_zh": "在本机制作并确定性验证 Minecraft Fabric 1.21.4 模组。",
-  "description_en": "Build and deterministically validate Minecraft Fabric 1.21.4 mods on this machine.",
+  "description": "Build and deterministically validate Minecraft mods (Fabric, NeoForge, Forge) on this machine; Fabric 1.21.4 is the default validation target.",
+  "description_zh": "在本机制作并确定性验证 Minecraft 模组（Fabric / NeoForge / Forge）；默认验证目标是 Fabric 1.21.4。",
+  "description_en": "Build and deterministically validate Minecraft mods (Fabric, NeoForge, Forge) on this machine; Fabric 1.21.4 is the default validation target.",
   "source": "modcrafting",
   "type": "mcp",
   "version": "__VERSION__",
@@ -14,7 +14,7 @@
     "跑一次确定性玩法测试，并把结论和证据整理给我"
   ],
   "examples_en": [
-    "Inspect this Fabric project and tell me what I can build next",
+    "Inspect this mod project and tell me what I can build next",
     "Add an edible blueberry with a texture and a recipe",
     "Run a deterministic gameplay test and summarize the evidence"
   ],

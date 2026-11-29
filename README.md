@@ -3,19 +3,36 @@
 [![CI](https://github.com/newstarbar/ModCrafting/actions/workflows/plugin.yml/badge.svg?branch=release)](https://github.com/newstarbar/ModCrafting/actions/workflows/plugin.yml)
 [![Release](https://img.shields.io/github/v/release/newstarbar/ModCrafting?display_name=tag)](https://github.com/newstarbar/ModCrafting/releases/latest)
 [![Node](https://img.shields.io/badge/node-%E2%89%A522.15-3c873a?logo=node.js&logoColor=white)](https://nodejs.org)
-[![Minecraft](https://img.shields.io/badge/minecraft-1.21.4-62b47a)](https://www.minecraft.net)
+[![Minecraft](https://img.shields.io/badge/minecraft-1.20.1--26.3-62b47a)](https://www.minecraft.net)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md)
 
 <p align="center"><img src="plugins/modcrafting-fabric/modcrafting.png" width="340" alt="ModCrafting 浏览器工作台"></p>
 
-**和 AI Agent 一起制作、构建并验证 Minecraft Fabric 模组。**
+**和 AI Agent 一起制作、构建并验证多版本 Minecraft 模组（Fabric / NeoForge / Forge）。**
 
 简体中文 | [English](README.en.md)
 
-> **English** — ModCrafting gives AI coding agents (Claude Code, Codex, Cursor, Qoder and 20+ others) 43 MCP tools and a local browser workbench for Minecraft Fabric 1.21.4 mod development. It does **not** ship the game, a launcher, or an account system.
+> **English** — ModCrafting gives AI coding agents (Claude Code, Codex, Cursor, Qoder and 20+ others) 43 MCP tools and a local browser workbench for Minecraft mod development across Fabric, NeoForge and Forge, with 10 target milestones from 1.20.1 to 26.3. It does **not** ship the game, a launcher, or an account system.
 >
 > Install: `npx -y github:newstarbar/ModCrafting#release install --auto --json`
+
+## 支持范围与证据
+
+**30 格目标矩阵 = 10 个 Minecraft 里程碑 × Fabric / NeoForge / Forge。** 它们共用同一套 MCP 工具和工作台，但「能生成」不等于「已验证」：
+
+| 能力 | 当前范围 |
+|---|---|
+| 工程与配方 | 10 个里程碑 × 3 个加载器（NeoForge 1.20.1 除外，请改用 `forge@1.20.1`） |
+| 内容生成 | `item` / `block` / `food`：Fabric（非 26.x）、Forge、NeoForge 1.20.2+；`tool` / `armor` / `entity`：1.21.2+ 的 Yarn Fabric；GUI：Yarn Fabric |
+| 构建验证 | 8 个 Fabric 里程碑为 build-only（真实 Gradle 编译）；Forge、NeoForge 与 26.x 仍为 declared，暂无 supported 目标；Forge 26.x 还受 ForgeGradle 6 / Gradle 8 限制 |
+| 游戏内测试 | 仅 `fabric@1.21.4`（内置 Observer V2）；其他目标目前没有内置 Observer，构建后需人工验收 |
+
+构建证据覆盖：`fabric@1.20.1`、`1.20.4`、`1.20.6`、`1.21.1`、`1.21.4`、`1.21.5`、`1.21.8`、`1.21.11`。
+
+> 证据等级：`declared`（已实现、未真实编译）→ `build-only`（真实编译通过、未实机验收）→ `supported`（完整实机验收）。目前没有 `supported` 目标。
+
+> 「已实现但未验证」的目标可能构建失败或需要手工修工具链；具体证据与阻塞原因以目标列表和[能力表](docs/core-contracts.md)为准。随包 Skills 与默认示例仍以 Fabric 1.21.4 为主线，其他加载器请让 Agent 直接调用 MCP 工具。发布资产名保留 `ModCrafting-Fabric-*` 是为了兼容既有安装，不代表只支持 Fabric。
 
 ## 下载安装
 
@@ -66,9 +83,9 @@ npx -y github:newstarbar/ModCrafting#release doctor --json
 
 ## 它能做什么
 
-- **写模组** — 帮你检查或新建 Fabric 1.21.4 工程，查 Minecraft 数据、Wiki 和 Fabric 文档，跑 Gradle 构建并告诉你哪里报错。
-- **画东西** — 在本地浏览器里调内容参数、配配方、做 GUI 界面、画物品贴图、捏 3D 体素模型和实体外观；草稿按任务隔离，不会偷偷写回你的工程。
-- **验效果** — 自动开一个独立的测试存档，进游戏跑断言，最后给出「通过 / 失败 / 证据不足」三种结论，并把「环境没准备好」和「功能真坏了」分开告诉你。
+- **写模组** — 帮你检查或新建 Fabric / NeoForge / Forge 工程（10 个 Minecraft 里程碑），查 Minecraft 数据、Wiki 与 Fabric 文档，跑 Gradle 构建并告诉你哪里报错。
+- **画东西** — 在本地浏览器里调内容参数、配配方、做 GUI 界面、画物品贴图、捏 3D 体素模型和实体外观；草稿按任务隔离，不会偷偷写回你的工程。GUI 仅 Yarn 映射的 Fabric，Fabric 26.x 的内容生成暂不可用。
+- **验效果** — 对 `fabric@1.21.4` 自动开一个独立的测试存档，进游戏跑断言，最后给出「通过 / 失败 / 证据不足」三种结论，并把「环境没准备好」和「功能真坏了」分开告诉你；其他目标需构建后人工验收。
 - **边聊边看** — 会话状态、工程检查、构建进度和测试结果可以直接显示在对话里，不用来回切窗口。
 
 不确定的、别人改过的 Java 文件默认只读。截图、连上了游戏、构建成功，都不能算「功能验证通过」。
@@ -122,10 +139,10 @@ npx -y github:newstarbar/ModCrafting#release doctor --json
 
 ## 第一次使用
 
-1. 让 Agent 新建或检查一个 Fabric 1.21.4 工程：空文件夹是正常的，表示「可以在这里新建」。
+1. 让 Agent 新建或检查一个 Minecraft 工程，并说明目标加载器和版本，例如 `fabric@1.21.4`、`neoforge@1.21.4` 或 `forge@1.20.1`：空文件夹是正常的，表示「可以在这里新建」。
 2. 说「打开工作台」。Agent 会开一个任务会话并给你本机链接；内容、贴图、配方、界面、模型各有独立页面。
 3. 需要原版数据或 Wiki 时，Agent 会按需下载到工程的 `.modcrafting/` 目录，不会一口气全拉下来。
-4. 想真机验证就说「跑一次游戏测试」：先准备实例，再执行断言，最后给你三态报告。
+4. 想真机验证就说「跑一次游戏测试」：先准备实例，再执行断言，最后给你三态报告。目前只有 `fabric@1.21.4` 内置 Observer；其他目标需构建后人工验收。
 
 ## 环境要求
 
@@ -133,14 +150,14 @@ npx -y github:newstarbar/ModCrafting#release doctor --json
 |---|---|---|
 | Node.js | 22.15+ | 运行 MCP、安装器与工作台 |
 | pnpm | 10.34.7 | 仅源码开发需要 |
-| JDK 21 | 21.x | 构建 Observer、跑真实游戏测试 |
-| Minecraft | 1.21.4（Fabric） | 当前验证目标，Windows x64 |
+| JDK | 17 / 21 / 25 | 按目标选择：1.20.1 / 1.20.4 用 17，1.20.6–1.21.11 用 21，26.x 用 25；内置 Observer 测试使用 21 |
+| Minecraft | 1.20.1–26.3 的 10 个里程碑（Fabric / NeoForge / Forge） | 默认验证目标 `fabric@1.21.4`，Windows x64 |
 
 ## 工作原理
 
 - **MCP 后端** — 一个自包含的 `dist/mcp-server.js`（只用 Node 内置模块），通过 stdio 通信，同时承载 43 个 MCP 工具和工作台。
 - **浏览器工作台** — 只监听本机 loopback，带一次性 token 和 Origin 校验，草稿、日志、报告按任务隔离。
-- **Observer V2** — 用一个独立的测试实例进入专用世界，按 `准备 → 操作 → 断言 → 清理` 推进，报告区分通过、失败和证据不足。
+- **Observer V2** — 仅随 `fabric@1.21.4` 提供：用一个独立的测试实例进入专用世界，按 `准备 → 操作 → 断言 → 清理` 推进，报告区分通过、失败和证据不足；其他目标没有内置运行时，游戏测试会 fail closed。
 
 ## 开发与验证
 

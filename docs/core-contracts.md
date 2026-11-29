@@ -1,6 +1,6 @@
 # 独立 Core 业务与展示契约
 
-契约版本：1，日期：2026-10-25。当前目标为 Windows x64 / Fabric 1.21.4。实现为 packages/modcrafting-core/src/contracts.ts、runtime.ts、sessions.ts、node.ts、game-test.ts；不依赖 Electron、MCP SDK、模型 API 或旧 Harness。
+契约版本：1，日期：2026-10-25（2026-11-29 增补目标矩阵、构建证据与运行时闸门）。当前目标为 Windows x64 上的 10 个 Minecraft 里程碑 × 3 个加载器（Fabric / NeoForge / Forge）；默认发布目标仍是 `fabric@1.21.4`，只有它有内置 Observer 游戏测试。实现为 packages/modcrafting-core/src/contracts.ts、runtime.ts、sessions.ts、node.ts、game-test.ts；不依赖 Electron、MCP SDK、模型 API 或旧 Harness。
 
 ## 入口与状态所有者
 
@@ -25,12 +25,12 @@
 | 游戏运行与状态 | runClient、runtimeStatus、stopClient(sessionId) | session 专属实例、配置快照、准备 job；GameRuntimeStatus |
 | 游戏观察与控制 | snapshot、entityQuery、widgets、entityNbt、command、input | BridgeResult；compact snapshot 默认省略配方/trace/物品指纹；只使用本地 Observer 的允许路径 |
 | 截图 | runtime.screenshot(instanceId?, sessionId?)；MCP minecraft_screenshot | 默认 BridgeResult.data.path + 元数据；inline=true 才返回 base64；不是自动 PASS |
-| 确定性测试 | startTest(spec, instanceId?, sessionId) | 等待该会话实例 canRunTests 后执行；jobId、scenarioId、按 session 保存的报告 |
+| 确定性测试 | startTest(spec, instanceId?, sessionId) | 先解析实例/工程目标，再等该会话实例 canRunTests；目标没有 Observer 时以 `TARGET_RUNTIME_UNAVAILABLE` 失败，绝不回退到 1.21.4；jobId、scenarioId、按 session 保存的报告 |
 | 任务日志与停止 | jobStatus、stopJob、close | JobSnapshot / CoreFailure、最近 300 条日志；只停止本 runtime 拥有的进程 |
 | 可选视图状态 | runtime.state() | CoreRuntimeState，contractVersion=1，jobs、instances、最近 100 条协作事件与整合包成员；浏览器层另附 `revisions` 指纹 |
 | 成员切换 | selectMember、workspaceMembers、updateSession(activeMemberId) | `projectPath` 移到成员目录，`activeMemberId` 更新，`workspacePath`/`workspaceKind` 保持整合包；未知成员为 MEMBER_NOT_FOUND |
 
-当前插件注册 43 个工具。`modcrafting_session` 创建、恢复、更新展示意图并结束会话，响应携带整合包成员与协作事件；`modcrafting_test_profile` 读取/写入测试配置；`minecraft_test_template` 返回可用的 GameTestSpec 和真实输入 Schema；`modcrafting_targets` 以只读方式返回可构建的加载器 × Minecraft 版本矩阵、每个单元格的证据等级，以及单个目标的映射/Java 级别/资源目录解析结果；`modcrafting_toolchain` 读取/扫描/保存/清除 JDK 21 选择；`minecraft_snapshot` 默认返回精简观测，`minecraft_entity_query`/`minecraft_widgets`/`minecraft_entity_nbt` 提供定向读取；`minecraft_log_read` 分页读取长日志；`minecraft_screenshot` 默认只返回路径。`fabric_texture_workspace` 为 AI 物品贴图提供提示词包、PNG 导入、MC 像素化、质检、候选、revision 保存与内容绑定；它不调用任何图像模型。`fabric_gui_texture_workspace` 管理 GUI/HUD 纹理（PR #5 集成）。`fabric_voxel_workspace` 为 AI 3D 体素模型提供模板、校验、ASCII 预览与 revision 保存；宿主 Agent 只写紧凑的语义 DSL，编译全部在插件内确定性完成。`minecraft_build_studio` 通过随包建筑工作室组件打开/提交/应用结构，要求组件存在且测试世界就绪。构建、游戏、状态、停止、测试与报告访问都要求并校验 sessionId；省略实例时只在当前会话中选择，不再使用全局最近实例。响应继续包含 structuredContent 及其 JSON 文本，沿用 [MCP 结构化结果规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content)。
+当前插件注册 43 个工具。`modcrafting_session` 创建、恢复、更新展示意图并结束会话，响应携带整合包成员与协作事件；`modcrafting_test_profile` 读取/写入测试配置；`minecraft_test_template` 返回可用的 GameTestSpec 和真实输入 Schema；`modcrafting_targets` 以只读方式返回可构建的加载器 × Minecraft 版本矩阵、每个单元格的证据等级，以及单个目标的映射/Java 级别/资源目录解析结果；`modcrafting_toolchain` 读取/扫描/保存/清除 JDK 21 选择；`minecraft_snapshot` 默认返回精简观测，`minecraft_entity_query`/`minecraft_widgets`/`minecraft_entity_nbt` 提供定向读取；`minecraft_log_read` 分页读取长日志；`minecraft_screenshot` 默认只返回路径。`fabric_texture_workspace` 为 AI 物品贴图提供提示词包、PNG 导入、MC 像素化、质检、候选、revision 保存与内容绑定；它不调用任何图像模型。`fabric_gui_texture_workspace` 管理 GUI/HUD 纹理（PR #5 集成）。`fabric_voxel_workspace` 为 AI 3D 体素模型提供模板、校验、ASCII 预览与 revision 保存；宿主 Agent 只写紧凑的语义 DSL，编译全部在插件内确定性完成。`minecraft_build_studio` 通过随包建筑工作室组件打开/提交/应用结构，要求组件存在且测试世界就绪；`apply` 默认使用不早于当前导入的最近一次游戏内 commit（outbox，Core 复制前校验 manifest sha256），传入 `structurePath` 时改用指定文件。浏览器工作台没有建筑面板，空间预览在 Minecraft 中完成。构建、游戏、状态、停止、测试与报告访问都要求并校验 sessionId；省略实例时只在当前会话中选择，不再使用全局最近实例。响应继续包含 structuredContent 及其 JSON 文本，沿用 [MCP 结构化结果规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content)。
 
 ## 贴图工作区
 
@@ -89,7 +89,7 @@ JobSnapshot 包含 id、kind、sessionId、status、startedAt、finishedAt、out
 
 BridgeResult 保留 ok、HTTP status、data 与 error；查询失败还应读取 Observer data.code。CoreError 的 code 可直接供调用者分类，无需根据自然语言日志猜测。
 
-GameRuntimeStatus 包含 instanceId、sessionId、projectPath、gameDirectory、jobId、preparationJobId、配置快照、bridgeReady、canRunTests、准备阶段/阻塞原因/当前界面和原始 Observer capabilities。桥接成功只代表通信正常；只有准备阶段 `test_ready` 且 `canRunTests=true` 才允许测试。BridgeDiscovery 的端口/token 不进入公开状态或报告；每次动作重新读取指定实例的发现文件，停止实例不能继续控制。准备总时限 300 秒，失败报告具体阶段、原因和恢复建议。
+GameRuntimeStatus 包含 instanceId、sessionId、projectPath、gameDirectory、jobId、preparationJobId、配置快照、bridgeReady、canRunTests、`target`、准备阶段/阻塞原因/当前界面和原始 Observer capabilities。`target` 给出 `{ id, runtimeTest: { state, reason?, requirement? } }`，与能力表同一份数据；目标缺少 `minecraft_version`、不在矩阵内或没有 Observer 时，`runtimeTest.state=blocked`，`canRunTests=false`，`startTest` 以 `TARGET_RUNTIME_UNAVAILABLE` 拒绝。桥接成功只代表通信正常；只有准备阶段 `test_ready`、`canRunTests=true` 且目标有可用运行时才允许测试。BridgeDiscovery 的端口/token 不进入公开状态或报告；每次动作重新读取指定实例的发现文件，停止实例不能继续控制。准备总时限 300 秒，失败报告具体阶段、原因和恢复建议。
 
 startTest 在启动时固定当前 session 的实例，避免另一任务将动作/报告切换到其他游戏。复制存档来源只读；Core 复制到 session 专用目录并写入归属标记，Observer 只在该副本内设置游戏模式、难度与命令开关。运行时修改 profile 不覆盖 options.txt，下一次启动时才应用。
 
@@ -120,7 +120,7 @@ Agent 可用 `modcrafting_session.update` 更新 phase、recommendedModules 和 
 项目通过 Agent 明确传入的工程绝对路径选择，不扫描或导入旧 Desktop 的项目目录、账户配置、聊天、报告或密钥。
 
 
-MCP scaffold 使用构建时嵌入的 Windows Wrapper（Gradle 9.5.0 + 分发 SHA-256）。Core scaffold 可选注入 ProjectWrapper；完整候选包固定注入该 Wrapper。
+MCP scaffold 使用构建时嵌入的 Windows Wrapper，Gradle 版本随目标选择（Fabric 1.20–1.21 为 9.5.0、Fabric 26.x 为 9.8.0、Forge 为 8.10.2、NeoForge 为 9.5.0），每个版本都带固定的分发 SHA-256。Core scaffold 可选注入 ProjectWrapper；完整候选包固定注入该 Wrapper。改写现有工程 wrapper 时只替换 `distributionUrl` 的版本段并保留镜像主机，白名单之外或 `-all.zip` 一律拒绝。
 
 ## 多目标矩阵与证据等级
 
@@ -131,7 +131,7 @@ MCP scaffold 使用构建时嵌入的 Windows Wrapper（Gradle 9.5.0 + 分发 SH
 | 投影 | 随什么变 | 覆盖内容 |
 |---|---|---|
 | `ResourceLayout` | 仅 Minecraft | `recipe/recipes`、`loot_table(s)`、`tags/item(s)`、`assets/<ns>/items/` 物品模型定义、配方 result 形状 |
-| `JavaApiProfile` | Minecraft + 映射 | Java 级别（17/21/25）、`new Identifier` vs `Identifier.of`、食物组件形态、Yarn 与 Mojmap 包名 |
+| `JavaApiProfile` | Minecraft + 映射 | Java 级别（17/21/25）、`new Identifier` vs `Identifier.of`、食物组件形态与 `hunger/nutrition`、`saturationModifier/saturationMod`、Yarn 与 Mojmap 包名 |
 | `LoaderPlatform` | 仅加载器 | entrypoint、注册风格、元数据文件 |
 
 单元格的 `status` 是构建能力，`runtimeObserver` 是独立的运行能力：
@@ -139,10 +139,12 @@ MCP scaffold 使用构建时嵌入的 Windows Wrapper（Gradle 9.5.0 + 分发 SH
 | 状态 | 含义 | 证据上限 |
 |---|---|---|
 | `declared` | 上游存在该版本，构建工具链尚未验证 | codegen |
-| `build-only` | 已通过编译探针，但没有可用的游戏内测试运行时；上游只有 beta 时同样封顶于此 | compile |
-| `supported` | 编译与 Observer 游戏内测试均可用 | runtime |
+| `build-only` | 上游标记为可构建（含只有 beta 的情况）；只有 `release.build.evidence === 'probed'` 才真正到 compile | compile（probed）或 codegen（未 probed） |
+| `supported` | 上游标记为支持；只有 probed 才算同时通过编译与 Observer 游戏内测试 | runtime（probed）或 codegen |
 | `unavailable` | 上游没有该加载器的这个版本 | none |
 | `unknown` | 本次同步未覆盖（网络或镜像失败），保留上次已知值 | none |
+
+`availability.maxEvidenceFor()` 与 `targetSummary.buildEvidence/buildState` 都读同一个 `release.build.evidence`，所以上游状态与本地证据不会各说各话：beta 单元格可以是 `build-only`，但未 probed 时 buildState 仍是 `blocked`。
 
 因此「仅构建可验证」必须显式表达为 `build-only` 或 `declared`，不得对外声称支持。`versions:sync` 失败时不删除任何单元格，只写 `sync.stale` 与 `failures`；`versions:check` 仅在上游出现更新的正式版时失败，避免日常改动因上游发版变红。
 
@@ -156,7 +158,7 @@ MCP scaffold 使用构建时嵌入的 Windows Wrapper（Gradle 9.5.0 + 分发 SH
 { "version": 2, "target": { "loader": "fabric", "minecraft": "1.20.1" }, "dialect": "recipes|loot_tables|tags/items|advancements|none|object|item-object", "files": { "路径": "sha256" } }
 ```
 
-`readManaged` 始终与清单里 **stored target** 的产物比对，而不是与当前工程目标比对，因此修改 `gradle.properties` 不会让已保存对象变成「外部篡改」。目标变化时返回 `requiresMigration: true` 并保持只读；只有显式 `action=migrate`（需 `confirm=true` 与 `expectedRevision`）才会按新目标重写与删除文件，删除项先备份到 `content-backups`，失败按逆序回滚。未知清单版本仍然拒绝。
+`readManaged` 始终与清单里 **stored target** 的产物比对，而不是与当前工程目标比对，因此修改 `gradle.properties` 不会让已保存对象变成「外部篡改」。目标版本变化时返回 `requiresMigration: true` 并保持只读；只有显式 `action=migrate`（需 `confirm=true` 与 `expectedRevision`）才会按新目标重写与删除文件，删除项先备份到 `content-backups`，失败按逆序回滚。未知清单版本仍然拒绝。**loader 变化不是资源迁移**：入口点、注册 API 与平台元数据文件都不同，因此清单 loader 与当前工程不一致时对象只读且 `requiresMigration:false`，`migrate` 在写入前返回 `MIGRATION_UNSUPPORTED`，要求在新工程重建对象。
 
 配方读写按工程版本解析目录：读取目标目录优先、另一目录次之并给出 `inTargetDialect:false` 警告；保存只写目标目录；`migrate` 是**重写 JSON 字段方言**而不是移动字节，未知 serializer 保持只读。
 
@@ -166,27 +168,33 @@ MCP scaffold 使用构建时嵌入的 Windows Wrapper（Gradle 9.5.0 + 分发 SH
 
 ## 编译探针与工具链边界
 
-`pnpm run probe:target --target fabric@1.21.4 [--record]` 是「可构建」的判定入口。它物化一个真实工程、用真实 Gradle 构建，并把证据写回 `release.build`（`evidence: probed`、`probedAt`、`javaMajor`）与 `probedAt`。证据必须和它证明的那个版本元组绑在一起，孤立的 `probed` 标志没有意义。
+`pnpm run probe:target --target fabric@1.21.4 [--record]` 是「可构建」的判定入口。它物化一个真实工程、用真实 Gradle 构建，并把证据写回 `release.build`（`evidence: probed`、`probedAt`、`javaMajor`）与单元格的 `probedAt`。证据必须和它证明的那个版本元组绑在一起：探针记录的是**本次实际使用的** Gradle/插件版本，`versions:sync` 对 probed 元组原样保留，`materializeVersions()` 反过来读取该元组。任何一环换成「上游最新值」，证据就与真实构建脱钩。
 
-探针只证明**构建**。成功的编译会把单元格设为 `build-only`，绝不设为 `supported`——后者需要真正的游戏内测试，探针不跑游戏。非 Fabric 目标直接返回 `JAVA_DIALECT_PENDING`：Java 方言层（P4）未完成时构建必然失败，谎报可构建比拒绝更糟。
+探针只证明**构建**。成功的编译会把单元格设为 `build-only`，绝不设为 `supported`——后者需要真正的游戏内测试，探针不跑游戏。非 Fabric 目标没有单独的「方言闸门」：能力表决定是否注入生成内容，item/block/food 发射器已落地的 loader 会连同平台元数据一起真实编译；不可生成的类型被跳过并记录原因。
 
-2026-11-16 实测得到两条硬约束：
+2026-11-16 与 2026-11-29 实测得到三条硬约束：
 
-1. **构建工具链属于产品，不属于目标。** maven 上最新的 fabric-loom 1.19.4 要求 Gradle ≥ 9.8.0，而仓库钉的是 9.5.0，按「每个目标用最新插件」会让构建因为与 Minecraft 无关的原因失败。因此 `materializeVersions()` 对**所有** Fabric 目标统一使用钉住的 Gradle 9.5.0 + Loom 1.17.12，目标只改变 Minecraft、loader、fabric-api 与 yarn。catalog 里的 `build` 仍记录上游最新值，用于回答「是否有更新」，不代表我们构建时用它。
-2. **JDK 是目标属性。** 1.20.1 在 JDK 21 上可正常构建（`javaTarget: 17`，编译目标是 17），26.x 的 `javaTarget: 25` 必须 JDK 25。探针优先选与要求完全一致的 JDK，其次选更高的；找不到就返回 `JDK_MISSING` 并列出本机可用版本。
+1. **构建工具链按生成器选择，catalog 记录同一元组。** Fabric ≤ 1.21.11 用 Gradle 9.5.0 + Loom 1.17.12；Fabric 26.x 用 Gradle 9.8.0 + Loom 1.19.4（上游最新 Loom 要求 Gradle ≥ 9.8）；Forge 用 Gradle 8.10.2 + ForgeGradle 6（ForgeGradle 6 拒绝 Gradle ≥ 9）；NeoForge 用 Gradle 9.5.0 + ModDevGradle 2.0.148。`materializeVersions()` 从 `release.build` 读取 Gradle/Loom，catalog 与工程产物因此只有一份事实。
+2. **JDK 是目标属性。** 1.20.1 的 `javaTarget` 是 17，1.21.x 是 21，26.x 是 25。Fabric 目标允许用更高的 JDK 编译（1.20.1 在 JDK 21 上可正常构建）；显式指针按声明顺序取第一个可用 JDK（`toolchain.json` → `MODCRAFTING_JAVA_HOME` → `JAVA_HOME`），只有 PATH 与自动扫描才优先完全一致的版本、其次取最低的更高版本。Forge/NeoForge 的 `java { toolchain { languageVersion = ... } }` 要求精确级别：解析到更高 JDK 时 preflight 返回 `ENVIRONMENT_UNAVAILABLE`，status 同样把 `java.ok` 置 false 并写明需要 JDK 17/21/25，而不是让 Gradle 去查找或下载一个不存在的 toolchain。
+3. **Forge 26.x 没有可用组合。** 26.x 需要 JDK 25，而 ForgeGradle 6 只支持 Gradle 8.x；preflight 直接返回 `ENVIRONMENT_UNAVAILABLE` 并说明原因。NeoForge 26.x 的 ModDevGradle + JDK 25 组合尚未 probe，保持 declared。
 
-已验证的目标（Fabric 8/10）：`1.20.1`、`1.20.4`、`1.20.6`、`1.21.1`、`1.21.4`、`1.21.5`、`1.21.8`、`1.21.11`，全部用同一套 Gradle 9.5.0 + Loom 1.17.12 + JDK 21 真实编译，单次 137–345s。`26.1`/`26.3` 停在 `declared`，原因是双重的：需要 JDK 25，且 maven 最新 Loom 需要 Gradle ≥ 9.8——支持年份版本意味着引入第二套工具链，这是 P4 的决策点。NeoForge 因官方 maven 在本机不可达、且 Java 方言未适配而停在 `declared`。
+包装器改写同时维护完整性：`GRADLE_WRAPPER_SHA256` 是允许写出的 Gradle 发行版白名单（8.10.2 / 9.5.0 / 9.8.0）。改写只替换 `distributionUrl` 里的发行版文件名，保留镜像主机与路径；校验值随 URL 一起更新。缺失 `distributionUrl`、`-all.zip` 或白名单外的版本分别返回 `WRAPPER_PROPERTIES_UNSUPPORTED` / `WRAPPER_DISTRIBUTION_UNKNOWN`，不会生成无法验证的包装器。preflight 还会把工程现有 wrapper 与目标所需 Gradle 比对，不一致返回 `WRAPPER_GRADLE_MISMATCH`，避免旧 Forge 工程继续用 9.5 跑 ForgeGradle。
+
+已验证的目标（Fabric 8/10）：`1.20.1`、`1.20.4`、`1.20.6`、`1.21.1`、`1.21.4`、`1.21.5`、`1.21.8`、`1.21.11`，全部用同一套 Gradle 9.5.0 + Loom 1.17.12 + JDK 21 真实编译，单次 137–345s。`26.1`/`26.3` 停在 `declared`：JDK 25 + Gradle 9.8 + Loom 1.19.4 的第二套工具链已能跑到配置阶段，但 loom 的 `officialMojangMappings()` 尚未覆盖 26.x，构建证据不能凭空产生。NeoForge/Forge 的 item/block/food 内容与平台结构已落地，但官方 maven 在本机不可达、且没有真实编译证据，因此保持 `declared`。
 
 ## Java 方言层
 
 生成器**始终输出 1.21.2+ 的现代形态**（`Identifier.of`、`RegistryKey` 注册、`settings.registryKey(...)`），由 `version/java-dialect.ts` 的确定性变换适配到老世代：老目标上 `Identifier.of` → `new Identifier`，注册回退为按 Identifier，`settings.registryKey(...)` 与内联的 `RegistryKey.of(...)` 被移除，无用 import 随之清除。现代目标上该变换是**逐字节 no-op**，1.21.4 的 golden 基线因此不受影响。
 
-符号表里所有随世代变化的值都来自 `JavaApiProfile`，生成器不得手写 `net.minecraft.` 字面量。两处是**用真实 Yarn 映射查证**的（不是猜的，写错的直接后果就是编译失败）：
+符号表里所有随世代或映射变化的值都来自 `JavaApiProfile`，生成器不得手写 `net.minecraft.` 字面量。食物的三个维度都是**用真实 Yarn / Mojmap 映射查证**的（不是猜的，写错的直接后果就是编译失败）：
 
-| 值 | ≤ 1.20.4 | ≥ 1.20.5 |
-|---|---|---|
-| `FoodComponent` 包 | `net.minecraft.item.FoodComponent` | `net.minecraft.component.type.FoodComponent` |
-| Builder 的营养方法 | `hunger(int)` | `nutrition(int)` |
+| 值 | Yarn ≤ 1.20.4 | Mojmap ≤ 1.20.4 | ≥ 1.20.5（两种映射） |
+|---|---|---|---|
+| 食物类 | `net.minecraft.item.FoodComponent` | `net.minecraft.world.food.FoodProperties` | `net.minecraft.component.type.FoodComponent`（Yarn）/ `FoodProperties`（Mojmap） |
+| 营养方法 | `hunger(int)` | `nutrition(int)` | `nutrition(int)` |
+| 饱和度方法 | `saturationModifier(float)` | `saturationMod(float)` | `saturationModifier(float)` |
+
+1.20.5 起食物改成组件形态，两种映射的方法名重新合流；容易踩的坑是只按 Minecraft 版本分支，结果给 Forge 1.20.1 生成 Yarn 的 `hunger`，或给 Mojmap 1.20.4 生成 `saturationModifier`。因此每个发射器都接收 `JavaApiProfile`，而不是自己拼方法名。
 
 工具、护甲、生物的 Java 使用 1.21.2+ 的材质/渲染 API，老世代**直接拒绝**（`JAVA_DIALECT_UNSUPPORTED`），不假装兼容。探针加 `--content` 后会物化物品+方块+食物三个真实对象并编译——这是 Java 方言的判定标准：**编译通过才算数**。已验证：`fabric@1.20.1`（129s）与 `fabric@1.21.4`（202s）的生成内容均真实编译通过。
 
@@ -194,7 +202,9 @@ MCP scaffold 使用构建时嵌入的 Windows Wrapper（Gradle 9.5.0 + 分发 SH
 
 「这个目标能做什么」只在一处回答：`capabilitiesFor(target)`（`version/capabilities.ts`）。生成器拒绝、工程物化拒绝、构建探针、MCP 工具描述全部从这张表派生——`modcrafting_targets action=target` 直接返回它，Agent 在动手前一次查询就拿到完整边界，而不是靠撞四种不同的墙来学习同一个限制。
 
-每项能力是 `available | blocked`，blocked 必须带 `reason`（为什么）和 `requirement`（什么能解锁它）。这张表是**架构通用、覆盖渐进**的体现：`fabric@26.3` 的内容能力是 available，但 build 会明确说 blocked，并给出 `requires: JDK 25；Gradle ≥ 9.8 与 Loom 1.19.4`；`neoforge@1.21.4` 的 createProject 是 blocked，理由是平台层未实现、路径是 `loaders/neoforge`。Agent 拿到的是可执行的计划，不是一个含糊的「不支持」。
+每项能力是 `available | blocked`，blocked 必须带 `reason`（为什么）和 `requirement`（什么能解锁它）。`build` 还额外带 `evidence`（`probed | declared`）、`requires`（只列具体阻塞）和 `probeRequired`（是否需要一次真实构建来取得证据）——把「缺工具链」和「还没验证」分开，Agent 才知道下一步是装 JDK 还是跑探针。
+
+这张表是**架构通用、覆盖渐进**的体现：`fabric@26.3` 的 createProject/recipes 是 available，内容与 GUI 因 Mojmap 发射器未实现而 blocked，build 则列出 `JDK 25` 与「26.x 映射方案待定」两个具体阻塞（第二套工具链已实现，不再算缺失前置）；`neoforge@1.21.4` 的 createProject 与 item/block/food 内容已 available，tool/armor/entity 与 GUI 仍 blocked，build 因没有真实编译证据而为 declared 并标记 `probeRequired`。Agent 拿到的是可执行的计划，不是一个含糊的「不支持」。
 
 通用性由**推导一致性测试**守住（`harness-capabilities.test.ts`）：整张矩阵上，能力表说的必须与代码做的逐格一致——内容能力对照全部 10 个 Fabric 里程碑 × 6 种类型的真实生成结果，物化能力对照全部 30 格的真实物化结果。未来任何人加一种类型、加一个 loader，只需要改这张表和它的实现，测试会立刻指出两边不一致的地方。
 
@@ -202,15 +212,15 @@ MCP scaffold 使用构建时嵌入的 Windows Wrapper（Gradle 9.5.0 + 分发 SH
 
 ### GUI 方言（已实现并编译证明）
 
-`gui-codegen` 按 `JavaApiProfile.render` 输出两种绘制世代：1.21.2+ 用 `drawTexture(RenderLayer::getGuiTextured, …)` 与 `renderBackground(DrawContext, int, int, float)`；1.20.x 用无 RenderLayer 前缀的重载与 1 参 `renderBackground(DrawContext)`。两者的等价性不是猜的——用 `javap` 直接反编译两边映射后的真实 jar 确认：1.20.1 存在与现代调用**参数完全对位**的无前缀重载，`Screen.renderBackground` 则从 1 参变为 4 参。`Identifier` 差异由统一的 Java 方言变换处理。已验证：`fabric@1.20.1` 与 `fabric@1.21.4` 的生成内容（物品+方块+食物+GUI）均真实编译通过，GUI 能力对所有 Fabric 目标翻为 available。
+`gui-codegen` 按 `JavaApiProfile.render` 输出两种绘制世代：1.21.2+ 用 `drawTexture(RenderLayer::getGuiTextured, …)` 与 `renderBackground(DrawContext, int, int, float)`；1.20.x 用无 RenderLayer 前缀的重载与 1 参 `renderBackground(DrawContext)`。两者的等价性不是猜的——用 `javap` 直接反编译两边映射后的真实 jar 确认：1.20.1 存在与现代调用**参数完全对位**的无前缀重载，`Screen.renderBackground` 则从 1 参变为 4 参。`Identifier` 差异由统一的 Java 方言变换处理。已验证：`fabric@1.20.1` 与 `fabric@1.21.4` 的生成内容（物品+方块+食物+GUI）均真实编译通过，GUI 能力对所有 **Yarn 映射**的 Fabric 目标为 available；26.x 走 Mojmap，GUI 与内容一起 blocked，直到 Mojmap 发射器落地。
 
 ### NeoForge 平台层（结构层已实现，编译验证待网络）
 
-`loaders/neoforge.ts` 产出结构完整的 NeoForge 工程：ModDevGradle 构建（`neoForge { version = '21.4.161' }`，版本取自 catalog 的 `loaderVersion`）、`META-INF/neoforge.mods.toml`、`@Mod` 主类与**空的 `DeferredRegister.Items/Blocks` 容器**（内容层落地后注册进它们，而不是发明第二条注册路径）。`gradle.properties` 保留 `minecraft_version` 供全部下游工具读取——ModDevGradle 虽然自己推导 MC 版本，但布局、知识查询、能力表都读这个属性。
+`loaders/neoforge.ts` 产出结构完整的 NeoForge 工程：ModDevGradle 构建（`neoForge { version = '21.4.161' }`，版本取自 catalog 的 `loaderVersion`）、`META-INF/neoforge.mods.toml`（1.20.6+；1.20.2–1.20.4 使用共享的 `META-INF/mods.toml`，由 `platformMetadataPath()` 决定）、`@Mod` 主类与**空的 `DeferredRegister.Items/Blocks` 容器**（内容层落地后注册进它们，而不是发明第二条注册路径）。`loaderVersion` 固定为 `[1,)`，它是 FML 加载器版本范围，不是 Java 级别；把 `javaTarget` 写进去会让 FML 拒绝启动。`gradle.properties` 保留 `minecraft_version` 供全部下游工具读取——ModDevGradle 虽然自己推导 MC 版本，但布局、知识查询、能力表都读这个属性。NeoForge 1.20.1 使用 Forge 兼容的 47.x 坐标与包名，NeoForge 发射器不适用，能力表将其 blocked 并指向 `forge@1.20.1`。
 
-随之打通的三件事：`inspectFabricProject` 认得两种平台 metadata（`FabricProject.loader`），`capabilitiesFor` 把 neoforge 的 createProject 翻为 available（content/gui 仍 blocked，等 Mojmap 内容层），探针按能力表决定是否注入生成内容——neoforge 探针物化骨架后在 maven 闸门处诚实停下（`MAVEN_UNREACHABLE`），构建证据保持 `declared`，等一台能访问 NeoForge maven 的机器跑 probe 才翻 `probed`。
+随之打通的三件事：`inspectFabricProject` 认得多种平台 metadata（`FabricProject.loader`），`capabilitiesFor` 把 neoforge 的 createProject 翻为 available（item/block/food 内容随后也翻为 available，GUI 要等 Mojmap 客户端发射器），探针按能力表决定是否注入生成内容——非 Fabric 探针把生成的注册类聚合成 `ContentIndex.java`，总线类型按 loader 选择；neoforge 探针物化骨架后在 maven 闸门处诚实停下（`MAVEN_UNREACHABLE`），构建证据保持 `declared`，等一台能访问 NeoForge maven 的机器跑 probe 才翻 `probed`。
 
-forge 的平台模块尚不存在，`loaders/forge` 是下一个 `requirement`。
+Forge 平台模块见下文；除 NeoForge 1.20.1（Forge 兼容线，指向 `forge@1.20.1`）外，三个 loader 的 createProject 均已 available。
 
 ### 26.x：工具链已就绪，卡在映射数据（上游）
 
@@ -233,12 +243,12 @@ forge 的平台模块尚不存在，`loaders/forge` 是下一个 `requirement`�
 单格探针只能证明一格，而内容发射器（Mojmap、NeoForge DeferredRegister）需要的是**快速反馈回路**——本机既到不了 NeoForge maven，也拿不到 26.x 映射，所以在这台机器上盲写 Java 等于自审自证。因此新增：
 
 - `pnpm run probe:all`（`scripts/probe/all.mjs`）：按能力表遍历整张矩阵，逐格调用 `probe:target`，输出一行一格的结果与汇总；`--list` 只打印计划，用于确认「哪格为什么不可做」。
-- **已知阻塞不算失败**：能力表已声明 blocked 的格（缺 JDK、缺上游映射）即使构建失败也记 `BLOCKED_AS_EXPECTED`，退出码只由**真实失败**决定。这样 CI 不会因为「上游还没发布」而长期红着，红就是真有回归。
+- **已知阻塞不算失败**：能力表已声明 blocked 的格（缺 JDK、缺上游映射）即使构建失败也记 `BLOCKED_AS_EXPECTED`，退出码只由**真实失败**决定。这样 CI 不会因为「上游还没发布」而长期红着，红就是真有回归。探针崩溃或没有打印 JSON 记 `NO_OUTPUT`，同样按失败处理——否则脚手架/生成器的异常会被「没有输出，所以阻塞」永久掩盖。
 - `.github/workflows/probe.yml`：ubuntu + JDK 21/25 + Gradle 缓存，按需或每周跑一次，产物上传 `probe-summary.json` 与各格构建日志。
 
 写 Mojmap / DeferredRegister 发射器的正确顺序因此是：**先在 CI 上跑通对应的探针格，再写发射器，用探针验证**——而不是先写 200 行 Java 再赌它对。
 
-### NeoForge 内容发射器（item）
+### NeoForge 内容发射器（item/block/food）
 
 `loaders/neoforge-content.ts` 产出 Mojmap + `DeferredRegister` 的 Java，与 Fabric 的静态 `Registry.register` 是两套并行的发射器，由 `(loader, mappingKind)` 选择，而不是在模板里加分支。
 
@@ -249,21 +259,21 @@ forge 的平台模块尚不存在，`loaders/forge` 是下一个 `requirement`�
 
 `ContentIndex.java` 由工作区在每次保存时从 `.modcrafting/content/*.json` 全量重生成：它是内容集合的纯函数，可重复、可校验；`readManaged` 对这个文件做「注册是否还在」的校验，被外部改动就报只读而不是静默覆盖。
 
-能力面按类型逐个翻：NeoForge 的 item 为 available，block/food/tool/armor/entity 仍 blocked 且 reason 指明「item 先验证」。**编译验证仍在 CI**：本机到不了 NeoForge maven，形状由单测钉住，等 `probe:target --target neoforge@1.21.4` 通过后才算证明。
+能力面按类型逐个翻：NeoForge 的 item/block/food 为 available，tool/armor/entity 仍 blocked 并说明它们使用 1.21.2+ 的材质/渲染 API（Mojmap 客户端发射器未实现），GUI 同样 blocked。**编译验证仍在 CI**：本机到不了 NeoForge maven，形状由单测钉住，等 `probe:target --target neoforge@1.21.4` 通过后才算证明。
 
 ### Forge 平台层与第三套工具链
 
 `loaders/forge.ts` 产出结构完整的 Forge 工程，与 NeoForge 的差异都是硬差异、不是风格差异：ForgeGradle 取代 ModDevGradle、`META-INF/mods.toml` 取代 `neoforge.mods.toml`（依赖字段是 `mandatory` 而非 `type`）、事件总线取 `FMLJavaModLoadingContext`。ForgeGradle 只发布在 `maven.minecraftforge.net`，所以 `settings.gradle` 必须自带 `pluginManagement` 仓库——少了它插件根本解析不到（探针实测）。
 
-**第三套工具链**：ForgeGradle 6 明确拒绝 Gradle 9.x（"Versions Gradle 9.0 and newer are not supported yet"，探针实测），因此 Forge 目标使用 Gradle 8.10.2 + JDK 17。`materializeVersions` 现在有三条分支：内置（9.5.0/Loom 1.17.12）、26.x（9.8.0/Loom 1.19.4）、forge（8.10.2/ForgeGradle 6）。三条都是被上游约束逼出来的，不是偏好。
+**第三套工具链**：ForgeGradle 6 明确拒绝 Gradle 9.x（"Versions Gradle 9.0 and newer are not supported yet"，探针实测），因此 Forge 目标使用 Gradle 8.10.2 + ForgeGradle 6，工程 `java.toolchain` 取目标的 `javaTarget`（1.21.4 为 21）。`materializeVersions` 从 catalog 的 `release.build` 读取 Gradle/Loom：Fabric ≤1.21.11 为 9.5.0/Loom 1.17.12、Fabric 26.x 为 9.8.0/Loom 1.19.4、Forge 为 8.10.2/ForgeGradle 6、NeoForge 为 9.5.0/ModDevGradle 2.0.148。分支是被上游约束逼出来的，不是偏好。Forge 26.x 需要 JDK 25，而 ForgeGradle 6 只支持 Gradle 8.x，preflight 直接以 `ENVIRONMENT_UNAVAILABLE` 拒绝——没有假装可用的组合。
 
-`inspectFabricProject` 同步识别第三种平台元数据（`mods.toml` → `loader: 'forge'`）。至此矩阵里 **blocked 归零**：每个 loader 都有平台模块，剩下的都是「已声明待验证」。
+`inspectFabricProject` 同时收集 `fabric.mod.json`、`neoforge.mods.toml` 与共享的 `mods.toml`。共享文件由依赖表的 `modId = "forge"/"neoforge"` 与 `gradle.properties` 里的 `forge_version`/`neoforge_version` 区分；同时存在两个平台文件时返回 `AMBIGUOUS_PLATFORM_METADATA`，不再静默偏向某一个 loader。TOML 读取按 `[[table]]` 作用域解析，`[[mods]]` 的 modId 不会被前面的依赖表抢走。校验会分别报告 `MISSING_MOD_LOADER`、`MISSING_LOADER_VERSION`、`MISSING_MODS_TABLE`、`MOD_ID_MISMATCH`（含依赖表 owner 与 modId 不一致）、`MISSING_LOADER_DEPENDENCY`、`MISSING_MINECRAFT_DEPENDENCY`、`INVALID_VERSION_RANGE` 与 `MINECRAFT_DEPENDENCY_MISMATCH`，而不是只要文件存在就算通过。至此三个 loader 都有平台模块，平台层只剩 NeoForge 1.20.1 这一个有意的兼容性阻塞；内容类型、构建证据与运行时仍是逐格状态，由能力表逐项说明。
 
 Forge 的构建验证尚未完成：本机首次 ForgeGradle 初始化在 40 分钟内没有进入配置阶段（三个依赖源均可访问），属于本机环境下的异常缓慢，交由 CI 用更长窗口验证。
 
-### Forge 内容发射器
+### Forge 内容发射器（item/block/food）
 
-`loaders/forge-content.ts`：Mojmap 映射 + Forge 注册 API。与 NeoForge 的差别是**注册层**而非映射层——Forge 用无类型的 `DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID)` 与 `RegistryObject<T>`，NeoForge 用 `DeferredItem`/`registerSimpleItem` 这类类型化辅助。所以是两份发射器，不是一份带开关。
+`loaders/forge-content.ts`：Mojmap 映射 + Forge 注册 API，覆盖 item/block/food；tool/armor/entity 与 GUI 仍 blocked，原因与 NeoForge 相同（Mojmap 客户端发射器未实现）。与 NeoForge 的差别是**注册层**而非映射层——Forge 用无类型的 `DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID)` 与 `RegistryObject<T>`，NeoForge 用 `DeferredItem`/`registerSimpleItem` 这类类型化辅助。所以是两份发射器，不是一份带开关。食物方法同样来自 `JavaApiProfile`：Forge 1.20.1/1.20.4 生成 `nutrition(...).saturationMod(...)`，1.20.5+ 生成 `nutrition(...).saturationModifier(...)`，不会把 Yarn 的 `hunger` 写进 Mojmap 工程。
 
 两块共用的约定：内容类自持注册器并暴露 `register(IEventBus)`，`ContentIndex` 聚合。区别只在 `ContentIndex` 的总线类型：NeoForge 是 `net.neoforged.bus.api.IEventBus`，Forge 是 `net.minecraftforge.eventbus.api.IEventBus`——由 `neoForgeContentIndex(..., busImport)` 参数注入，测试专门断言不会把 NeoForge 的类型写进 Forge 工程。
 

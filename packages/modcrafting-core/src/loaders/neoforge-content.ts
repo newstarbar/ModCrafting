@@ -15,6 +15,7 @@
 import { blockLootTableFile, blockModelFile, blockstateFile, itemModelFile } from '../resources/transform.ts'
 import type { ResourceLayout } from '../resources/layout.ts'
 import type { ContentObject } from '../content-model.ts'
+import type { JavaApiProfile } from '../version/java-profile.ts'
 
 export interface NeoForgeBundle {
   files: Array<{ path: string; content: string }>
@@ -145,7 +146,7 @@ public final class ModBlocks {
   }
 }
 
-export function neoForgeFoodBundle(value: ContentObject, layout: ResourceLayout): NeoForgeBundle {
+export function neoForgeFoodBundle(value: ContentObject, layout: ResourceLayout, api: JavaApiProfile): NeoForgeBundle {
   const [modId, name] = value.id.split(':')
   const pkg = `${PACKAGE(modId)}.o_${name}.content`
   const folder = pkg.replaceAll('.', '/')
@@ -169,7 +170,7 @@ public final class ModItems {
     public static final DeferredItem<Item> ${constant} = ITEMS.register("${name}",
         () -> new Item(new Item.Properties()
             .stacksTo(${stack})
-            .food(new FoodProperties.Builder().nutrition(${hunger}).saturationModifier(${saturation}f).build())));
+            .food(new FoodProperties.Builder().${api.foodNutrition}(${hunger}).${api.foodSaturation}(${saturation}f).build())));
 
     private ModItems() { }
 

@@ -68,6 +68,63 @@ test('build capability reflects probe evidence and names the missing toolchain',
   }
 })
 
+test('build capability never calls a target buildable before a real probe', () => {
+  for (const cell of registry.cells()) {
+    const capabilities = capabilitiesFor(resolveTarget(cell.loader, cell.minecraft))
+    if (cell.release.build.evidence === 'probed') continue
+    assert.equal(capabilities.build.state, 'blocked', `${cell.key}: 未编译验证的目标不能被说成可构建`)
+    assert.equal(capabilities.build.evidence, 'declared', cell.key)
+    assert.match(capabilities.build.requirement ?? '', /probe/, `${cell.key}: 必须告诉 Agent 用 probe 取得证据`)
+  }
+})
+
+test('a release-level probe is evidence only when the build tuple has no newer verdict', () => {
+  const release = {
+    evidence: 'probed',
+    javaTarget: 21,
+    mappings: { kind: 'yarn' },
+    build: { pluginVersion: '1.17.12' }
+  }
+  const inherited = capabilitiesFor({ loader: 'fabric', minecraft: '1.21.4', release })
+  assert.equal(inherited.build.state, 'available')
+  assert.equal(inherited.build.evidence, 'probed')
+
+  const reset = capabilitiesFor({
+    loader: 'fabric',
+    minecraft: '1.21.4',
+    release: { ...release, build: { evidence: 'declared', pluginVersion: '1.17.12' } }
+  })
+  assert.equal(reset.build.state, 'blocked', 'build 元组明确 declared 时不能被 release.evidence 覆盖')
+  assert.equal(reset.build.evidence, 'declared')
+})
+
+test('build requirements separate concrete blockers from the probe invitation', () => {
+  for (const cell of registry.cells()) {
+    const capabilities = capabilitiesFor(resolveTarget(cell.loader, cell.minecraft))
+    assert.ok(!capabilities.build.requires.some((requirement) => /probe/.test(requirement)), `${cell.key}: requires 只放具体前置`)
+    if (capabilities.build.evidence === 'declared') assert.match(capabilities.build.requirement ?? '', /probe/, cell.key)
+  }
+  assert.deepEqual(capabilitiesFor(resolveTarget('neoforge', '1.21.4')).build.requires, [], '只缺证据的格没有具体阻塞项')
+  const fabric = capabilitiesFor(resolveTarget('fabric', '26.3')).build.requires
+  assert.ok(fabric.some((requirement) => /映射/.test(requirement)))
+  assert.ok(!fabric.some((requirement) => /Loom/.test(requirement)), '已实现的第二套工具链不是缺失前置')
+  const forge = capabilitiesFor(resolveTarget('forge', '26.1')).build.requires
+  assert.ok(forge.some((requirement) => /ForgeGradle/.test(requirement)), '26.x Forge 不能建议 Loom')
+  assert.ok(!forge.some((requirement) => /Loom/.test(requirement)), 'Loom 只属于 Fabric')
+  const neoforge = capabilitiesFor(resolveTarget('neoforge', '26.1')).build.requires
+  assert.ok(neoforge.some((requirement) => /JDK 25/.test(requirement)))
+  assert.ok(!neoforge.some((requirement) => /ModDevGradle|Loom/.test(requirement)), 'NeoForge 的 ModDevGradle 工具链已实现，不是缺失前置')
+  assert.equal(capabilitiesFor(resolveTarget('neoforge', '26.1')).build.probeRequired, true)
+})
+
+test('NeoForge 1.20.1 is refused in favour of the Forge-compatible target', () => {
+  const legacy = capabilitiesFor(resolveTarget('neoforge', '1.20.1'))
+  assert.equal(legacy.createProject.state, 'blocked')
+  assert.match(legacy.createProject.reason ?? '', /Forge/)
+  assert.equal(legacy.content.item.state, 'blocked')
+  assert.match(legacy.content.food.reason ?? '', /forge@1\.20\.1/)
+})
+
 test('runtime capability only exists where an observer runtime ships', () => {
   for (const summary of matrix()) {
     const capabilities = capabilitiesFor(resolveTarget(summary.loader, summary.minecraft))
@@ -75,11 +132,33 @@ test('runtime capability only exists where an observer runtime ships', () => {
   }
 })
 
-test('gui capability is available everywhere the draw-call dialect is implemented', () => {
-  // Compile-proven on 1.20.1 (legacy drawTexture / 1-arg renderBackground) and
-  // 1.21.4 (RenderLayer fn / 4-arg renderBackground): gui-codegen emits per profile.
+test('runtime gate names the loader and the only bundled Observer target', () => {
+  for (const summary of matrix()) {
+    if (summary.runtimeObserver) continue
+    const runtime = capabilitiesFor(resolveTarget(summary.loader, summary.minecraft)).runtimeTest
+    assert.match(runtime.reason ?? '', new RegExp(summary.loaderLabel), `${summary.id}: 拒绝原因必须点名加载器`)
+    assert.match(runtime.requirement ?? '', /fabric@1\.21\.4/, `${summary.id}: 必须告诉 Agent 唯一可用的 Observer 目标`)
+    assert.match(runtime.requirement ?? '', /Observer/, summary.id)
+    assert.doesNotMatch(runtime.requirement ?? '', /probe/, `${summary.id}: 运行时门禁不能把构建证据混进来`)
+  }
+})
+
+test('a bare capability lookup resolves the same target as resolveTarget', () => {
+  for (const cell of registry.cells()) {
+    const bare = capabilitiesFor({ loader: cell.loader, minecraft: cell.minecraft })
+    const resolved = capabilitiesFor(resolveTarget(cell.loader, cell.minecraft))
+    assert.deepEqual(bare.build, resolved.build, `${cell.key}: build`)
+    assert.deepEqual(bare.runtimeTest, resolved.runtimeTest, `${cell.key}: runtimeTest`)
+    assert.deepEqual(bare.gui, resolved.gui, `${cell.key}: gui`)
+  }
+})
+
+test('gui capability follows the mapping emitter, not the loader label', () => {
+  // Compile-proven on 1.20.1 (legacy drawTexture) and 1.21.4 (RenderLayer fn).
+  // The same draw-call emitter cannot serve 26.x: it is written against Yarn and
+  // 26.x has no Yarn builds, so the capability must stay blocked there.
   for (const cell of registry.cells().filter((entry) => entry.loader === 'fabric')) {
-    const capabilities = capabilitiesFor({ loader: 'fabric', minecraft: cell.minecraft })
-    assert.equal(capabilities.gui.state, 'available', `${cell.key}: 两个世代的绘制调用都已实现`)
+    const capabilities = capabilitiesFor(resolveTarget(cell.loader, cell.minecraft))
+    assert.equal(capabilities.gui.state, cell.release.mappings.kind === 'yarn' ? 'available' : 'blocked', cell.key)
   }
 })

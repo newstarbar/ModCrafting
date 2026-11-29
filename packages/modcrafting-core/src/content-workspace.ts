@@ -11,6 +11,8 @@ import { inspectFabricProject, lookupMinecraftData } from './node.ts'
 import { gateFabricProject, projectLayout } from './version/project-gate.ts'
 import { dialectSignature, deriveResourceLayout } from './resources/layout.ts'
 import { FABRIC_TARGET } from './domain.ts'
+import { platformMetadataPath } from './version/platform-metadata.ts'
+import type { LoaderId } from './version/schema.ts'
 import { getRegistry } from './version/registry.ts'
 import { resolveVisualVersion } from './visual-assets.ts'
 import { CoreError, projectRuntimePaths } from './runtime.ts'
@@ -82,7 +84,8 @@ function contentRegistrations(root: string, modId: string, loader: string): Arra
   }
   return registrations
 }
-const sharedFiles = (modId: string) => ['src/main/resources/fabric.mod.json', `src/main/resources/assets/${modId}/lang/zh_cn.json`, `src/main/resources/assets/${modId}/lang/en_us.json`, 'build.gradle', 'build.gradle.kts']
+const sharedFiles = (modId: string, loader: string, minecraft: string) => [platformMetadataPath(loader as LoaderId, minecraft), `src/main/resources/assets/${modId}/lang/zh_cn.json`, `src/main/resources/assets/${modId}/lang/en_us.json`, 'build.gradle', 'build.gradle.kts']
+const LOADERS = ['fabric', 'neoforge', 'forge'] as const
 function objectJson(root: string, file: string): Record<string, any> {
   const content = bytes(root, file)
   if (!content) return {}
@@ -184,11 +187,14 @@ function readManaged(root: string, modId: string, id: string, image = false, pat
     // saved object into a false "externally modified" read-only document.
     const storedMinecraft = stored.version === 2 && typeof stored.target?.minecraft === 'string' ? stored.target.minecraft : FABRIC_TARGET.minecraft
     const storedLayout = deriveResourceLayout(storedMinecraft, getRegistry())
-    document.target = { loader: 'fabric', minecraft: storedMinecraft }
-    const generated = generateContent(value, { splitClient: splitClient(root), layout: storedLayout, loader: (stored.target?.loader as string) ?? 'fabric' })
+    const storedLoader = (stored.target?.loader as string) ?? 'fabric'
+    if (!(LOADERS as readonly string[]).includes(storedLoader)) throw Error(`声明里的 loader=${storedLoader} 无法识别；保留源码并交由 Agent 检查`)
+    document.target = { loader: storedLoader, minecraft: storedMinecraft }
+    const generated = generateContent(value, { splitClient: splitClient(root), layout: storedLayout, loader: storedLoader })
     const generatedAll: Array<{ path: string; content: string | Buffer }> = [...generated.files, ...generated.assets]
     const owned = generatedAll.map(target => target.path)
-    const tracked = [...new Set([file, ...owned, ...sharedFiles(modId), ...(value.texture.startsWith('minecraft:') || value.voxel ? [] : [textureFile(value)])])].sort()
+    const shared = sharedFiles(modId, storedLoader, storedMinecraft)
+    const tracked = [...new Set([file, ...owned, ...shared, ...(value.texture.startsWith('minecraft:') || value.voxel ? [] : [textureFile(value)])])].sort()
     document.files = owned
     document.revision = hash(JSON.stringify(tracked.map(file => [file, bytes(root, file)?.toString('base64') ?? null])))
     if (!stored.files || JSON.stringify(Object.keys(stored.files).sort()) !== JSON.stringify([...owned].sort())) throw Error('生成文件清单不匹配，请交由 Agent 检查')
@@ -200,17 +206,25 @@ function readManaged(root: string, modId: string, id: string, image = false, pat
       // Saved hashes detect external edits; generator evolution is applied only through preview/save.
       if (!current || hash(current) !== stored.files[target.path]) throw Error('生成文件已被外部修改，保留源码并交由 Agent 合并：' + target.path)
     }
-    const storedLoader = (stored.target?.loader as string) ?? 'fabric'
+    const currentLoader = inspectFabricProject(root).loader ?? 'fabric'
+    if (storedLoader !== currentLoader) {
+      // A loader switch is not a resource migration: the entrypoints, registry API and
+      // metadata file all differ. Refuse instead of reporting a misleading external edit.
+      document.editable = false
+      document.requiresMigration = false
+      document.reason = `对象由 ${storedLoader} ${storedMinecraft} 生成，当前工程是 ${currentLoader}；资源不能跨加载器迁移，请在新工程重建对象`
+      return document
+    }
     if (storedLoader === 'fabric') {
-      const metadata = objectJson(root, sharedFiles(modId)[0])
+      const metadata = objectJson(root, shared[0])
       if (!entrypoints(metadata, 'main').includes(generated.main) || generated.client && !entrypoints(metadata, 'client').includes(generated.client)) throw Error('生成的 Fabric 入口已被外部修改')
     } else {
-      // NeoForge registers through ContentIndex; a missing call means someone edited it.
+      // NeoForge/Forge register through ContentIndex; a missing call means someone edited it.
       const index = bytes(root, contentIndexPath(modId))?.toString('utf8') ?? ''
-      const registration = generateContent(value, { splitClient: splitClient(root), layout: storedLayout, loader: storedLoader }).registration
+      const registration = generated.registration
       if (registration && !index.includes(`${registration.packageName}.${registration.className}.register(modEventBus);`)) throw Error('生成的 ContentIndex 注册已被外部修改')
     }
-    for (const file of sharedFiles(modId).slice(1, 3)) if (objectJson(root, file)[generated.langKey] !== value.displayName) throw Error('对象名称已被外部修改：' + file)
+    for (const file of shared.slice(1, 3)) if (objectJson(root, file)[generated.langKey] !== value.displayName) throw Error('对象名称已被外部修改：' + file)
     const currentLayout = layoutFor(root)
     const storedDialect = typeof stored.dialect === 'string' ? stored.dialect : dialectSignature(storedLayout)
     if (dialectSignature(currentLayout) !== storedDialect) {
@@ -244,10 +258,11 @@ function preview(paths: RuntimePaths, root: string, modId: string, value: Conten
       if (!existing.files.includes(target.path) && bytes(root, target.path)) fail('CONTENT_READ_ONLY', '目标文件已存在且不受当前对象管理，不能覆盖：' + target.path)
     }
   }
+  const previewLayout = layoutFor(root)
   if (!exists) {
     const resourcePrefix = `src/main/resources/assets/${modId}`
     const existingResources = [`${resourcePrefix}/models/item/${name}.json`, `${resourcePrefix}/models/block/${name}.json`]
-    if (layoutFor(root).itemModelDefinition === 'assets-items') existingResources.unshift(`${resourcePrefix}/items/${name}.json`)
+    if (previewLayout.itemModelDefinition === 'assets-items') existingResources.unshift(`${resourcePrefix}/items/${name}.json`)
     for (const target of existingResources) if (bytes(root, target)) fail('CONTENT_READ_ONLY', '已有资源未受此编辑器管理，不能覆盖：' + target)
     for (const file of walk(root, 'src/main/java').filter(file => file.endsWith('.java'))) {
       if (bytes(root, file)?.toString('utf8').includes(JSON.stringify(name))) fail('CONTENT_READ_ONLY', '源码已有同名 ID 引用，请交由 Agent 核对：' + file)
@@ -255,9 +270,10 @@ function preview(paths: RuntimePaths, root: string, modId: string, value: Conten
     for (const target of generatedAll) if (bytes(root, target.path)) fail('CONTENT_READ_ONLY', '目标文件已存在，不能覆盖：' + target.path)
   }
   const projectLoader = inspectFabricProject(root).loader ?? 'fabric'
+  const shared = sharedFiles(modId, projectLoader, previewLayout.minecraft)
   const targets: Array<{ path: string; content: string | Buffer }> = [...generatedAll]
   if (projectLoader === 'fabric') {
-    const metadataFile = sharedFiles(modId)[0], metadata = objectJson(root, metadataFile)
+    const metadataFile = shared[0], metadata = objectJson(root, metadataFile)
     metadata.entrypoints = { ...metadata.entrypoints }
     for (const [type, entry] of [['main', generated.main], ['client', generated.client]]) if (entry) {
       const entries = entrypoints(metadata, type); metadata.entrypoints[type] = entries.includes(entry) ? entries : [...entries, entry]
@@ -273,12 +289,11 @@ function preview(paths: RuntimePaths, root: string, modId: string, value: Conten
     const busImport = projectLoader === 'forge' ? 'net.minecraftforge.eventbus.api.IEventBus' : 'net.neoforged.bus.api.IEventBus'
     targets.push({ path: contentIndexPath(modId), content: neoForgeContentIndex(modId, unique, busImport) })
   }
-  for (const file of sharedFiles(modId).slice(1, 3)) {
+  for (const file of shared.slice(1, 3)) {
     const lang = objectJson(root, file)
     if (!exists && Object.hasOwn(lang, generated.langKey)) fail('CONTENT_READ_ONLY', '同名语言键已存在，请先由 Agent 核对')
     targets.push({ path: file, content: json({ ...lang, [generated.langKey]: value.displayName }) })
   }
-  const previewLayout = layoutFor(root)
   targets.push({ path: file, content: json({ version: 2, target: { loader: projectLoader, minecraft: previewLayout.minecraft }, dialect: dialectSignature(previewLayout), value, files: Object.fromEntries(generatedAll.map(target => [target.path, hash(target.content)])), ...(texturePath && textureSha256 ? { texture: { path: texturePath, sha256: textureSha256 } } : {}) }) })
   const changes: ContentFile[] = targets.map(target => {
     const binary = Buffer.isBuffer(target.content)
@@ -290,7 +305,7 @@ function preview(paths: RuntimePaths, root: string, modId: string, value: Conten
       ...(binary ? { binary: true, size: (target.content as Buffer).length } : {})
     }
   })
-  const context = [...sharedFiles(modId).slice(3), ...(texturePath ? [texturePath] : []), ...(value.texture.startsWith('minecraft:') || value.voxel || texturePath ? [] : [textureFile(value)])].map(file => [file, file === texturePath ? contentTexture?.toString('base64') ?? null : bytes(root, file)?.toString('base64') ?? null])
+  const context = [...shared.slice(3), ...(texturePath ? [texturePath] : []), ...(value.texture.startsWith('minecraft:') || value.voxel || texturePath ? [] : [textureFile(value)])].map(file => [file, file === texturePath ? contentTexture?.toString('base64') ?? null : bytes(root, file)?.toString('base64') ?? null])
   const previousTexture = texturePath ? bytes(root, texturePath) : undefined
   return { ok: true, value, files: changes, image: previewImage(paths, root, value, generated.previewPng ?? contentTexture), texture: texturePath ? { path: texturePath, base64: contentTexture!.toString('base64'), sha256: textureSha256, beforeSha256: previousTexture ? hash(previousTexture) : null, width: contentTexture!.readUInt32BE(16), height: contentTexture!.readUInt32BE(20) } : undefined, previewRevision: hash(JSON.stringify({ changes, context })) }
 }
@@ -308,8 +323,16 @@ function migrate(paths: RuntimePaths, root: string, modId: string, id: string, e
   const value = contentObjectSchema.parse(stored.value)
   const fromMinecraft = stored.version === 2 && typeof stored.target?.minecraft === 'string' ? stored.target.minecraft : FABRIC_TARGET.minecraft
   const fromLayout = deriveResourceLayout(fromMinecraft, getRegistry()), toLayout = layoutFor(root)
-  const fromGenerated = generateContent(value, { splitClient: splitClient(root), layout: fromLayout, loader: (stored.target?.loader as string) ?? 'fabric' })
-  const toGenerated = generateContent(value, { splitClient: splitClient(root), layout: toLayout, loader: inspectFabricProject(root).loader })
+  const projectLoader = inspectFabricProject(root).loader ?? 'fabric'
+  const fromLoader = (stored.target?.loader as string) ?? 'fabric'
+  if (!(LOADERS as readonly string[]).includes(fromLoader)) fail('MIGRATION_UNSUPPORTED', `声明里的 loader=${fromLoader} 无法识别；不能迁移到 ${projectLoader}`)
+  if (fromLoader !== projectLoader) {
+    // Per-object conversion would have to rewrite entrypoints/ContentIndex and could
+    // strand other manifests on the old loader. Refuse before touching anything.
+    fail('MIGRATION_UNSUPPORTED', `对象由 ${fromLoader} ${fromMinecraft} 生成，当前工程是 ${projectLoader}；资源不能跨加载器迁移，请在新工程重建对象`)
+  }
+  const fromGenerated = generateContent(value, { splitClient: splitClient(root), layout: fromLayout, loader: fromLoader })
+  const toGenerated = generateContent(value, { splitClient: splitClient(root), layout: toLayout, loader: projectLoader })
   const fromAll = [...fromGenerated.files, ...fromGenerated.assets], toAll = [...toGenerated.files, ...toGenerated.assets]
   const storedFiles = stored.files && typeof stored.files === 'object' ? stored.files as Record<string, string> : {}
   // Integrity first: an externally edited file must produce MIGRATION_BLOCKED, not a generic conflict.
@@ -320,11 +343,12 @@ function migrate(paths: RuntimePaths, root: string, modId: string, id: string, e
   const targetPaths = new Set(toAll.map(target => target.path))
   const deletes = fromAll.filter(target => !targetPaths.has(target.path)).map(target => target.path)
   const writes = toAll.filter(target => { const existing = bytes(root, target.path); const next = Buffer.isBuffer(target.content) ? target.content : Buffer.from(target.content); return !existing || !existing.equals(next) })
-  const manifest = json({ version: 2, target: { loader: 'fabric', minecraft: toLayout.minecraft }, dialect: dialectSignature(toLayout), value, files: Object.fromEntries(toAll.map(target => [target.path, hash(target.content)])), ...(stored.texture ? { texture: stored.texture } : {}) })
+  const manifest = json({ version: 2, target: { loader: fromLoader, minecraft: toLayout.minecraft }, dialect: dialectSignature(toLayout), value, files: Object.fromEntries(toAll.map(target => [target.path, hash(target.content)])), ...(stored.texture ? { texture: stored.texture } : {}) })
+  const targetChanged = fromMinecraft !== toLayout.minecraft || (typeof stored.dialect === 'string' ? stored.dialect : dialectSignature(fromLayout)) !== dialectSignature(toLayout)
   const backup = safe(path.join(paths.dataRoot, 'content-backups', hash(root), randomUUID() + '.json'))
   mkdirSync(path.dirname(backup), { recursive: true })
   writeFileSync(backup, json({
-    kind: 'migration', objectId: id, from: fromMinecraft, to: toLayout.minecraft,
+    kind: 'migration', objectId: id, from: fromMinecraft, to: toLayout.minecraft, fromLoader, toLoader: projectLoader,
     writes: writes.map(target => ({ path: target.path, binary: Buffer.isBuffer(target.content), before: bytes(root, target.path)?.toString('base64') ?? null })),
     deletes: deletes.map(target => ({ path: target, base64: bytes(root, target)?.toString('base64') ?? '' }))
   }), { flag: 'wx' })
@@ -349,13 +373,13 @@ function migrate(paths: RuntimePaths, root: string, modId: string, id: string, e
     for (const entry of removed.reverse()) { try { const destination = safe(path.join(root, entry.path)); mkdirSync(path.dirname(destination), { recursive: true }); writeFileSync(destination, entry.bytes, { flag: 'w' }) } catch { /* best effort */ } }
     throw cause
   }
-  if (!written.length && !removed.length) return { ok: true, noop: true, from: fromMinecraft, to: toLayout.minecraft, document: readManaged(root, modId, id, true, paths) }
-  return { ok: true, migrated: true, from: fromMinecraft, to: toLayout.minecraft, wrote: written, deleted: removed.map(entry => entry.path), backup, document: readManaged(root, modId, id, true, paths) }
+  if (!written.length && !removed.length && !targetChanged) return { ok: true, noop: true, from: fromMinecraft, to: toLayout.minecraft, fromLoader, toLoader: projectLoader, document: readManaged(root, modId, id, true, paths) }
+  return { ok: true, migrated: true, from: fromMinecraft, to: toLayout.minecraft, fromLoader, toLoader: projectLoader, wrote: written, deleted: removed.map(entry => entry.path), backup, document: readManaged(root, modId, id, true, paths) }
 }
 
 export function contentWorkspace(paths: RuntimePaths, raw: ContentRequest): Record<string, unknown> {
   const request = contentRequestSchema.parse(raw)
-  if (!path.isAbsolute(request.projectPath)) fail('PROJECT_UNAVAILABLE', '需要 Fabric 工程绝对路径')
+  if (!path.isAbsolute(request.projectPath)) fail('PROJECT_UNAVAILABLE', '需要 mod 工程绝对路径')
   const root = safe(path.resolve(request.projectPath)), project = inspectFabricProject(root)
   const projectGate = gateFabricProject(project)
   if (!projectGate.ok) fail('PROJECT_UNAVAILABLE', projectGate.message)

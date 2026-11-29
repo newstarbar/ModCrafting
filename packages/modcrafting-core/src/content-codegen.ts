@@ -7,6 +7,7 @@ import { deriveResourceLayout, type ResourceLayout } from './resources/layout.ts
 import { blockModelFile, itemModelDefinitionFiles, itemModelFile } from './resources/transform.ts'
 import { getRegistry } from './version/registry.ts'
 import { deriveJavaApiProfile } from './version/java-profile.ts'
+import type { LoaderId, MappingKind } from './version/schema.ts'
 import { capabilitiesFor } from './version/capabilities.ts'
 import { neoForgeBlockBundle, neoForgeFoodBundle, neoForgeItemBundle } from './loaders/neoforge-content.ts'
 import { forgeBlockBundle, forgeFoodBundle, forgeItemBundle } from './loaders/forge-content.ts'
@@ -30,8 +31,12 @@ export function generateContent(value: ContentObject, options: boolean | { split
   const layout = normalized.layout ?? deriveResourceLayout(FABRIC_TARGET.minecraft, getRegistry())
   // The mapping kind decides both the dialect and the capability answer: 26.x uses
   // Mojang official mappings, so the Yarn-structural emitter must refuse there.
-  const mappingKind = (getRegistry().cell('fabric' as 'fabric', layout.minecraft)?.release.mappings.kind ?? 'yarn') as 'yarn' | 'mojmap'
-  const api = deriveJavaApiProfile(layout.minecraft, mappingKind, getRegistry())
+  // Read the cell for the *actual* loader; a Forge 1.20.x project is Mojmap even
+  // though the Fabric cell at that version is Yarn.
+  const registry = getRegistry()
+  const cell = registry.cell(loader as LoaderId, layout.minecraft)
+  const mappingKind: MappingKind = cell?.release.mappings.kind ?? (loader === 'fabric' ? 'yarn' : 'mojmap')
+  const api = deriveJavaApiProfile(layout.minecraft, mappingKind, registry)
   const [modId, name] = value.id.split(':'), p = value.parameters
   const groupId = `modcrafting.generated.${modId.replaceAll('-', '_')}.o_${name}`, pkg = groupId + '.content', folder = pkg.replaceAll('.', '/')
   // The refusal comes from the capability table with the project's real loader, so an
@@ -40,11 +45,11 @@ export function generateContent(value: ContentObject, options: boolean | { split
   if (capability.state === 'blocked') throw new CoreError('JAVA_DIALECT_UNSUPPORTED', `${capability.reason}；${capability.requirement ?? ''}`.trim())
   // Forge and NeoForge share the mapping but not the registry API, so each owns an emitter.
   if (loader === 'forge') {
-    const bundle = value.kind === 'block' ? forgeBlockBundle(value, layout) : value.kind === 'food' ? forgeFoodBundle(value, layout) : forgeItemBundle(value, layout)
+    const bundle = value.kind === 'block' ? forgeBlockBundle(value, layout) : value.kind === 'food' ? forgeFoodBundle(value, layout, api) : forgeItemBundle(value, layout)
     return { files: bundle.files, assets: [], main: '', registration: bundle.entry, langKey: bundle.langKey }
   }
   if (loader === 'neoforge') {
-    const bundle = value.kind === 'block' ? neoForgeBlockBundle(value, layout) : value.kind === 'food' ? neoForgeFoodBundle(value, layout) : neoForgeItemBundle(value, layout)
+    const bundle = value.kind === 'block' ? neoForgeBlockBundle(value, layout) : value.kind === 'food' ? neoForgeFoodBundle(value, layout, api) : neoForgeItemBundle(value, layout)
     return { files: bundle.files, assets: [], main: '', registration: bundle.entry, langKey: bundle.langKey }
   }
   const config = { modId, groupId, javaPackage: 'content' }

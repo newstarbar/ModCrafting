@@ -6,6 +6,34 @@
 
 ## [Unreleased]
 
+多平台 / 多版本能力与证据链修复：目标矩阵覆盖 10 个 Minecraft 里程碑 × Fabric / NeoForge / Forge，构建证据、运行时与内容工作区按目标 fail closed。
+
+### 新增
+
+- 30 格目标矩阵：10 个 Minecraft 里程碑（1.20.1–26.3）× Fabric / NeoForge / Forge；目标列表与能力表共用同一份构建证据。当前 8 个 Fabric 里程碑为 build-only，其余为 declared，暂无 supported 目标。
+- NeoForge 元数据适配：1.20.6+ 写 `META-INF/neoforge.mods.toml`，1.20.2–1.20.4 写 `META-INF/mods.toml`；`loaderVersion` 使用 FML 的 `[1,)` 范围。
+- 平台元数据校验：TOML 按表解析，区分 `[[mods]]` 与依赖表，报告 modId 不匹配、依赖缺失、loader 歧义等诊断。
+- 食物生成按「世代 + 映射」选择字段：Yarn ≤1.20.4 用 `hunger` / `saturationModifier`，Mojmap ≤1.20.4 用 `nutrition` / `saturationMod`，1.20.5+ 统一为 `nutrition` / `saturationModifier`。
+- 非 Fabric 探针支持 `--content` 生成内容类并刷新 `ContentIndex.java`，按 loader 选择总线导入。
+
+### 变更
+
+- `createProject` 覆盖 Fabric、Forge 与 NeoForge 1.20.2+；NeoForge 1.20.1 阻止创建并指向 `forge@1.20.1`。
+- 构建证据与 `release.build` 元组绑定：版本同步、探针和物化使用同一组 Gradle / 插件 / JDK，避免 `probed` 失效。
+- 未取得构建证据的目标统一标记为 `declared`，并单独给出 `probeRequired`；批量探针不再把真实构建失败当作预期阻塞。
+- 目标缺少 Observer 时运行时 fail closed，返回 `TARGET_RUNTIME_UNAVAILABLE`，不再回退到 1.21.4。
+- Forge / NeoForge 要求精确 JDK toolchain；显式 JDK 指针按优先级取第一个可用项，自动扫描才优先精确版本。
+- 内容工作区记录 loader，跨 loader 切换只读，`migrate` 在写入前返回 `MIGRATION_UNSUPPORTED`。
+- README / README.en.md 与 Release 模板改为多平台 / 多版本表述，补充目标矩阵、构建证据与游戏内测试边界；发布资产名和安装键仍保留 Fabric 前缀以兼容既有安装。
+
+### 修复
+
+- 修正建筑工作室 `commit` 后 `apply` 仍读取原始 inbox、导致玩家游戏内微调不生效的问题：玩家 `open`/`apply` 使用不早于当前导入的最近一次提交（outbox），Core 在没有显式 `structurePath` 时自动回读 outbox 并兼容旧 builder；Core 在复制前校验 outbox 的 manifest sha256，较新的显式导入不会被旧提交覆盖。
+- 修正 `versions:sync` 丢失 `evidence` / `probedAt` / `javaMajor`，以及探针记录上游最新而非实际工具链的问题。
+- 修正 NeoForge 1.20.1 被错误当作可创建目标、`loaderVersion` 被当成 Java 版本、共享 `mods.toml` 取错 `modId` 的问题。
+- 修正非 Fabric 探针 `--content` 只更新 `fabric.mod.json`、无 JSON 输出仍被判成功的问题。
+- 修正 Gradle wrapper 校验不完整、Forge 26.x 走到 Gradle 深处才失败，以及已配置 JDK 被无关 `JAVA_HOME` 抢占的问题。
+
 ## [0.2.3] - 2026-11-29
 
 Agent 适配扩展到 26 个具名宿主 + `generic`，新增 Agent Packs 发布资产。

@@ -1,7 +1,7 @@
 ---
 name: modcrafting-fabric
 displayName: ModCrafting Fabric
-description: Develop and deterministically validate Minecraft Fabric 1.21.4 mods.
+description: Develop and deterministically validate Minecraft mods (Fabric, NeoForge, Forge); Fabric 1.21.4 is the default validation target.
 keywords: [minecraft, fabric, modding, gradle, testing]
 ---
 

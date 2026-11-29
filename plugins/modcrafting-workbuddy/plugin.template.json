@@ -1,7 +1,7 @@
 {
   "name": "modcrafting-workbuddy",
   "version": "__VERSION__",
-  "description": "Develop and deterministically validate Fabric 1.21.4 mods inside WorkBuddy.",
+  "description": "Develop and deterministically validate Minecraft mods (Fabric, NeoForge, Forge) inside WorkBuddy; Fabric 1.21.4 is the default validation target.",
   "author": {
     "name": "newstarbar",
     "url": "https://github.com/newstarbar"
@@ -27,12 +27,12 @@
     "zh": "ModCrafting 模组工坊"
   },
   "profession": {
-    "en": "Minecraft Fabric Mod Engineer",
+    "en": "Minecraft Mod Engineer",
     "zh": "Minecraft 模组工程师"
   },
   "displayDescription": {
-    "en": "Build Fabric 1.21.4 content, textures and recipes locally, then run deterministic in-game tests and report reproducible evidence inside WorkBuddy.",
-    "zh": "在本地制作 Fabric 1.21.4 模组的内容、贴图、配方与界面，构建后自动进入游戏跑确定性玩法测试，并输出可复查的验收报告。"
+    "en": "Build Fabric, NeoForge and Forge content, textures and recipes locally, then run deterministic in-game tests on Fabric 1.21.4; other targets are built and manually accepted. Reports include reproducible evidence inside WorkBuddy.",
+    "zh": "在本地制作 Fabric / NeoForge / Forge 模组的内容、贴图、配方与界面；Fabric 1.21.4 可运行确定性游戏测试，其他目标构建后人工验收，并输出可复查的报告。"
   },
   "avatar": "./avatars/expert.png",
   "categoryId": "03-GameSpatial",

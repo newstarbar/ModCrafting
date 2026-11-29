@@ -154,11 +154,11 @@ const assetRows = [
 const formatSize = bytes => bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 const assetTable = (await Promise.all(assetRows.map(async ([file, purpose]) =>
   `| ${purpose} | [\`${path.basename(file)}\`](${downloadUrl(file)})（${formatSize((await stat(file)).size)}） |`))).join('\n')
-const notes = customNotes ?? (`# ModCrafting Fabric ${tag}\n\n` +
-  `> ${tag} 属于 \`release\` 发布主线，面向 Fabric 1.21.4，提供 Qoder 桌面 Plugin 和跨宿主插件包。\n\n` +
+const notes = customNotes ?? (`# ModCrafting ${tag}\n\n` +
+  `> ${tag} 属于 \`release\` 发布主线，面向 Minecraft 模组开发（Fabric / NeoForge / Forge，10 个里程碑 1.20.1–26.3），提供 Qoder 桌面 Plugin 和跨宿主插件包；默认发布与验证目标为 fabric@1.21.4。\n\n` +
   '| 项目 | 值 |\n|---|---|\n' +
   `| 版本 | \`${tag}\` |\n` +
-  `| 目标平台 | Windows x64 / Fabric 1.21.4 / Observer V2 |\n` +
+  `| 目标平台 | Windows x64 / Fabric · NeoForge · Forge（1.20.1–26.3）/ Observer V2（仅 fabric@1.21.4） |\n` +
   '| 运行要求 | Node.js 22.15+ |\n\n' +
   '## 📦 下载安装\n\n' +
   '用 Claude Code、Codex、Cursor 这类工具的话，复制一行命令最省事：\n\n' +
@@ -172,7 +172,10 @@ const notes = customNotes ?? (`# ModCrafting Fabric ${tag}\n\n` +
   '## ✅ 验证范围\n\n' +
   `${verificationSummary}\n\n` +
   '## ⚠️ 已知边界\n\n' +
-  '该工作流不登录 Qoder、不启动交互式 Minecraft；真实宿主聊天与实机玩法结果需按仓库的候选验收记录单独确认。\n\n' +
+  '- 目标矩阵为 10 个 Minecraft 里程碑 × Fabric / NeoForge / Forge；截至本版本只有 8 个 Fabric 里程碑取得真实 Gradle 编译证据，Forge、NeoForge 与 26.x 仍为 declared，暂无 supported 目标。\n' +
+  '- 游戏内自动测试仅 `fabric@1.21.4`；其他目标需构建后人工验收。\n' +
+  '- 发布资产名保留 `ModCrafting-Fabric-*` 以兼容既有安装，不代表只支持 Fabric。\n' +
+  '- 该工作流不登录 Qoder、不启动交互式 Minecraft；真实宿主聊天与实机玩法结果需按仓库的候选验收记录单独确认。\n\n' +
   '## 升级方式\n\n' +
   '```powershell\n' +
   `npx -y github:newstarbar/ModCrafting#${tag} install --auto --json\n` +
