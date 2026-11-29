@@ -280,6 +280,33 @@ test('Client exit failure and explicit cancellation have distinct terminal resul
   while ('status' in state && !state.result && Date.now() < limit) { await new Promise((resolve) => setTimeout(resolve, 10)); state = running.runtime.jobStatus(stopped.jobId) }
   assert.ok('status' in state); assert.equal(state.status, 'stopped'); assert.equal(state.result?.code, 'CANCELLED')
 })
+test('Session events are capped, source-tagged, and mapped back from paths', async (t) => {
+  const f = await fixture(t)
+  const session = f.runtime.createSession({ name: 'event feed', projectPath: f.project })
+  assert.deepEqual(f.runtime.events(session.sessionId), [])
+
+  for (let index = 0; index < 105; index++) {
+    f.runtime.recordEvent(session.sessionId, {
+      source: index % 2 === 0 ? 'agent' : 'browser',
+      kind: 'fixture',
+      summary: `event ${index}`
+    })
+  }
+  const events = f.runtime.events(session.sessionId)
+  assert.equal(events.length, 100)
+  assert.equal(events[0].summary, 'event 5')
+  assert.equal(events.at(-1)!.summary, 'event 104')
+  events[0].summary = 'mutated by caller'
+  assert.equal(f.runtime.events(session.sessionId)[0].summary, 'event 5', 'callers get copies, not the stored list')
+  assert.equal(f.runtime.state(session.sessionId).events?.length, 100, 'state carries the same feed')
+
+  const pack = path.join(f.root, 'pack workspace'); await mkdir(pack)
+  const packSession = f.runtime.createSession({ name: 'pack events', workspacePath: pack })
+  assert.equal(f.runtime.sessionIdForPath(f.project), session.sessionId)
+  assert.equal(f.runtime.sessionIdForPath(path.join(pack, 'members', 'example')), packSession.sessionId, 'a member path resolves to its pack session')
+  assert.equal(f.runtime.sessionIdForPath(path.join(f.root, 'unrelated')), undefined)
+})
+
 test('A pack root binds the session as a modpack, including a pack created after the session', async (t) => {
   const f = await fixture(t)
   const packRoot = path.join(f.root, 'visibility-pack'); await mkdir(packRoot)

@@ -20,6 +20,7 @@ import { BaselinePanel } from './panels/baseline/BaselinePanel.tsx'
 import { PackPanel } from './panels/pack/PackPanel.tsx'
 import { BridgePanel } from './panels/bridge/BridgePanel.tsx'
 import { TransformPanel } from './panels/transform/TransformPanel.tsx'
+import { ActivityPanel } from './panels/activity/ActivityPanel.tsx'
 
 const labels: Record<string, string> = { build: '构建', minecraft: 'Minecraft', minecraft_prepare: '准备测试世界', game_test: '游戏测试', running: '进行中', completed: '已完成', failed: '失败', stopped: '已停止', interrupted: '服务重启时中断', present: '已准备', missing: '尚未准备', invalid: '需要更新或修复', PASS: '通过', FAIL: '未通过', INCONCLUSIVE: '暂时无法验证' }
 const empty: BrowserState = { contractVersion: 1, jobs: [], instances: [] }
@@ -218,7 +219,8 @@ export function App() {
     build: buildView,
     game: gameView,
     tests: testsView,
-    reports: reportsView
+    reports: reportsView,
+    activity: () => <ActivityPanel events={runtime.events || []} />
   }
   const moduleContent = (() => {
     const meta = PANEL_META[activeModule]

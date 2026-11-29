@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { fixtureObserver } from './fixtures/observer.ts'
-import { FabricRuntime, createRuntimePaths, encodePng, FABRIC_TARGET, GAME_TEST_WORLD, validateGameTestSpec, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
+import { FabricRuntime, createRuntimePaths, encodePng, FABRIC_TARGET, GAME_TEST_WORLD, DEFAULT_TEST_PROFILE, validateGameTestSpec, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
 import { startBrowserView } from '../../plugins/modcrafting-fabric/src/browser-server.ts'
 
 const assets = { html: '<!doctype html><title>fixture view</title>', js: '/* fixture */', css: 'body{color:white}' }
@@ -68,6 +68,21 @@ test('Browser state carries workspace fingerprints so panels can refresh after a
   assert.notEqual(after.revisions.project, before.revisions.project)
   assert.equal(after.revisions.quest, before.revisions.quest)
   assert.equal(after.revisions.workspace, before.revisions.workspace)
+})
+
+test('Browser and Agent writes share one collaboration feed; reads stay silent', async (t) => {
+  const f = await fixture(t)
+  assert.deepEqual((await f.state()).events, [])
+  f.runtime.recordEvent(f.sessionId, { source: 'agent', kind: 'fabric_content_workspace', operation: 'save', summary: 'Agent 保存了内容' })
+  const saved = await f.call({ operation: 'profile_write', profile: structuredClone(DEFAULT_TEST_PROFILE), saveAsProjectDefault: false })
+  assert.equal(saved.ok, true)
+  const events = (await f.state()).events
+  assert.equal(events.length, 2)
+  assert.deepEqual(events.map((event: { source: string }) => event.source), ['agent', 'browser'])
+  assert.match(events[1].summary, /游戏设置/)
+  await f.call({ operation: 'profile_read' })
+  await f.call({ operation: 'environment' })
+  assert.equal((await f.state()).events.length, 2, 'reads do not create collaboration events')
 })
 
 test('Browser and Core share jobs in both directions; closing view leaves a running build intact', async (t) => {

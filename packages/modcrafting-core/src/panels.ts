@@ -26,6 +26,8 @@ export const PANEL_IDS = [
   'game',
   'tests',
   'reports',
+  /** Shared Agent/browser write feed for the current task session. */
+  'activity',
   /** FTB Quests book: chapter tree + dependency graph + per-quest inspector. */
   'quest',
   /** Pack manifest, lockfile, solver findings and export. */

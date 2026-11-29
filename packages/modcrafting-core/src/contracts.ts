@@ -52,7 +52,19 @@ export type TaskSession = {
   jobs: JobSnapshot[]
   instances: GameInstance[]
 }
-export type CoreRuntimeState = { contractVersion: 1; backendId?: string; sessionId?: string; sessions?: TaskSession[]; jobs: JobSnapshot[]; instances: GameInstance[] }
+/** One collaboration event shown to both the Agent and the browser workbench. */
+export type SessionEventSource = 'agent' | 'browser' | 'system'
+export type SessionEvent = {
+  eventId: string
+  at: string
+  source: SessionEventSource
+  /** Tool name or operation family, e.g. `fabric_content_workspace` or `build`. */
+  kind: string
+  summary: string
+  /** Raw action for filtering, e.g. `save` or `apply`. */
+  operation?: string
+}
+export type CoreRuntimeState = { contractVersion: 1; backendId?: string; sessionId?: string; sessions?: TaskSession[]; events?: SessionEvent[]; jobs: JobSnapshot[]; instances: GameInstance[] }
 export type GameRuntimeStatus = GameInstance & { ok: true; job: JobSnapshot | CoreFailure; bridgeReady: boolean; canRunTests: boolean; preparation: { phase: string; blockedReason?: string; screen?: Record<string, unknown>; job?: JobSnapshot | CoreFailure }; capabilities?: Record<string, unknown>; code?: string; message?: string }
 export type CoreCapabilities = {
   contractVersion: 1; supportedAssertions: readonly string[]; unsupportedAssertions: readonly string[]

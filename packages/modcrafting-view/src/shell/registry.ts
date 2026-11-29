@@ -36,6 +36,7 @@ export const PANEL_META: Record<PanelId, PanelMeta> = {
   game: { label: '游戏', icon: '▶', scope: 'instance', requiresProject: true, hint: '启动测试游戏需要有效工程与 JDK 21；每次启动都属于一个独立实例。' },
   tests: { label: '测试', icon: '✓', scope: 'instance', requiresProject: true, hint: '游戏内验证要等测试世界准备完成，结果归属于当前实例。' },
   reports: { label: '报告', icon: '▤', scope: 'global', requiresProject: false },
+  activity: { label: '协作', icon: '◷', scope: 'global', requiresProject: false },
   quest: {
     label: '任务书',
     icon: '⚑',

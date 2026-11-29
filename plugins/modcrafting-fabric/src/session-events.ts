@@ -1,0 +1,100 @@
+import type { SessionEventSource } from '../../../packages/modcrafting-core/src/contracts.ts'
+
+type EventTarget = {
+  sessionIdForPath(target?: string): string | undefined
+  recordEvent(sessionId: string, input: { source: SessionEventSource; kind: string; summary: string; operation?: string }): unknown
+}
+
+/**
+ * Agent half of the collaboration feed. The MCP handler wrapper records only
+ * successful, mutating calls; authoring tools carry a path instead of a
+ * sessionId, so the runtime maps that path back to the active task session.
+ */
+const AGENT_WRITES: Record<string, readonly string[] | true> = {
+  modcrafting_session: ['create', 'update', 'end'],
+  modcrafting_test_profile: ['write'],
+  fabric_gui_workspace: ['save'],
+  fabric_content_workspace: ['save', 'migrate'],
+  fabric_voxel_workspace: ['save'],
+  fabric_texture_workspace: ['import', 'save', 'bind'],
+  fabric_gui_texture_workspace: ['save'],
+  fabric_recipe_workspace: ['save', 'migrate'],
+  modcrafting_quest_workspace: ['save'],
+  modcrafting_pack_baseline: ['write'],
+  modcrafting_pack_workspace: ['create', 'save', 'add_entries', 'add_candidate', 'remove_entries', 'set_enabled', 'write_lock', 'solve', 'export'],
+  modcrafting_bridge_scaffold: true,
+  modcrafting_transform: ['apply', 'rollback'],
+  fabric_build_start: true,
+  minecraft_run_client: true,
+  minecraft_stop_client: true,
+  minecraft_test_start: true
+}
+const AGENT_LABELS: Record<string, string> = {
+  modcrafting_session: 'Agent 更新了任务会话',
+  modcrafting_test_profile: 'Agent 保存了游戏设置',
+  fabric_gui_workspace: 'Agent 应用了界面变更',
+  fabric_content_workspace: 'Agent 保存了内容',
+  fabric_voxel_workspace: 'Agent 保存了模型',
+  fabric_texture_workspace: 'Agent 更新了贴图',
+  fabric_gui_texture_workspace: 'Agent 保存了 GUI 纹理',
+  fabric_recipe_workspace: 'Agent 保存了配方',
+  modcrafting_quest_workspace: 'Agent 保存了任务书修改',
+  modcrafting_pack_baseline: 'Agent 替换了通用底座',
+  modcrafting_pack_workspace: 'Agent 更新了整合包',
+  modcrafting_bridge_scaffold: 'Agent 生成了桥接工程',
+  modcrafting_transform: 'Agent 执行了改造',
+  fabric_build_start: 'Agent 启动了构建',
+  minecraft_run_client: 'Agent 启动了 Minecraft',
+  minecraft_stop_client: 'Agent 停止了游戏',
+  minecraft_test_start: 'Agent 启动了游戏测试'
+}
+
+function agentAction(request: unknown): string | undefined {
+  if (!request || typeof request !== 'object') return undefined
+  const record = request as Record<string, unknown>
+  if (typeof record.action === 'string') return record.action
+  const nested = record.request
+  if (nested && typeof nested === 'object' && typeof (nested as { action?: unknown }).action === 'string') return (nested as { action: string }).action
+  return undefined
+}
+
+export function recordAgentEvent(
+  runtime: EventTarget,
+  name: string,
+  request: unknown,
+  response: { isError?: boolean; structuredContent?: unknown }
+): void {
+  if (response.isError) return
+  const allowed = AGENT_WRITES[name]
+  if (!allowed) return
+  const action = agentAction(request)
+  if (allowed !== true && (!action || !allowed.includes(action))) return
+  const record = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>
+  const nested = record.request && typeof record.request === 'object' ? record.request as Record<string, unknown> : undefined
+  let sessionId = typeof record.sessionId === 'string' ? record.sessionId : undefined
+  if (!sessionId) {
+    const structured = response.structuredContent && typeof response.structuredContent === 'object'
+      ? response.structuredContent as { session?: { sessionId?: unknown } }
+      : undefined
+    if (typeof structured?.session?.sessionId === 'string') sessionId = structured.session.sessionId
+  }
+  if (!sessionId) {
+    for (const candidate of [record.projectPath, record.workspacePath, nested?.projectPath, nested?.workspacePath]) {
+      if (typeof candidate !== 'string' || !candidate) continue
+      sessionId = runtime.sessionIdForPath(candidate)
+      if (sessionId) break
+    }
+  }
+  if (!sessionId) return
+  const object = record.value && typeof record.value === 'object' ? record.value as Record<string, unknown> : undefined
+  const details = [...['level', 'entryId', 'textureId', 'recipeId', 'contentId'].map((key) => record[key] ?? nested?.[key]), object?.id]
+    .filter((value) => typeof value === 'string' && value)
+    .slice(0, 2)
+  const label = AGENT_LABELS[name] ?? `Agent 调用了 ${name}`
+  const summary = details.length ? `${label} · ${details.join(' · ')}` : label
+  try {
+    runtime.recordEvent(sessionId, { source: 'agent', kind: name, operation: action ?? name, summary })
+  } catch {
+    // The tool call already succeeded; a feed write must never turn it into a failure.
+  }
+}

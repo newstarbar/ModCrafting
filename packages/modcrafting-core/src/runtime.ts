@@ -7,7 +7,7 @@ import { matrix } from './version/targets.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, studioRequest, StudioError, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
-import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus } from './contracts.ts'
+import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
 import { loadWorkspace, memberAbsPath, pathKey, samePath } from './workspace.ts'
@@ -227,6 +227,9 @@ export class FabricRuntime {
   private compatibilitySessionId?: string
   private preparations = new Map<string, ReturnType<typeof prepareAssets>>()
   private preparationState = new Map<string, { phase: string; blockedReason?: string; screen?: Record<string, unknown> }>()
+  // Collaboration feed: in-memory and capped. It describes what happened during
+  // this backend's lifetime; files and session metadata remain the durable truth.
+  private sessionEvents = new Map<string, SessionEvent[]>()
   private buildQueues = new Map<string, Promise<void>>()
   private toolchainProvider: ToolchainProvider
   private sessions: SessionRegistry
@@ -752,7 +755,38 @@ export class FabricRuntime {
     for (const job of live) byId.set(job.id, job)
     const instances = new Map(session.instances.map((instance) => [instance.instanceId, instance]))
     for (const instance of this.instances.values()) if (instance.sessionId === sessionId) instances.set(instance.instanceId, { ...instance })
-    return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), jobs: [...byId.values()], instances: [...instances.values()] }
+    return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), events: this.events(sessionId), jobs: [...byId.values()], instances: [...instances.values()] }
+  }
+
+  /** Append one event to a session's collaboration feed. The newest 100 are kept. */
+  recordEvent(sessionId: string, input: { source: SessionEventSource; kind: string; summary: string; operation?: string }): SessionEvent {
+    this.sessions.read(sessionId)
+    const event: SessionEvent = { eventId: randomUUID(), at: new Date().toISOString(), ...input }
+    const list = this.sessionEvents.get(sessionId) ?? []
+    list.push(event)
+    if (list.length > 100) list.splice(0, list.length - 100)
+    this.sessionEvents.set(sessionId, list)
+    return structuredClone(event)
+  }
+
+  events(sessionId: string): SessionEvent[] {
+    return structuredClone(this.sessionEvents.get(sessionId) ?? [])
+  }
+
+  /**
+   * Find the active session that owns a path. Authoring tools receive a project
+   * or workspace path rather than a sessionId, so this is what lets an Agent's
+   * save show up in the workbench of the task that owns that folder.
+   */
+  sessionIdForPath(target?: string): string | undefined {
+    if (!target) return undefined
+    for (const session of this.sessions.list()) {
+      if (session.status === 'ended') continue
+      if (session.projectPath && samePath(session.projectPath, target)) return session.sessionId
+      if (session.workspacePath && samePath(session.workspacePath, target)) return session.sessionId
+      if (session.workspacePath && isInside(session.workspacePath, target)) return session.sessionId
+    }
+    return undefined
   }
   stopJob(id: string, requestedSessionId?: string) {
     const sessionId = this.sessionId(requestedSessionId), value = this.jobs.stop(id, sessionId)
