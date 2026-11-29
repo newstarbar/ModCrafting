@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安装与使用文档
+    url: https://github.com/newstarbar/ModCrafting/blob/release/docs/install.md
+    about: 宿主配置路径、技能目录与常见排错先看这里。
+  - name: 安全问题私下报告
+    url: https://github.com/newstarbar/ModCrafting/security/advisories/new
+    about: 请勿在公开 Issue 中披露漏洞细节。

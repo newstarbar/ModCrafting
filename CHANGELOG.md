@@ -1,0 +1,91 @@
+# 更新日志
+
+本文件记录 ModCrafting `release` 发布主线的所有发行版本。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 `X.Y.Z`：Z 为本地验证更新，Y 为 GitHub 发行版变更，X 为大版本更新（见 [AGENTS.md](AGENTS.md#版本号)）。
+
+每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
+
+## [Unreleased]
+
+## [0.2.3] - 2026-11-29
+
+Agent 适配扩展到 26 个具名宿主 + `generic`，新增 Agent Packs 发布资产。
+
+### 新增
+
+- 11 个新宿主：Gemini CLI、Kiro、Qwen Code、Amazon Q Developer CLI、Goose、Crush、Cline、Roo Code、Junie、Zed、Warp。
+- `ModCrafting-Agent-Packs-<tag>.zip`：11 个宿主包（Gemini/Qwen 扩展、Kiro Power、8 个 starter pack），各含共享 bundle、三份 Skills、`pack.json` 与安装说明。
+- 分层能力模型：MCP / Skills / Rules / Commands / Hooks / Native 由同一能力描述驱动，只写官方确认的机制；Kiro 可选全局 SessionStart 钩子（默认关闭）。
+- 托管写入器：通用 JSON / TOML；Goose 零依赖 YAML 定位式补丁；Zed 扁平 `context_servers`；Cline `~/.cline/data/settings`；Roo Code VS Code globalStorage；Warp `~/.warp/.mcp.json`。
+- 宿主矩阵由 `hosts.mjs` 生成，`pnpm run hosts:check` 在 CI 拦截漂移。
+
+### 变更
+
+- `ModCrafting-Fabric-Multi-Host-<tag>.zip` 加入 WorkBuddy 插件目录。
+- 安装器开始跟踪 rules、commands 与 hooks 条目，`uninstall` 回滚更精确。
+- 宿主配置改由能力视图读取，移除 Gemini 桥接层。
+
+### 修复
+
+- Goose YAML 定位：flow 锚点与别名键、plain 标量引号、多行标量缩进、空值键后无缩进 flow 等解析问题；无法安全定位时失败关闭。
+- Kiro 钩子改为 v1 JSON 格式；`KIRO_HOME` 被正确遵循，无效值回退而非写坏配置。
+- 修正 Zed 的 macOS 路径；Cline 的 `CLINE_DIR`、`CLINE_DATA_DIR`、`CLINE_MCP_SETTINGS_PATH` 显式覆盖优先于旧 globalStorage。
+- 收紧 Agent Packs 输出清理范围，加固输出路径与校验完整性。
+- Windows 上委托宿主 CLI 时改用 `cmd.exe`，避免 Node 24 弃用警告污染 `--json` 输出。
+
+## [0.2.1] - 2026-11-23
+
+从单个 Fabric 模组开发扩展到整合包创作、求解与导出。不内置启动器、账号或下载管理。
+
+### 新增
+
+- 双源发现：想法 → 结构化意图 → Modrinth / CurseForge 检索（无 CurseForge Key 时降级并给出修复指引）→ 候选评分、覆盖度、缺口与 nearMiss 报告。
+- 通用底座：按目标版本选择性能/画面/操作类模组，拒绝改变原版玩法的分类、纯服务端项与互斥组合。
+- 确定性求解与锁：BFS 依赖闭包，产出 `DECLARED_INCOMPATIBLE`、`MISSING_DEPENDENCY`、`PINNED_VERSION_UNAVAILABLE` 等 finding；`pack.lock.json` 固定版本与哈希。
+- 导出 `.mrpack` 与 Prism/MultiMC 实例目录；`redistributable=false` 条目只写引用。
+- 桥接 Mod 生成：可编译的 Fabric 桥接工程，不修改第三方 jar。
+- 分级改造 L1–L4，带授权门与 `.modcrafting/transform-audit.jsonl` 审计。
+- 工作台三栏 shell，新增实例 scope 与 Discover、Pack、Baseline、Bridge、Transform 面板。
+- 7 个整合包 MCP 工具，工具总数达到 43。
+
+### 变更
+
+- 生成逻辑改由多目标版本目录驱动。
+
+### 修复
+
+- Windows 上委托宿主 CLI 改用 `cmd.exe` 调用。
+- 测试不再依赖本地 `temp/` 目录；golden 夹具按 LF 检出。
+
+## [0.2.0] - 未发布
+
+tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Windows runner 缺少 `temp/` 目录、golden 夹具被检出为 CRLF），**未发布任何资产**。功能内容与 `0.2.1` 一致，请使用 `0.2.1`。
+
+## [0.1.8] - 2026-11-16
+
+`release` 主线首个带完整多宿主安装器与分发产物的版本。
+
+### 新增
+
+- 多宿主安装器：`install --auto` 自动检测宿主，写入 MCP 配置、复制技能、记录状态；`uninstall` 精确回滚。
+- 分发产物：Qoder 插件 ZIP、Multi-Host 插件包、MCP bundle、Skills 包、离线安装包与 SHA-256 清单，由 Actions 在版本 tag 上构建。
+- 纹理与体素工作室：AI 物品贴图、生物外观编辑器、通用纹理画板、3D 体素模型工作室与建筑工作室。
+- 幂等 Release 发布：同一 tag 重跑走 `gh release upload --clobber` 并重新断言远端状态。
+
+### 变更
+
+- 产品形态从 Electron 桌面应用转为 Fabric Core/MCP + 可选浏览器工作台；`release` 不再包含旧 Desktop 安装链路。
+- 采用 `X.Y.Z` 版本语义。
+
+### 修复
+
+- `claude:check` 不再受 CRLF/LF 影响。
+- 稳定 Windows 验证环境。
+
+## 旧版 Desktop（`v1.0.x`）
+
+`v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
+
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.3...release
+[0.2.3]: https://github.com/newstarbar/ModCrafting/compare/v0.2.1...v0.2.3
+[0.2.1]: https://github.com/newstarbar/ModCrafting/compare/v0.1.8...v0.2.1
+[0.1.8]: https://github.com/newstarbar/ModCrafting/commits/v0.1.8

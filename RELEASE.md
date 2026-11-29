@@ -13,9 +13,22 @@
 
 CI 只拥有 `contents: read` 权限。它不上传候选安装包、不访问宿主账户，也不发布 Release。
 
+## Release 说明规范
+
+每个版本必须同时更新两处：
+
+1. `CHANGELOG.md` — 按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 记录 `新增 / 变更 / 修复`，作为版本内容的单一事实来源。
+2. `docs/releases/<tag>.md` — 按 [`docs/releases/TEMPLATE.md`](docs/releases/TEMPLATE.md) 的固定骨架撰写，它会成为 GitHub Release 正文。
+
+固定骨架要求以下小节齐全，顺序不变：
+
+`一句话摘要` → `版本元信息表`（版本 / 基线 / 目标平台 / 运行要求 / 发布日期）→ `## ✨ 新增` → `## 🔧 变更` → `## 🐛 修复` → `## 📦 下载`（资产 / 大小 / 用途三列表）→ `## ✅ 验证范围` → `## ⚠️ 已知边界` → `## 升级方式` → `**Full Changelog**` 比较链接。
+
+没有 `docs/releases/<tag>.md` 时，`release:package` 会用内置骨架生成说明；但内置版本无法描述实际改动，正式发版应始终手写该文件。未在 Actions 中执行的验收项必须写进「已知边界」，不得省略。
+
 ## 版本与发布
 
-1. 在 `release` 分支更新根 `package.json` 和 `plugins/modcrafting-fabric/.codex-plugin/plugin.json` 的产品版本，并完成 [候选验收记录](docs/candidate-validation.md) 中适用的人工验收。
+1. 在 `release` 分支更新根 `package.json`、`plugins/modcrafting-fabric/.codex-plugin/plugin.json` 与 `plugins/modcrafting-fabric/compatibility.json` 的产品版本，补写 `CHANGELOG.md` 与 `docs/releases/<tag>.md`，并完成 [候选验收记录](docs/candidate-validation.md) 中适用的人工验收。
 2. 创建并推送与 `package.json` 完全一致的版本 tag，例如 `v0.2.0`。稳定版使用 `vMAJOR.MINOR.PATCH`；预发布版可使用 `v0.2.0-rc.1`。
 3. `.github/workflows/release.yml` 复用 CI 检查，并拒绝版本不匹配或不属于 `release` 历史的 tag。随后在 Windows x64 / JDK 21 上从当前 tag 构建完整 Observer V2 候选包。
 4. Actions 创建 7 类资产：Qoder 桌面 Plugin ZIP、多宿主插件包、MCP bundle ZIP、Skills ZIP、离线安装 ZIP、构建信息 JSON、SHA-256 清单，并发布到 GitHub Releases。稳定版显式标记为 Latest，以免旧 Desktop 的 `v1.0.x` 标签继续显示为新产品；预发布版标记为 prerelease，不抢占 Latest。创建/上传是幂等的：重跑同一 tag 时已存在则走 `gh release upload --clobber` 并重新断言状态，不再因 422 失败；也可本地用 `pnpm run release:upload -- --directory <目录> --tag <tag>` 补传。
