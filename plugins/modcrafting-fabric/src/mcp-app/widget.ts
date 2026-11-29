@@ -78,7 +78,7 @@ function renderProject(value: Payload) {
   const rows = [
     row('工程有效', project.valid === undefined ? undefined : project.valid ? '是' : '否'),
     row('Minecraft', target.minecraft ?? project.minecraftVersion),
-    row('JDK 21', java.ok === undefined ? undefined : java.ok ? `可用 ${java.version ?? ''}` : '不可用'),
+    row(`JDK ${java.requiredMajor ?? 21}+`, java.ok === undefined ? undefined : java.ok ? `可用 ${java.version ?? ''}` : '不可用'),
     row('JDK 路径', java.home ?? java.javaHome ?? value.selectedJavaHome),
     row('校验', value.ok === undefined ? undefined : value.ok ? '通过' : '未通过')
   ].join('')

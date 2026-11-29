@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { materializeProject, materializeVersions } from '../../packages/modcrafting-core/src/node.ts'
+import { materializeProject, materializeVersions, rewriteGradleWrapper } from '../../packages/modcrafting-core/src/node.ts'
 import { resolveTarget } from '../../packages/modcrafting-core/src/version/targets.ts'
 
 const root = () => { mkdirSync('temp', { recursive: true }); return path.join(mkdtempSync(path.resolve('temp/materialize-unit-')), 'project') }
@@ -64,6 +64,44 @@ test('materialize builds the neoforge and forge structures', async () => {
   assert.match(forgeBuild, /minecraft 'net\.minecraftforge:forge:1\.20\.1-47\.4\.28'/)
   assert.match(read(forge.path, 'settings.gradle'), /maven\.minecraftforge\.net/, 'ForgeGradle 只在 Forge 自己的 maven 上')
   assert.match(read(forge.path, 'src/main/java/modcrafting/generated/forge_mod/Main.java'), /FMLJavaModLoadingContext/)
+})
+
+test('materialize rewrites the project wrapper to the target Gradle version', async () => {
+  const wrapper = { batch: '@echo off\r\n', properties: 'distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-bin.zip\ndistributionSha256Sum=abc\n', jarBase64: Buffer.from('jar').toString('base64') }
+  const forge = await materializeProject({ projectPath: root(), modId: 'forge_wrapper', modName: 'Forge Wrapper', target: resolveTarget('forge', '1.20.1'), wrapper })
+  const forgeWrapper = read(forge.path, 'gradle/wrapper/gradle-wrapper.properties')
+  assert.match(forgeWrapper, /gradle-8\.10\.2-bin\.zip/, 'ForgeGradle 6 needs Gradle 8.10.2')
+  assert.match(forgeWrapper, /^distributionSha256Sum=31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26$/m, 'the replacement Gradle must keep integrity verification')
+
+  const fabric = await materializeProject({ projectPath: root(), modId: 'fabric_wrapper', modName: 'Fabric Wrapper', target: resolveTarget('fabric', '26.3'), wrapper })
+  const fabricWrapper = read(fabric.path, 'gradle/wrapper/gradle-wrapper.properties')
+  assert.match(fabricWrapper, /gradle-9\.8\.0-bin\.zip/, 'Loom 1.19.4 needs Gradle 9.8')
+  assert.match(fabricWrapper, /^distributionSha256Sum=bafd5ce9cfaea0fbccfdc8439a1ac42fbd4cd9c89dc9a988228d8a2639a58e6c$/m)
+
+  const pinned = await materializeProject({ projectPath: root(), modId: 'pinned_wrapper', modName: 'Pinned Wrapper', target: resolveTarget('fabric', '1.21.4'), wrapper })
+  const pinnedWrapper = read(pinned.path, 'gradle/wrapper/gradle-wrapper.properties')
+  assert.match(pinnedWrapper, /gradle-9\.5\.0-bin\.zip/, 'the shipped wrapper stays byte-stable')
+  assert.match(pinnedWrapper, /distributionSha256Sum=553c78f50dafcd54d65b9a444649057857469edf836431389695608536d6b746/, 'the pinned Gradle keeps its real checksum')
+})
+
+test('wrapper rewriting preserves the mirror host and refuses unsafe distributions', () => {
+  const mirror = 'distributionUrl=https\\://mirror.example/gradle/gradle-9.5.0-bin.zip\n'
+  assert.equal(
+    rewriteGradleWrapper(mirror, '8.10.2'),
+    'distributionUrl=https\\://mirror.example/gradle/gradle-8.10.2-bin.zip\ndistributionSha256Sum=31c55713e40233a8303827ceb42ca48a47267a0ad4bab9177123121e71524c26\n'
+  )
+  assert.throws(
+    () => rewriteGradleWrapper('distributionUrl=gradle-9.5.0-bin.zip\n', '7.6'),
+    (error: unknown) => (error as { code?: string }).code === 'WRAPPER_DISTRIBUTION_UNKNOWN'
+  )
+  assert.throws(
+    () => rewriteGradleWrapper('distributionUrl=gradle-9.5.0-all.zip\n', '9.8.0'),
+    (error: unknown) => (error as { code?: string }).code === 'WRAPPER_PROPERTIES_UNSUPPORTED'
+  )
+  assert.throws(
+    () => rewriteGradleWrapper('distributionBase=GRADLE_USER_HOME\n', '9.8.0'),
+    (error: unknown) => (error as { code?: string }).code === 'WRAPPER_PROPERTIES_UNSUPPORTED'
+  )
 })
 
 test('the year-based line reports the Java version it actually needs', () => {

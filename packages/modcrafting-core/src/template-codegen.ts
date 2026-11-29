@@ -512,11 +512,11 @@ export function generateCustomFoodBundle(input: TemplateCodegenParams): Template
   const foodBuilder = effectExpr
     ? `new FoodComponent.Builder()
             .${api.foodNutrition}(${nutrition})
-            .saturationModifier(${saturation}f)${isMeat ? '\n            .meat()' : ''}
+            .${api.foodSaturation}(${saturation}f)${isMeat ? '\n            .meat()' : ''}
             .build()`
     : `new FoodComponent.Builder()
             .${api.foodNutrition}(${nutrition})
-            .saturationModifier(${saturation}f)${isMeat ? '\n            .meat()' : ''}
+            .${api.foodSaturation}(${saturation}f)${isMeat ? '\n            .meat()' : ''}
             .build()`
 
   const consumableBlock = useConsumable

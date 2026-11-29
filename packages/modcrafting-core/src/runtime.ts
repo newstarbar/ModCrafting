@@ -3,9 +3,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { DEFAULT_TEST_PROFILE, FABRIC_TARGET, GAME_TEST_WORLD, testProfileSchema, validateGameTestSpec, type GameAction, type GameTestSpec, type TestProfile } from './domain.ts'
-import { matrix } from './version/targets.ts'
+import { matrix, parseTargetId, resolveTarget } from './version/targets.ts'
+import { capabilitiesFor } from './version/capabilities.ts'
+import type { LoaderId } from './version/schema.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
-import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
+import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, studioRequest, StudioError, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
 import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
@@ -112,8 +114,8 @@ export type BundledObserver = { jarBase64: string; sha256: string; version: stri
 export type BundledBuilder = { jarBase64: string; sha256: string; version: string; protocol: 1 }
 export type ToolchainProvider = Pick<SystemToolchainProvider, 'status' | 'startGradle'> & {
   preflight?: (projectPath?: string) => JavaStatus
-  scanJavas?: () => Promise<JavaCandidate[]>
-  configureJava?: (javaHome: string) => Promise<{ configPath: string; javaHome: string; version?: string }>
+  scanJavas?: (requiredMajor?: number) => Promise<JavaCandidate[]>
+  configureJava?: (javaHome: string, requiredMajor?: number) => Promise<{ configPath: string; javaHome: string; version?: string }>
   clearJava?: () => { configPath?: string; removed: boolean }
   readJavaConfig?: () => { path?: string; javaHome?: string; error?: string }
   storageReport?: (projectPath?: string) => ReturnType<SystemToolchainProvider['storageReport']>
@@ -462,6 +464,7 @@ export class FabricRuntime {
   async toolchain(request: { action: 'read' | 'scan' | 'write' | 'clear' | 'storage' | 'storage-write' | 'migrate' | 'clean'; javaHome?: string; cacheRoot?: string; confirm?: boolean; projectPath?: string }) {
     const provider = this.toolchainProvider
     const projectPath = request.projectPath ? resolveProjectPath(request.projectPath) : undefined
+    const required = projectPath ? requiredJavaMajor(inspectFabricProject(projectPath)) : undefined
     if (request.action === 'storage') {
       if (!provider.storageReport) throw new CoreError('ENVIRONMENT_UNAVAILABLE', '当前测试后端不支持缓存报告。')
       return { ok: true, action: 'storage', ...await provider.storageReport(projectPath) }
@@ -484,12 +487,12 @@ export class FabricRuntime {
     }
     if (request.action === 'scan') {
       if (!provider.scanJavas) throw new CoreError('ENVIRONMENT_UNAVAILABLE', '当前测试后端不支持 JDK 扫描。')
-      return { ok: true, action: 'scan', config: provider.readJavaConfig?.(), candidates: await provider.scanJavas() }
+      return { ok: true, action: 'scan', config: provider.readJavaConfig?.(), candidates: await provider.scanJavas(required) }
     }
     if (request.action === 'write') {
       if (!request.javaHome) throw new CoreError('INVALID_ARGUMENT', '写入工具链配置时需要 javaHome 绝对路径。')
       if (!provider.configureJava) throw new CoreError('ENVIRONMENT_UNAVAILABLE', '当前测试后端不支持工具链配置。')
-      const configured = await provider.configureJava(request.javaHome)
+      const configured = await provider.configureJava(request.javaHome, required)
       const status = await provider.status(projectPath)
       return { ok: status.java.ok, action: 'write', ...configured, java: status.java }
     }
@@ -557,8 +560,54 @@ export class FabricRuntime {
     this.syncSession(sessionId)
     return { ok: true, jobId }
   }
+  /**
+   * The catalog target a project declares.
+   *
+   * There is no "legacy launch" for an undeclared project: launching the bundled
+   * Observer against a project whose version is unknown would silently report
+   * 1.21.4 evidence for a different game. Refuse instead, with the exact file to
+   * edit.
+   */
+  private projectTarget(root: string): { id: string; loader: LoaderId; minecraft: string } {
+    const project = inspectFabricProject(root)
+    if (!project.loader) {
+      throw new CoreError('PROJECT_UNAVAILABLE', `工程不是有效的 mod 工程：${project.errors.join('; ') || '缺少平台元数据'}`)
+    }
+    if (!project.minecraftVersion) {
+      throw new CoreError('CAPABILITY_UNAVAILABLE', `无法确定工程目标：请在 gradle.properties 写入 minecraft_version=<目标版本>（例如 1.21.4）；游戏内自动测试目前只支持 fabric@1.21.4。`)
+    }
+    try {
+      const target = resolveTarget(project.loader, project.minecraftVersion)
+      return { id: target.cell.key, loader: target.loader, minecraft: target.minecraft }
+    } catch (cause) {
+      // Keep TARGET_UNSUPPORTED and its remediation: the versions matrix is the
+      // actionable answer, not "capability unavailable".
+      const error = cause as { code?: string; message?: string; remediation?: string }
+      if (error.code === 'TARGET_UNSUPPORTED') throw cause
+      throw new CoreError('CAPABILITY_UNAVAILABLE', [error.message, error.remediation].filter(Boolean).join('；') || `无法识别工程目标 ${project.minecraftVersion}`)
+    }
+  }
+  /** Lenient variant for status reads, which must not throw while a game is running. */
+  private inspectProjectTarget(root: string): { id: string; loader: LoaderId; minecraft: string } | undefined {
+    try { return this.projectTarget(root) } catch { return undefined }
+  }
+  private assertRuntimeSupported(target: { loader: LoaderId; minecraft: string }): void {
+    const capability = capabilitiesFor(resolveTarget(target.loader, target.minecraft)).runtimeTest
+    if (capability.state === 'blocked') {
+      throw new CoreError('TARGET_RUNTIME_UNAVAILABLE', [capability.reason, capability.requirement].filter(Boolean).join('；') || `${target.minecraft} 没有 Observer 运行时`)
+    }
+  }
+  private instanceTarget(id: string | undefined): { id: string; loader: LoaderId; minecraft: string } | undefined {
+    if (!id) return undefined
+    try {
+      const parsed = parseTargetId(id), target = resolveTarget(parsed.loader, parsed.minecraft)
+      return { id: target.cell.key, loader: target.loader, minecraft: target.minecraft }
+    } catch { return undefined }
+  }
   runClient(projectPath: string, gameDirectory?: string, requestedSessionId?: string, requestedProfile?: unknown) {
     const sessionId = this.sessionId(requestedSessionId), root = resolveProjectPath(projectPath)
+    const target = this.projectTarget(root)
+    this.assertRuntimeSupported(target)
     this.bindProjectPath(sessionId, root)
     const profile = requestedProfile ? testProfileSchema.parse(requestedProfile) : this.getTestProfile(sessionId, root)
     if (requestedProfile) this.sessions.update(sessionId, { profile: profile as unknown as Record<string, unknown> })
@@ -613,7 +662,7 @@ export class FabricRuntime {
       } finally { releaseGameLease() }
     }, sessionId)
     const instanceId = `instance_${Date.now().toString(36)}_${++this.sequence}`
-    const instance: GameInstance = { instanceId, sessionId, projectPath: root, gameDirectory: gameDir, jobId, profile: profile as unknown as Record<string, unknown> }
+    const instance: GameInstance = { instanceId, sessionId, projectPath: root, gameDirectory: gameDir, jobId, profile: profile as unknown as Record<string, unknown>, targetId: target.id }
     this.instances.set(instanceId, instance)
     this.preparationState.set(instanceId, { phase: 'starting_client' })
     this.sessions.update(sessionId, { phase: '正在准备测试游戏', currentModule: 'game', recommendedModules: ['game', 'tests'] })
@@ -721,8 +770,17 @@ export class FabricRuntime {
       }
     }
     const preparationJob = current.preparationJobId ? this.jobStatus(current.preparationJobId, sessionId) : undefined
-    const canRunTests = bridgeReady && prep.phase === 'test_ready'
-    return { ok: true, ...current, job, bridgeReady, canRunTests, preparation: { ...prep, ...(preparationJob ? { job: preparationJob } : {}) }, capabilities: capabilities?.data, ...(!canRunTests ? { code: incompatible ? 'OBSERVER_UPDATE_REQUIRED' : prep.phase === 'failed' ? 'GAME_PREPARATION_FAILED' : 'GAME_NOT_READY', message: incompatible ? '游戏测试组件版本不匹配，请停止并用新版插件重启游戏。' : prep.blockedReason || '游戏仍在准备中；进入专用测试世界后才会运行测试。' } : {}) }
+    // canRunTests is a contract, not a UI hint: an instance on a target without
+    // an Observer runtime must report false even if the bridge happens to be ready.
+    const resolved = this.instanceTarget(current.targetId) ?? this.inspectProjectTarget(current.projectPath)
+    const runtimeTest = resolved ? capabilitiesFor(resolveTarget(resolved.loader, resolved.minecraft)).runtimeTest : undefined
+    const targetProblem = !resolved
+      ? '实例未记录目标且工程未声明 minecraft_version；请重新启动游戏并声明目标。'
+      : runtimeTest?.state === 'blocked'
+        ? [runtimeTest.reason, runtimeTest.requirement].filter(Boolean).join('；')
+        : undefined
+    const canRunTests = Boolean(resolved) && !targetProblem && bridgeReady && prep.phase === 'test_ready'
+    return { ok: true, ...current, job, bridgeReady, canRunTests, ...(resolved && runtimeTest ? { target: { id: resolved.id, runtimeTest } } : {}), preparation: { ...prep, ...(preparationJob ? { job: preparationJob } : {}) }, capabilities: capabilities?.data, ...(!canRunTests ? { code: targetProblem ? 'TARGET_RUNTIME_UNAVAILABLE' : incompatible ? 'OBSERVER_UPDATE_REQUIRED' : prep.phase === 'failed' ? 'GAME_PREPARATION_FAILED' : 'GAME_NOT_READY', message: targetProblem ?? (incompatible ? '游戏测试组件版本不匹配，请停止并用新版插件重启游戏。' : prep.blockedReason || '游戏仍在准备中；进入专用测试世界后才会运行测试。') } : {}) }
   }
   stopClient(id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return this.stopJob(this.instance(id, sessionId).jobId, sessionId) }
   async snapshot(id?: string, spec?: GameTestSpec, requestedSessionId?: string, options?: SnapshotOptions): Promise<BridgeResult> {
@@ -777,16 +835,21 @@ export class FabricRuntime {
     if ('error' in parsed) throw new CoreError(parsed.code, parsed.error)
     const sessionId = this.sessionId(requestedSessionId)
     const current = this.instance(id, sessionId)
+    // A resumed pre-targetId instance still knows its project; resolve from the
+    // project rather than falling back to the bundled 1.21.4 target.
+    const target = this.instanceTarget(current.targetId) ?? this.projectTarget(current.projectPath)
+    this.assertRuntimeSupported(target)
+    const minecraftVersion = target.minecraft
     const jobId = this.jobs.start('game_test', async (job) => {
       const blocked = await this.waitForTestReady(current, job.cancelled)
       if (blocked) {
-        const result = this.blockedTestResult(parsed.spec, blocked, job.cancelled())
+        const result = this.blockedTestResult(parsed.spec, blocked, job.cancelled(), minecraftVersion)
         const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${parsed.spec.id}`, { ...result, spec: parsed.spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
         return { ...result, reportPath }
       }
       const report = await executeGameTest(parsed.spec, {
         snapshot: (spec) => this.snapshotFor(current, spec), action: (action) => this.action(current, action), cancelled: job.cancelled
-      }, this.version)
+      }, this.version, 'live', minecraftVersion)
       const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${parsed.spec.id}`, { ...report, spec: parsed.spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
       return { ...report, reportPath }
     }, sessionId)
@@ -979,12 +1042,12 @@ export class FabricRuntime {
     const current = this.preparationState.get(instance.instanceId)
     return { phase: current?.phase || 'timeout', reason: '等待游戏进入测试世界超过 300 秒。', screen: current?.screen, recoveryAction: '检查游戏画面和启动日志；不要通过反复重启解决。' }
   }
-  private blockedTestResult(spec: GameTestSpec, blocked: { phase: string; reason: string; screen?: Record<string, unknown>; recoveryAction?: string }, cancelled: boolean) {
+  private blockedTestResult(spec: GameTestSpec, blocked: { phase: string; reason: string; screen?: Record<string, unknown>; recoveryAction?: string }, cancelled: boolean, minecraftVersion: string) {
     const code = cancelled ? 'ENVIRONMENT_UNAVAILABLE' : 'ENVIRONMENT_UNAVAILABLE'
     const reason = `${blocked.phase}: ${blocked.reason}${blocked.recoveryAction ? ` 建议：${blocked.recoveryAction}` : ''}`
     const cleanup = { attempted: false, completed: 0, failed: false, reason: 'Skipped: test world was not ready; no game actions were run' }
     const report = { verdict: 'INCONCLUSIVE' as const, code, reason, scenarioId: spec.id, version: this.version, evidenceSource: 'Observer V2 /v2/snapshot', supportedAssertions: SUPPORTED_GAME_ASSERTIONS, evidence: [], snapshots: [], cleanup, preparation: blocked }
-    return { ...report, acceptance: { reportVersion: 1, producer: 'core', execution: 'live', scenarioId: spec.id, engineVersion: this.version, minecraftVersion: FABRIC_TARGET.minecraft, evidenceSource: report.evidenceSource, verdict: report.verdict, legacyVerdict: report.verdict, code, reason, evidence: [], snapshots: [], cleanup: { status: 'skipped', completed: 0 } } }
+    return { ...report, acceptance: { reportVersion: 1, producer: 'core', execution: 'live', scenarioId: spec.id, engineVersion: this.version, minecraftVersion, evidenceSource: report.evidenceSource, verdict: report.verdict, legacyVerdict: report.verdict, code, reason, evidence: [], snapshots: [], cleanup: { status: 'skipped', completed: 0 } } }
   }
 }
 

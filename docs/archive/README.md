@@ -1,5 +1,7 @@
 # 归档索引
 
+- [2026-11-29] [多平台 / 多版本能力与证据链修复](./2026-11-29-multiplatform-version-integrity.md) — 同步/探针/物化共用同一份 `release.build` 元组，能力表区分具体阻塞与 `probeRequired`，运行时对无 Observer 目标 fail closed，wrapper 校验与 Forge 26.x 结构阻塞补齐；平台层补齐食物映射、NeoForge 元数据路径、TOML 校验、跨 loader 拒绝与非 Fabric 探针内容注入；465/465 回归、typecheck 通过，NeoForge/Forge/26.x 真实编译与 1.21.4 之外的游戏测试未执行。触发：大功能与构建链调整自动归档。
+
 - [2026-11-29] [工作台协作闭环：修订感知刷新、双向事件与成员选择](./2026-11-29-workbench-collaboration.md) — `/api/state` 四个修订指纹驱动面板按需重读且不覆盖草稿；Agent 与浏览器共用一个来源标记的事件流和“协作”面板；整合包成员选择器与 Agent `activeMemberId` 走同一套切换逻辑；414/414 回归、typecheck 与 43 工具冒烟通过，真实宿主点击验收未执行。触发：大功能自动归档。
 
 - [2026-11-29] [整合包工作台可见性修复](./2026-11-29-modpack-workbench-visibility.md) — 会话按绑定路径自动识别 `modpack`（`workspace.json` → 有效工程 → `pack.json`），成员工程的构建/启动/配置不再把工作台降级为单模组；402/402 回归、typecheck 与 43 工具冒烟通过，真实宿主点击验收未执行。触发：主流程修复自动归档。

@@ -54,6 +54,19 @@ test('the food builder method name follows the target generation', () => {
   assert.equal(apiFor('1.21.4').foodNutrition, 'nutrition')
 })
 
+test('food builder methods follow both the mapping set and the generation', () => {
+  const mojmapFor = (minecraft: string) => deriveJavaApiProfile(minecraft, 'mojmap', registry)
+  const methods = (api: ReturnType<typeof apiFor>) => [api.foodNutrition, api.foodSaturation]
+  // Yarn's FoodComponent.Builder kept `hunger` until 1.20.5; Mojang's FoodProperties
+  // renamed it to `nutrition` immediately and kept `saturationMod` until 1.20.5.
+  assert.deepEqual(methods(apiFor('1.20.1')), ['hunger', 'saturationModifier'])
+  assert.deepEqual(methods(apiFor('1.20.4')), ['hunger', 'saturationModifier'])
+  assert.deepEqual(methods(apiFor('1.21.4')), ['nutrition', 'saturationModifier'])
+  assert.deepEqual(methods(mojmapFor('1.20.1')), ['nutrition', 'saturationMod'])
+  assert.deepEqual(methods(mojmapFor('1.20.4')), ['nutrition', 'saturationMod'])
+  assert.deepEqual(methods(mojmapFor('1.21.4')), ['nutrition', 'saturationModifier'])
+})
+
 test('the GUI draw call and Screen.renderBackground follow the target generation', () => {
   const legacy = generateGui(newGuiLayout('dialect_test'), false, '1.20.1').files[0].content
   assert.doesNotMatch(legacy, /RenderLayer::getGuiTextured/, '1.20.1 uses the plain drawTexture overload')

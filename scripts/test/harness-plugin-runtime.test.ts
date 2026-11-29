@@ -12,6 +12,7 @@ import { FabricRuntime, CoreError, createRuntimePaths, localAssetStatus, lookupM
 async function fixture(t: { after: (work: () => Promise<void>) => void }, withMods = false, clientExit?: number) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'modcrafting-core-runtime-'))
   const project = path.join(root, 'project with spaces'); await mkdir(project)
+  await writeFabricProject(project, '1.21.4')
   const paths = createRuntimePaths(path.join(root, 'data'))
   if (withMods) { await mkdir(path.join(paths.assetsRoot, 'base-mods'), { recursive: true }); await writeFile(path.join(paths.assetsRoot, 'base-mods', 'modcrafting-observer-fixture.jar'), 'Fixture only, not a real mod') }
   const calls: Array<{ task: string; args: string[] }> = [], closed: Promise<void>[] = []
@@ -27,6 +28,12 @@ async function fixture(t: { after: (work: () => Promise<void>) => void }, withMo
   } })
   t.after(async () => { runtime.close(); let timer: ReturnType<typeof setTimeout> | undefined; try { await Promise.race([Promise.all(closed), new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Fixture processes did not stop')), 5000) })]) } finally { clearTimeout(timer) } })
   return { root, project, paths, runtime, calls }
+}
+async function writeFabricProject(project: string, minecraft: string) {
+  await writeFile(path.join(project, 'gradle.properties'), `minecraft_version=${minecraft}\n`)
+  await writeFile(path.join(project, 'gradlew.bat'), '@echo off\r\n')
+  await mkdir(path.join(project, 'src', 'main', 'resources'), { recursive: true })
+  await writeFile(path.join(project, 'src', 'main', 'resources', 'fabric.mod.json'), JSON.stringify({ schemaVersion: 1, id: 'fixture', version: '1.0.0', depends: { minecraft } }))
 }
 async function finished(runtime: FabricRuntime, id: string, sessionId?: string): Promise<JobSnapshot> {
   const limit = Date.now() + 5000
@@ -190,6 +197,40 @@ test('Core build jobs expose logs, terminal errors and stable missing-job codes'
   assert.throws(() => f.runtime.startBuild(f.project, 'build & command'), (error) => error instanceof CoreError && error.code === 'INVALID_ARGUMENT')
   assert.throws(() => f.runtime.runClient(f.project), (error) => error instanceof CoreError && error.code === 'OBSERVER_UPDATE_REQUIRED')
 })
+test('A target without an Observer runtime is refused before any game job starts', async (t) => {
+  const f = await fixture(t)
+  await writeFabricProject(f.project, '1.20.1')
+  assert.throws(() => f.runtime.runClient(f.project), (error) => error instanceof CoreError && error.code === 'TARGET_RUNTIME_UNAVAILABLE')
+  assert.equal(f.calls.length, 0)
+})
+test('A project without minecraft_version never falls back to the bundled 1.21.4 runtime', async (t) => {
+  const f = await fixture(t)
+  const project = path.join(f.root, 'unpinned project'); await mkdir(path.join(project, 'src', 'main', 'resources'), { recursive: true })
+  await writeFile(path.join(project, 'gradlew.bat'), '@echo off\r\n')
+  await writeFile(path.join(project, 'src', 'main', 'resources', 'fabric.mod.json'), JSON.stringify({ schemaVersion: 1, id: 'unpinned', version: '1.0.0' }))
+  assert.throws(() => f.runtime.runClient(project), (error) => error instanceof CoreError && error.code === 'CAPABILITY_UNAVAILABLE' && /minecraft_version/.test(error.message))
+  assert.equal(f.calls.length, 0)
+})
+test('runtime status reports the instance target and its runtime gate', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project)
+  await observer(t, launched.gameDirectory, 'status')
+  const status = await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)
+  assert.equal(status.target?.id, 'fabric@1.21.4')
+  assert.equal(status.target?.runtimeTest.state, 'available')
+  assert.equal(status.canRunTests, true)
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
+test('A supported project records its catalog target on the launched instance', async (t) => {
+  const f = await fixture(t, true)
+  await writeFabricProject(f.project, '1.21.4')
+  const launched = f.runtime.runClient(f.project)
+  const instance = f.runtime.state(launched.sessionId).instances.find((row) => row.instanceId === launched.instanceId)
+  assert.equal(instance?.targetId, 'fabric@1.21.4')
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
 test('Session profile snapshots apply to a copied save without changing its source or a running options file', async (t) => {
   const f = await fixture(t, true)
   const session = f.runtime.createSession({ name: 'copy-save profile', projectPath: f.project })
@@ -232,7 +273,7 @@ test('A queued game test keeps its session-owned instance while another project 
   const f = await fixture(t, true)
   const a = f.runtime.runClient(f.project, path.join(f.root, 'game A')); const observerA = await observer(t, a.gameDirectory, 'a')
   const testJob = f.runtime.startTest(spec)
-  const otherProject = path.join(f.root, 'project B'); await mkdir(otherProject)
+  const otherProject = path.join(f.root, 'project B'); await mkdir(otherProject); await writeFabricProject(otherProject, '1.21.4')
   const otherSession = f.runtime.createSession({ name: '另一任务', projectPath: otherProject })
   const b = f.runtime.runClient(otherProject, undefined, otherSession.sessionId); const observerB = await observer(t, b.gameDirectory, 'b')
   assert.notEqual(a.instanceId, b.instanceId)

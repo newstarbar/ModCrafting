@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { GAME_TEST_WORLD } from './domain.ts'
+import { FABRIC_TARGET, GAME_TEST_WORLD } from './domain.ts'
 import { executeGameTest } from './game-test.ts'
 import { acceptanceReportSchema, type AcceptanceReport } from './acceptance.ts'
 
@@ -42,7 +42,7 @@ export async function runFabricBench(raw: unknown) {
         return { ok: true, data: {} }
       },
       cancelled: () => row.mode === 'cancelled'
-    }, 'fabric-bench-mvp-v1', 'fixture')
+    }, 'fabric-bench-mvp-v1', 'fixture', FABRIC_TARGET.minecraft)
     const acceptance = acceptanceReportSchema.parse(result.acceptance)
     cases.push({ id: row.id, expected: row.expected, matched: acceptance.verdict === row.expected.verdict && acceptance.code === row.expected.code, cleanupCalls, acceptance })
   }

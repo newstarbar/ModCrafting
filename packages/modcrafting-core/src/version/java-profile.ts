@@ -16,8 +16,15 @@ export interface JavaApiProfile {
   readonly mapping: MappingKind
   readonly identifier: 'new' | 'of'
   readonly food: 'settings-food' | 'food-component' | 'consumable-component'
-  /** Probed against the mappings: 1.20.1's builder calls it `hunger`, 1.20.5+ `nutrition`. */
+  /**
+   * Verified against both mapping sets:
+   *  - Yarn 1.20.1/1.20.4: `hunger` + `saturationModifier`;
+   *  - Yarn 1.20.5+: `nutrition` + `saturationModifier`;
+   *  - Mojmap 1.20.1/1.20.4: `nutrition` + `saturationMod`;
+   *  - Mojmap 1.20.5+: `nutrition` + `saturationModifier`.
+   */
   readonly foodNutrition: 'hunger' | 'nutrition'
+  readonly foodSaturation: 'saturationModifier' | 'saturationMod'
   readonly registration: 'raw-registry' | 'registry-key'
   readonly render: {
     readonly guiTextureDraw: 'legacy-9arg' | 'render-layer-fn' | 'pending'
@@ -64,7 +71,8 @@ export function deriveJavaApiProfile(minecraft: string, mapping: MappingKind, re
     mapping,
     identifier: registry.atLeast(minecraft, ERA.singularDataDir) ? 'of' : 'new',
     food,
-    foodNutrition: food === 'settings-food' ? 'hunger' : 'nutrition',
+    foodNutrition: food === 'settings-food' && mapping === 'yarn' ? 'hunger' : 'nutrition',
+    foodSaturation: food === 'settings-food' && mapping !== 'yarn' ? 'saturationMod' : 'saturationModifier',
     registration: registry.atLeast(minecraft, ERA.stringRecipeIngredient) ? 'registry-key' : 'raw-registry',
     render: {
       guiTextureDraw: registry.atLeast(minecraft, ERA.entityRenderState) ? 'render-layer-fn' : 'legacy-9arg',

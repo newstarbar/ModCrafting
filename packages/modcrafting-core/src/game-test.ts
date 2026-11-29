@@ -1,4 +1,4 @@
-import { GAME_TEST_WORLD, pointerValue, validateGameTestSpec, type GameAction, type GameAssertion, type GameTestSpec, type GameTestVerdict } from './domain.ts'
+import { FABRIC_TARGET, GAME_TEST_WORLD, pointerValue, validateGameTestSpec, type GameAction, type GameAssertion, type GameTestSpec, type GameTestVerdict } from './domain.ts'
 import { acceptanceVerdict, createAcceptanceReport, type AcceptanceReport } from './acceptance.ts'
 
 export const SUPPORTED_GAME_ASSERTIONS = ['inventory_contains', 'block_equals', 'entity_exists', 'entity_attribute', 'entity_name', 'entity_team', 'snapshot_value', 'snapshot_changed'] as const
@@ -89,10 +89,10 @@ export function evaluateGameAssertion(assertion: GameAssertion, before: Snapshot
   return evidence(false, 'Unsupported assertion', 'CAPABILITY_UNAVAILABLE')
 }
 
-export async function executeGameTest(raw: unknown, adapter: GameTestAdapter, version: string, execution: AcceptanceReport['execution'] = 'live'): Promise<Record<string, unknown>> {
+export async function executeGameTest(raw: unknown, adapter: GameTestAdapter, version: string, execution: AcceptanceReport['execution'] = 'live', minecraftVersion: string = FABRIC_TARGET.minecraft): Promise<Record<string, unknown>> {
   const parsed = validateGameTestSpec(raw)
   const report = { verdict: 'INCONCLUSIVE' as GameTestVerdict, code: 'INVALID_SPEC' as GameTestCode, reason: '', scenarioId: parsed.ok ? parsed.spec.id : null, version, evidenceSource: 'Observer V2 /v2/snapshot', supportedAssertions: SUPPORTED_GAME_ASSERTIONS, evidence: [] as Evidence[], snapshots: [] as Array<{ requestId: unknown; observedAt: unknown }>, cleanup: { attempted: false, completed: 0, failed: false, reason: '' } }
-  const finish = () => ({ ...report, acceptance: createAcceptanceReport({ producer: 'core', execution, scenarioId: report.scenarioId, engineVersion: version, minecraftVersion: '1.21.4', evidenceSource: report.evidenceSource, verdict: report.verdict, code: report.code, reason: report.reason, evidence: report.evidence, cleanup: report.cleanup, snapshots: report.snapshots }) })
+  const finish = () => ({ ...report, acceptance: createAcceptanceReport({ producer: 'core', execution, scenarioId: report.scenarioId, engineVersion: version, minecraftVersion, evidenceSource: report.evidenceSource, verdict: report.verdict, code: report.code, reason: report.reason, evidence: report.evidence, cleanup: report.cleanup, snapshots: report.snapshots }) })
   if ('error' in parsed) { report.reason = parsed.error; return finish() }
   const spec = parsed.spec
   let safeWorld = false

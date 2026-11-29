@@ -8,7 +8,7 @@
 import path from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { z } from 'zod'
-import { CoreError, inspectFabricProject, validateFabricProject, type FabricRuntime } from '../../../packages/modcrafting-core/src/index.ts'
+import { CoreError, inspectFabricProject, projectLayout, validateFabricProject, type FabricRuntime } from '../../../packages/modcrafting-core/src/index.ts'
 import { renderPlanReport, type PlanStepResult } from './plan-report.ts'
 
 const timeout = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.min(ms, 1000)))
@@ -85,9 +85,10 @@ export async function runPlan({ runtime, paths, version, planPath }: PlanRun) {
     }
   }
 
+  const initialProject = inspectFabricProject(projectPath)
   try {
-    if (!inspectFabricProject(projectPath).valid) {
-      steps.push({ op: 'inspect', verdict: 'FAIL', code: 'PROJECT_UNAVAILABLE', durationMs: 0, detail: '工程不是有效的 Fabric 1.21.4 项目' })
+    if (!initialProject.valid) {
+      steps.push({ op: 'inspect', verdict: 'FAIL', code: 'PROJECT_UNAVAILABLE', durationMs: 0, detail: `工程不是有效的 mod 工程：${initialProject.errors.join('; ') || '缺少平台元数据或 gradlew.bat'}` })
     } else {
       for (const step of plan.steps) {
         if (steps.at(-1)?.verdict === 'FAIL' && plan.stopOnFailure) break
@@ -150,7 +151,7 @@ export async function runPlan({ runtime, paths, version, planPath }: PlanRun) {
   await mkdir(directory, { recursive: true })
   const reportJsonPath = path.join(directory, 'report.json')
   const reportPath = path.join(directory, 'report.html')
-  const report = { name: plan.name, planId, projectPath, sessionId, verdict, pluginVersion: version, minecraft: '1.21.4', createdAt, steps, artifacts, reportJsonPath }
+  const report = { name: plan.name, planId, projectPath, sessionId, verdict, pluginVersion: version, minecraft: projectLayout(initialProject).minecraft, createdAt, steps, artifacts, reportJsonPath }
   await writeFile(reportJsonPath, `${JSON.stringify({ ...report, plan }, null, 2)}\n`)
   await writeFile(reportPath, renderPlanReport(report))
 

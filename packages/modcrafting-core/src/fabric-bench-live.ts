@@ -1,8 +1,9 @@
 import { z } from 'zod'
-import { FABRIC_TARGET, GAME_TEST_WORLD, validateGameTestSpec } from './domain.ts'
+import { GAME_TEST_WORLD, validateGameTestSpec } from './domain.ts'
 import { acceptanceReportSchema, createAcceptanceReport } from './acceptance.ts'
 import { summarizeFabricBench, type FabricBenchCaseResult } from './fabric-bench.ts'
 import { CoreError, type FabricRuntime } from './runtime.ts'
+import { parseTargetId } from './version/targets.ts'
 import type { JobSnapshot } from './contracts.ts'
 
 const specSchema = z.unknown().transform((raw, ctx) => {
@@ -80,6 +81,11 @@ export async function runLiveFabricBench(runtime: FabricRuntime, raw: unknown, i
   const suite = fabricBenchLiveSchema.parse(raw), cases: Array<FabricBenchCaseResult & { job?: JobSnapshot }> = []
   let interrupted = false
   await waitBenchReady(runtime, instanceId, options.sessionId, 300000, options.signal)
+  const status = await runtime.runtimeStatus(instanceId, options.sessionId)
+  if (!status.target || status.target.runtimeTest.state === 'blocked') {
+    throw new CoreError('TARGET_RUNTIME_UNAVAILABLE', status.target ? [status.target.runtimeTest.reason, status.target.runtimeTest.requirement].filter(Boolean).join('；') : '实例未记录目标，无法生成带真实 Minecraft 版本的验收报告。')
+  }
+  const minecraftVersion = parseTargetId(status.target.id).minecraft
   for (const row of suite.cases) {
     let jobId: string | undefined, error: unknown
     try {
@@ -96,7 +102,7 @@ export async function runLiveFabricBench(runtime: FabricRuntime, raw: unknown, i
     const errorCode = error instanceof CoreError ? error.code : 'BENCH_FAILED'
     const acceptance = error && coreReport ? acceptanceReportSchema.parse({ ...coreReport, verdict: 'INCONCLUSIVE', code: coreReport.cleanup.status === 'failed' ? 'CLEANUP_FAILED' : errorCode, reason: String(error) }) : error ? createAcceptanceReport({
       producer: 'core', execution: 'live', scenarioId: row.spec.id, engineVersion: runtime.version,
-      minecraftVersion: FABRIC_TARGET.minecraft, evidenceSource: 'observer-v2', verdict: 'INCONCLUSIVE',
+      minecraftVersion, evidenceSource: 'observer-v2', verdict: 'INCONCLUSIVE',
       code: errorCode, reason: String(error), evidence: []
     }) : coreReport!
     const result = { id: row.id, expected: row.expected, matched: acceptance.verdict === row.expected.verdict && acceptance.code === row.expected.code, acceptance, job: settled }

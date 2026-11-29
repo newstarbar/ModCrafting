@@ -145,6 +145,9 @@ export interface TargetSummary {
   minecraft: string
   status: MatrixCell['status']
   javaTarget: number
+  /** Whether this cell's build tuple carries a real compile proof. */
+  buildEvidence: 'probed' | 'declared'
+  buildState: 'available' | 'blocked'
   loaderVersion: string | null
   channel: string | null
   runtimeObserver: boolean
@@ -154,6 +157,7 @@ export interface TargetSummary {
 }
 
 export function targetSummary(cell: MatrixCell, registry: VersionRegistry = getRegistry()): TargetSummary {
+  const buildEvidence = cell.release?.build?.evidence === 'probed' ? 'probed' : 'declared'
   return {
     id: targetId(cell.loader, cell.minecraft),
     shortId: shortTargetId(cell.loader, cell.minecraft),
@@ -162,6 +166,8 @@ export function targetSummary(cell: MatrixCell, registry: VersionRegistry = getR
     minecraft: cell.minecraft,
     status: cell.status,
     javaTarget: cell.release?.javaTarget ?? 0,
+    buildEvidence,
+    buildState: buildEvidence === 'probed' ? 'available' : 'blocked',
     loaderVersion: cell.release?.loaderVersion ?? null,
     channel: cell.release?.channel ?? null,
     runtimeObserver: cell.runtimeObserver,

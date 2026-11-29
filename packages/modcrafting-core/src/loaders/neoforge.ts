@@ -12,7 +12,19 @@
  * with access.
  */
 import type { ResolvedTarget } from '../version/targets.ts'
+import { platformMetadataPath } from '../version/platform-metadata.ts'
 import { neoForgeContentIndex } from './neoforge-content.ts'
+
+/**
+ * FML's `loaderVersion` is a loader-generation range, not a Java level. The MDK
+ * pins per-version floors ([2,) for 1.20.4/1.20.6, [4,) for 1.21.x, [47,) on the
+ * legacy 1.20.1 line), but the catalog does not carry that field yet. `[1,)` is
+ * the only floor satisfied by every NeoForge generation we ship, so it is honest
+ * without pretending to pin a generation we have not verified.
+ */
+export function neoForgeLoaderVersionRange(_minecraft: string): string {
+  return '[1,)'
+}
 
 export interface PlatformProjectFiles {
   files: Array<{ path: string; content: string }>
@@ -41,7 +53,7 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(${javaMajor}) } }
 neoForge { version = '${neoforge}' }
 `
   const metadata = `modLoader = "javafml"
-loaderVersion = "[${target.release.javaTarget},)"
+loaderVersion = "${neoForgeLoaderVersionRange(target.minecraft)}"
 license = "MIT"
 
 [[mods]]
@@ -85,7 +97,7 @@ public class Main {
       { path: 'gradle.properties', content: properties },
       { path: 'settings.gradle', content: settings },
       { path: 'build.gradle', content: build },
-      { path: 'src/main/resources/META-INF/neoforge.mods.toml', content: metadata },
+      { path: platformMetadataPath('neoforge', target.minecraft), content: metadata },
       { path: `${javaRoot}/Main.java`, content: main },
       { path: `${javaRoot}/ContentIndex.java`, content: neoForgeContentIndex(modId, []) },
       { path: '.gitignore', content: '.modcrafting/\nrun/\n' }

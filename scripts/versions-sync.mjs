@@ -21,7 +21,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const CATALOG_PATH = path.join(ROOT, 'packages/modcrafting-core/src/version/catalog.json')
@@ -239,7 +239,48 @@ function carryPrevious(previousCell, base) {
   }
 }
 
-function buildCell({ loader, mc, row, javaTarget, tools, previous, generatedAt, coverage }) {
+/**
+ * The build tuple a cell is actually materialized with.
+ *
+ * A probed tuple is proof: a real Gradle build succeeded with exactly these
+ * Gradle/plugin versions, so a version sync must carry it verbatim instead of
+ * replacing it with a fresh hypothesis. Unprobed cells get the tuple this
+ * repository's materialization rules use, per loader and Java level.
+ *
+ * `materializeVersions` reads the same catalog tuple, and
+ * harness-versions-sync.test.ts fails if the two ever drift.
+ */
+export function toolchainForCell(loader, javaTarget, previousBuild) {
+  if (previousBuild?.evidence === 'probed') return { ...previousBuild }
+  if (loader === 'fabric') {
+    return javaTarget > 21
+      ? { gradle: '9.8.0', pluginId: 'fabric-loom', pluginVersion: '1.19.4' }
+      : { gradle: '9.5.0', pluginId: 'fabric-loom', pluginVersion: '1.17.12' }
+  }
+  if (loader === 'neoforge') {
+    return { gradle: '9.5.0', pluginId: 'net.neoforged.moddev', pluginVersion: '2.0.148' }
+  }
+  return { gradle: '8.10.2', pluginId: 'net.minecraftforge.gradle', pluginVersion: '6.0.54' }
+}
+
+/**
+ * The build tuple a successful probe records. It must name the toolchain the
+ * probe actually ran — not the catalog hypothesis it started from — because the
+ * tuple is the scope of the proof.
+ */
+export function buildProofTuple(loader, previousBuild, used, javaMajor, at) {
+  const fallback = toolchainForCell(loader, javaMajor, undefined)
+  return {
+    gradle: used.gradle,
+    pluginId: previousBuild?.pluginId ?? fallback.pluginId,
+    pluginVersion: loader === 'fabric' ? used.loom : previousBuild?.pluginVersion ?? fallback.pluginVersion,
+    evidence: 'probed',
+    probedAt: at,
+    javaMajor
+  }
+}
+
+function buildCell({ loader, mc, row, javaTarget, previous, generatedAt, coverage }) {
   const key = `${loader}@${mc}`
   const previousCell = previous?.cells?.find((cell) => cell.key === key)
   const upstream = row[loader]
@@ -260,14 +301,7 @@ function buildCell({ loader, mc, row, javaTarget, tools, previous, generatedAt, 
     }
   }
 
-  const plugin = loader === 'fabric'
-    ? { pluginId: 'fabric-loom', pluginVersion: tools.loom }
-    : loader === 'neoforge'
-      ? { pluginId: 'net.neoforged.moddev', pluginVersion: tools.moddevGradle }
-      : { pluginId: 'net.minecraftforge.gradle', pluginVersion: tools.forgeGradle }
-  const hypothesis = plugin.pluginVersion
-    ? { gradle: probed ? previousCell.release.build.gradle : GRADLE_HYPOTHESIS, pluginId: plugin.pluginId, pluginVersion: probed ? previousCell.release.build.pluginVersion : plugin.pluginVersion }
-    : null
+  const hypothesis = toolchainForCell(loader, javaTarget ?? 21, probed ? previousCell.release.build : undefined)
   const evidence = probed ? 'probed' : key === DECLARED_CELL ? 'declared' : 'unverified'
 
   const beta = upstream.channel === 'beta'
@@ -333,6 +367,14 @@ function validateLocal(catalog) {
   for (const cell of catalog.cells) {
     if (cell.status !== 'supported' && !cell.reason) problems.push(`${cell.key} 缺少 reason`)
     if (cell.release?.evidence === 'probed' && !cell.probedAt) problems.push(`${cell.key} 标了 probed 却没有 probedAt`)
+    if (cell.release?.evidence === 'probed') {
+      if (cell.release.build?.evidence !== 'probed') problems.push(`${cell.key} 的 probed 只记在 release 上，build 元组没有证据`)
+      if (!cell.release.build?.probedAt) problems.push(`${cell.key} 的 probed 元组缺少 probedAt`)
+      if (typeof cell.release.build?.javaMajor !== 'number') problems.push(`${cell.key} 的 probed 元组缺少 javaMajor`)
+    }
+    if (cell.release?.build?.evidence === 'probed' && cell.release.evidence !== 'probed') {
+      problems.push(`${cell.key} 的 build 元组声称 probed，release 却不是 probed`)
+    }
   }
   return problems
 }
@@ -416,4 +458,7 @@ async function main() {
   note(`写入 ${path.relative(ROOT, CATALOG_PATH)} 与 catalog.generated.ts（${cells.length} 格，${failures.length} 个端点失败）`)
 }
 
-main().catch((cause) => { note(`同步失败：${cause.message}`); process.exit(1) })
+// Only run when invoked directly; tests import the pure toolchain/proof helpers.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((cause) => { note(`同步失败：${cause.message}`); process.exit(1) })
+}

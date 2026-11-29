@@ -61,6 +61,12 @@ for (const [name, value] of invalid) test(`INVALID_SPEC: ${name}`, async () => {
   assert.deepEqual(calls, [])
 })
 
+test('Acceptance report carries the actual target Minecraft version', async () => {
+  const { adapter } = fake()
+  const result = await executeGameTest(spec(), adapter, 'fixture-version', 'fixture', '1.20.1')
+  assert.equal((result.acceptance as { minecraftVersion: string }).minecraftVersion, '1.20.1')
+})
+
 test('Live entity tags are unavailable even when client tags are empty or a fixture supplies them', async () => {
   for (const tags of [[], ['fixture']]) {
     const { adapter, calls } = fake({ after: { entities: [{ type: 'minecraft:pig', tags }] } })

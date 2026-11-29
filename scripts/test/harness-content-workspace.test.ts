@@ -144,6 +144,67 @@ function snapshotFiles(root: string) {
   return readdirSync(root, { recursive: true }).map(file => path.join(root, String(file))).sort()
     .filter(file => statSync(file).isFile()).map(file => [file, readFileSync(file), statSync(file, { bigint: true }).mtimeNs])
 }
+test('a loader switch makes saved objects read-only and refuses migration without touching files', () => {
+  const f = fixture(), saved = f.save(f.value)
+  const metadata = path.join(f.project, 'src/main/resources/fabric.mod.json')
+  unlinkSync(metadata)
+  mkdirSync(path.dirname(metadata), { recursive: true })
+  mkdirSync(path.join(f.project, 'src/main/resources/META-INF'), { recursive: true })
+  writeFileSync(path.join(f.project, 'src/main/resources/META-INF/mods.toml'), `modLoader = "javafml"
+loaderVersion = "[47,)"
+
+[[mods]]
+modId = "content_test"
+
+[[dependencies.content_test]]
+modId = "forge"
+mandatory = true
+versionRange = "[47,)"
+
+[[dependencies.content_test]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[1.21.4,)"
+`)
+  writeFileSync(path.join(f.project, 'gradle.properties'), 'minecraft_version=1.21.4\nforge_version=51.0.0\n')
+  const before = snapshotFiles(f.root)
+  const read = f.call({ action: 'read', id: saved.id }).document as ContentDocument
+  assert.equal(read.editable, false)
+  assert.equal(read.requiresMigration, false, '跨加载器不是资源迁移，不能提示 migrate')
+  assert.match(read.reason!, /跨加载器/)
+  assert.throws(
+    () => f.call({ action: 'migrate', id: saved.id, expectedRevision: read.revision, confirm: true }),
+    { code: 'MIGRATION_UNSUPPORTED' }
+  )
+  assert.deepEqual(snapshotFiles(f.root), before, '拒绝迁移时不能写备份或源码')
+})
+
+test('ambiguous platform metadata is refused before any workspace read or migration', () => {
+  const f = fixture(), saved = f.save(f.value)
+  mkdirSync(path.join(f.project, 'src/main/resources/META-INF'), { recursive: true })
+  writeFileSync(path.join(f.project, 'src/main/resources/META-INF/mods.toml'), `modLoader = "javafml"
+loaderVersion = "[47,)"
+
+[[mods]]
+modId = "content_test"
+
+[[dependencies.content_test]]
+modId = "forge"
+versionRange = "[47,)"
+
+[[dependencies.content_test]]
+modId = "minecraft"
+versionRange = "[1.21.4,)"
+`)
+  const before = snapshotFiles(f.root)
+  assert.throws(() => f.call({ action: 'read', id: saved.id }), { code: 'PROJECT_UNAVAILABLE' })
+  assert.throws(
+    () => f.call({ action: 'migrate', id: saved.id, expectedRevision: saved.revision, confirm: true }),
+    { code: 'PROJECT_UNAVAILABLE' }
+  )
+  assert.deepEqual(snapshotFiles(f.root), before)
+})
+
 async function legacyCreatureFixture(splitClient = false) {
   const f = fixture()
   if (splitClient) writeFileSync(path.join(f.project, 'build.gradle'), 'loom { splitEnvironmentSourceSets() }\n')
