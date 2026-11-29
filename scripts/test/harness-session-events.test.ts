@@ -44,6 +44,15 @@ test('Agent saves are recorded against the session that owns the project path', 
   assert.equal(h.calls.length, 1, 'reads and failed calls stay out of the feed')
 })
 
+test('A member switch through the session tool names the member in the feed', () => {
+  const h = harness()
+  recordAgentEvent(h.runtime, 'modcrafting_session', { action: 'update', sessionId: 'pack-session', activeMemberId: 'bridge' }, { structuredContent: {} })
+  assert.equal(h.calls.length, 1)
+  assert.equal(h.calls[0].sessionId, 'pack-session')
+  assert.equal(h.calls[0].input.operation, 'update')
+  assert.match(h.calls[0].input.summary, /bridge/)
+})
+
 test('Session creation uses the returned id, and nested pack paths resolve to the pack session', () => {
   const h = harness()
   recordAgentEvent(h.runtime, 'modcrafting_session', { action: 'create' }, { structuredContent: { session: { sessionId: 'created-session' } } })

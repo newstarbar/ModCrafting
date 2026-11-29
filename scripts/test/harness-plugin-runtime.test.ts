@@ -358,6 +358,52 @@ test('Opening a member project keeps the session on its pack and selects that me
   f.runtime.getTestProfile(session.sessionId, memberRoot)
   assert.equal(f.runtime.readSession(session.sessionId).workspaceKind, 'modpack')
 })
+test('Selecting a pack member moves projectPath and keeps the pack workspace', async (t) => {
+  const f = await fixture(t)
+  const packRoot = path.join(f.root, 'switch-pack'); await mkdir(packRoot)
+  createPack(packRoot, { name: 'Switch Pack', targetId: 'fabric@1.21.4' })
+  for (const memberId of ['main', 'bridge', 'baseline']) await mkdir(path.join(packRoot, memberId))
+  writeWorkspace({
+    ...emptyWorkspaceDocument({
+      kind: 'modpack',
+      name: 'Switch Pack',
+      targetId: 'fabric@1.21.4',
+      members: [
+        { memberId: 'main', path: 'main', role: 'owned' },
+        { memberId: 'bridge', path: 'bridge', role: 'bridge' },
+        { memberId: 'baseline', path: 'baseline', role: 'baseline' }
+      ]
+    }),
+    workspacePath: packRoot
+  })
+
+  const session = f.runtime.createSession({ name: 'switch task', workspacePath: packRoot })
+  assert.deepEqual(f.runtime.workspaceMembers(session.sessionId).map((member) => [member.memberId, member.role]), [
+    ['main', 'owned'], ['bridge', 'bridge'], ['baseline', 'baseline']
+  ])
+  assert.equal(f.runtime.workspaceMembers(session.sessionId)[1].path, path.join(packRoot, 'bridge'))
+  assert.deepEqual(f.runtime.state(session.sessionId).workspaceMembers?.map((member) => member.memberId), ['main', 'bridge', 'baseline'])
+
+  const switched = f.runtime.selectMember(session.sessionId, 'bridge')
+  assert.equal(switched.workspaceKind, 'modpack')
+  assert.equal(switched.workspacePath, packRoot)
+  assert.equal(switched.activeMemberId, 'bridge')
+  assert.equal(switched.projectPath, path.join(packRoot, 'bridge'))
+
+  // The Agent half of the same operation: a session update with activeMemberId.
+  const viaUpdate = f.runtime.updateSession(session.sessionId, { activeMemberId: 'baseline' })
+  assert.equal(viaUpdate.workspaceKind, 'modpack')
+  assert.equal(viaUpdate.workspacePath, packRoot)
+  assert.equal(viaUpdate.activeMemberId, 'baseline')
+  assert.equal(viaUpdate.projectPath, path.join(packRoot, 'baseline'))
+
+  assert.throws(() => f.runtime.selectMember(session.sessionId, 'missing'), (cause: unknown) => cause instanceof CoreError && cause.code === 'MEMBER_NOT_FOUND')
+  assert.throws(() => f.runtime.updateSession(session.sessionId, { activeMemberId: 'missing' }), (cause: unknown) => (cause as { code?: string }).code === 'MEMBER_NOT_FOUND')
+
+  const mod = f.runtime.createSession({ name: 'single mod', projectPath: f.project })
+  assert.deepEqual(f.runtime.workspaceMembers(mod.sessionId), [], 'a single mod has no member list')
+  assert.throws(() => f.runtime.selectMember(mod.sessionId, 'main'), (cause: unknown) => cause instanceof CoreError && cause.code === 'WORKSPACE_NOT_MODPACK')
+})
 test('A legacy pack without workspace.json still keeps pack panels when a member path is opened', async (t) => {
   const f = await fixture(t)
   const packRoot = path.join(f.root, 'legacy-pack'); await mkdir(packRoot)

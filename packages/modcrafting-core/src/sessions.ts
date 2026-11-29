@@ -101,7 +101,7 @@ export class SessionRegistry {
    * tools should keep reading. Omitting it leaves `projectPath` untouched, which
    * is what a pure metadata update wants.
    */
-  bindWorkspace(sessionId: string, input: { workspacePath: string; kind: WorkspaceKind; primaryPath?: string; memberIds?: readonly string[] }): TaskSession {
+  bindWorkspace(sessionId: string, input: { workspacePath: string; kind: WorkspaceKind; primaryPath?: string; memberIds?: readonly string[]; activeMemberId?: string }): TaskSession {
     const root = path.resolve(input.workspacePath)
     const current = this.mustOwn(sessionId)
     if (current.workspacePath && !samePath(current.workspacePath, root)) {
@@ -115,6 +115,15 @@ export class SessionRegistry {
     let changed = false
     if (!current.workspacePath) { current.workspacePath = root; changed = true }
     if (current.workspaceKind !== input.kind) { current.workspaceKind = input.kind; changed = true }
+    if (input.activeMemberId) {
+      if (input.memberIds && !input.memberIds.includes(input.activeMemberId)) {
+        throw Object.assign(
+          new Error(`工作区里没有成员「${input.activeMemberId}」；现有成员：${input.memberIds.join(', ') || '（空）'}`),
+          { code: 'MEMBER_NOT_FOUND' }
+        )
+      }
+      if (current.activeMemberId !== input.activeMemberId) { current.activeMemberId = input.activeMemberId; changed = true }
+    }
     const memberId = this.pickMember(current.activeMemberId, input.memberIds)
     if (memberId && memberId !== current.activeMemberId) { current.activeMemberId = memberId; changed = true }
     if (input.primaryPath) {

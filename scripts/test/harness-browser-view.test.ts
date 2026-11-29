@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { fixtureObserver } from './fixtures/observer.ts'
-import { FabricRuntime, createRuntimePaths, encodePng, FABRIC_TARGET, GAME_TEST_WORLD, DEFAULT_TEST_PROFILE, validateGameTestSpec, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
+import { FabricRuntime, createRuntimePaths, createPack, emptyWorkspaceDocument, writeWorkspace, encodePng, FABRIC_TARGET, GAME_TEST_WORLD, DEFAULT_TEST_PROFILE, validateGameTestSpec, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
 import { startBrowserView } from '../../plugins/modcrafting-fabric/src/browser-server.ts'
 
 const assets = { html: '<!doctype html><title>fixture view</title>', js: '/* fixture */', css: 'body{color:white}' }
@@ -83,6 +83,52 @@ test('Browser and Agent writes share one collaboration feed; reads stay silent',
   await f.call({ operation: 'profile_read' })
   await f.call({ operation: 'environment' })
   assert.equal((await f.state()).events.length, 2, 'reads do not create collaboration events')
+})
+
+test('Browser lists pack members and switches the active one without leaving the pack', async (t) => {
+  const f = await fixture(t)
+  const packRoot = path.join(f.root, 'browser-pack'); await mkdir(packRoot)
+  createPack(packRoot, { name: 'Browser Pack', targetId: 'fabric@1.21.4' })
+  for (const memberId of ['main', 'bridge']) await mkdir(path.join(packRoot, memberId))
+  writeWorkspace({
+    ...emptyWorkspaceDocument({
+      kind: 'modpack',
+      name: 'Browser Pack',
+      targetId: 'fabric@1.21.4',
+      members: [
+        { memberId: 'main', path: 'main', role: 'owned' },
+        { memberId: 'bridge', path: 'bridge', role: 'bridge' }
+      ]
+    }),
+    workspacePath: packRoot
+  })
+  const packSession = f.runtime.createSession({ name: 'browser pack', workspacePath: packRoot })
+  const headers = { ...f.headers, 'x-modcrafting-session': packSession.sessionId }
+  const state = async () => (await fetch(f.url.origin + '/api/state', { headers })).json()
+  const call = async (body: unknown) => (await fetch(f.url.origin + '/api/action', { method: 'POST', headers, body: JSON.stringify(body) })).json()
+
+  const before = await state()
+  assert.deepEqual(before.workspaceMembers.map((member: { memberId: string }) => member.memberId), ['main', 'bridge'])
+  assert.equal(before.workspaceMembers[1].path, path.join(packRoot, 'bridge'))
+  assert.deepEqual(before.events, [])
+
+  const switched = await call({ operation: 'select_member', memberId: 'bridge' })
+  assert.equal(switched.ok, true)
+  assert.equal(switched.session.projectPath, path.join(packRoot, 'bridge'))
+  assert.equal(switched.session.workspaceKind, 'modpack')
+  assert.equal(switched.session.workspacePath, packRoot)
+
+  const after = await state()
+  assert.equal(after.sessions.find((row: { sessionId: string }) => row.sessionId === packSession.sessionId).activeMemberId, 'bridge')
+  assert.equal(after.events.length, 1, 'a successful switch is one collaboration event')
+  assert.equal(after.events[0].source, 'browser')
+  assert.match(after.events[0].summary, /成员工程/)
+  assert.match(after.events[0].summary, /bridge/)
+
+  const rejected = await call({ operation: 'select_member', memberId: 'missing' })
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.code, 'MEMBER_NOT_FOUND')
+  assert.equal((await state()).events.length, 1, 'a rejected switch stays out of the feed')
 })
 
 test('Browser and Core share jobs in both directions; closing view leaves a running build intact', async (t) => {

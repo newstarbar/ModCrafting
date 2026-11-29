@@ -110,8 +110,8 @@ export function App() {
     setPending(name); setError(''); setNotice('')
     try { await work(); await refresh() } catch (cause) { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(String(cause)) } finally { setPending('') }
   }
-  async function open() {
-    const value = await action<{ project: FabricProject }>({ operation: 'project', projectPath: path.trim() })
+  async function open(target = path) {
+    const value = await action<{ project: FabricProject }>({ operation: 'project', projectPath: target.trim() })
     setProject(value.project); sessionStorage.setItem('modcrafting-view-project', value.project.path)
     setEnvironment(await action({ operation: 'environment', projectPath: value.project.path }))
     if (value.project.valid) await loadProfile(value.project.path)
@@ -128,6 +128,17 @@ export function App() {
     try { const readOnly = await selectSession(next); setSessionId(next); setError(''); setNotice(readOnly ? '已切换到已结束任务，只能查看历史报告。' : '已切换到所选任务会话。') }
     catch (cause) { setError(String(cause)) }
     finally { setPending('') }
+  }
+  async function switchMember(next: string) {
+    if (!next || next === currentTask?.activeMemberId) return
+    await run('切换成员', async () => {
+      const value = await action<{ session: TaskSession }>({ operation: 'select_member', memberId: next })
+      const target = value.session.projectPath
+      if (!target) return
+      setPath(target); sessionStorage.setItem('modcrafting-view-project', target)
+      await open(target)
+      setNotice(`已切换到成员 ${next}。`)
+    })
   }
   function navigate(module: PanelId) { setActiveModule(module); setFollowAgent(false); sessionStorage.setItem(`modcrafting-follow:${sessionId}`, 'false') }
   function follow() {
@@ -253,7 +264,10 @@ export function App() {
       runningJobs,
       failedJobs,
       readOnly,
-      recommended: currentTask?.recommendedModules ?? []
+      recommended: currentTask?.recommendedModules ?? [],
+      members: runtime.workspaceMembers ?? [],
+      activeMemberId: currentTask?.activeMemberId,
+      ...(disabled ? {} : { onSelectMember: (next: string) => void switchMember(next) })
     }}
     header={header}
     banners={banners}

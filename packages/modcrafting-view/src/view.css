@@ -111,3 +111,6 @@
 .activity-event>div{display:flex;flex-direction:column;gap:2px;min-width:0}
 .activity-source{flex:none;min-width:44px;font:11px var(--font-mono);color:var(--text-secondary);letter-spacing:.06em}
 .activity-event small{color:var(--text-secondary);overflow-wrap:anywhere}
+.context-member{display:grid;gap:4px;margin-top:10px;font-size:11px}
+.context-member span{color:var(--text-secondary);text-transform:uppercase;letter-spacing:.06em}
+.context-member select{width:100%;font-size:12px;padding:6px 8px}

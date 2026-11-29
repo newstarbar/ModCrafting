@@ -213,6 +213,19 @@ test('the collaboration feed is a global panel backed by both writers', () => {
   assert.match(browser, /recordEvent/, 'browser writes must feed the collaboration log')
 })
 
+test('the workbench context column switches pack members from the session state', () => {
+  const shell = read('packages/modcrafting-view/src/shell/WorkbenchShell.tsx')
+  assert.match(shell, /aria-label="成员工程"/, 'the context column needs a member selector')
+  assert.match(shell, /onSelectMember/, 'member switching must be an action, not a display-only list')
+
+  const app = read('packages/modcrafting-view/src/App.tsx')
+  assert.match(app, /workspaceMembers/, 'the selector must read members from the session state')
+  assert.match(app, /select_member/, 'switching must go through the browser action')
+
+  const browser = read('plugins/modcrafting-fabric/src/browser-server.ts')
+  assert.match(browser, /select_member/, 'the browser must accept a member switch')
+})
+
 test('the MCP surface no longer hard-codes the panel list', () => {
   const source = readFileSync(path.join(repositoryRoot, 'plugins/modcrafting-fabric/src/mcp-server.ts'), 'utf8')
   assert.equal(

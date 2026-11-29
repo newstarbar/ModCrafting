@@ -94,22 +94,22 @@ function buildServer(): McpServer {
       return response
     })
   }
-  registerTool('modcrafting_session', { ...metaFor('modcrafting_session'), description: 'Create or manage an isolated task session. Create once at the start of a task, then pass its returned sessionId to every build, game, test, status, stop, and workbench call. Resume before continuing an old session; ending it stops only its jobs and preserves reports. A session binds to one workspace (a single mod project, or a modpack with several member projects); activeMemberId selects which member the authoring tools act on. read/resume/update return recent collaboration events from this backend so the Agent can see changes made in the browser.', inputSchema: z.object({ action: z.enum(['create', 'read', 'resume', 'update', 'end']), sessionId: z.string().optional(), name: z.string().optional(), projectPath: z.string().optional(), workspacePath: z.string().optional(), workspaceKind: z.enum(workspaceKinds).optional(), activeMemberId: z.string().optional(), phase: z.string().optional(), currentModule: panelIdSchema.optional(), recommendedModules: z.array(panelIdSchema).optional() }) }, async (request) => {
+  registerTool('modcrafting_session', { ...metaFor('modcrafting_session'), description: 'Create or manage an isolated task session. Create once at the start of a task, then pass its returned sessionId to every build, game, test, status, stop, and workbench call. Resume before continuing an old session; ending it stops only its jobs and preserves reports. A session binds to one workspace (a single mod project, or a modpack with several member projects); activeMemberId selects which member the authoring tools act on, and update with activeMemberId switches projectPath to that member while keeping the pack workspace. read/resume/update return the pack members and recent collaboration events from this backend so the Agent can see changes made in the browser.', inputSchema: z.object({ action: z.enum(['create', 'read', 'resume', 'update', 'end']), sessionId: z.string().optional(), name: z.string().optional(), projectPath: z.string().optional(), workspacePath: z.string().optional(), workspaceKind: z.enum(workspaceKinds).optional(), activeMemberId: z.string().optional(), phase: z.string().optional(), currentModule: panelIdSchema.optional(), recommendedModules: z.array(panelIdSchema).optional() }) }, async (request) => {
     try {
       if (request.action === 'create') {
         const session = runtime.createSession({ name: request.name, projectPath: request.projectPath, workspacePath: request.workspacePath, workspaceKind: request.workspaceKind, activeMemberId: request.activeMemberId })
-        return result({ ok: true, session, events: runtime.events(session.sessionId) })
+        return result({ ok: true, session, members: runtime.workspaceMembers(session.sessionId), events: runtime.events(session.sessionId) })
       }
       if (!request.sessionId) throw new CoreError('SESSION_REQUIRED', '除 create 外都需要 sessionId。')
-      if (request.action === 'read') return result({ ok: true, session: runtime.readSession(request.sessionId), events: runtime.events(request.sessionId) })
-      if (request.action === 'resume') return result({ ok: true, session: runtime.resumeSession(request.sessionId), events: runtime.events(request.sessionId) })
+      if (request.action === 'read') return result({ ok: true, session: runtime.readSession(request.sessionId), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId) })
+      if (request.action === 'resume') return result({ ok: true, session: runtime.resumeSession(request.sessionId), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId) })
       if (request.action === 'end') {
         const session = runtime.endSession(request.sessionId)
-        return result({ ok: true, session, events: runtime.events(request.sessionId) })
+        return result({ ok: true, session, members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId) })
       }
       const { action: _action, sessionId, ...changes } = request
       const session = runtime.updateSession(sessionId, changes)
-      return result({ ok: true, session, events: runtime.events(sessionId) })
+      return result({ ok: true, session, members: runtime.workspaceMembers(sessionId), events: runtime.events(sessionId) })
     } catch (cause) { return failure(cause) }
   })
   registerTool('modcrafting_test_profile', { ...metaFor('modcrafting_test_profile'), description: 'Read or update the game settings for one task session. Session changes take effect at the next Minecraft launch. Saving as the project default is explicit and writes .modcrafting/test-profile.json.', inputSchema: z.object({ action: z.enum(['read', 'write']), sessionId: z.string().uuid(), projectPath: z.string().optional(), profile: testProfileSchema.optional(), saveAsProjectDefault: z.boolean().default(false) }) }, async (request) => {

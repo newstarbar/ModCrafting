@@ -7,7 +7,7 @@ import { matrix } from './version/targets.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, studioRequest, StudioError, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
-import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource } from './contracts.ts'
+import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
 import { loadWorkspace, memberAbsPath, pathKey, samePath } from './workspace.ts'
@@ -345,11 +345,72 @@ export class FabricRuntime {
       }
     }
 
+    // Selecting a member is a workspace operation, not a project rebind: the pack
+    // stays the workspace and `projectPath` moves to the member the authoring
+    // tools should act on. An unknown member is left for sessions.update to
+    // reject with MEMBER_NOT_FOUND.
+    let switchedMember = false
+    if (activeMemberId && bound.workspacePath) {
+      try {
+        const workspace = loadWorkspace(bound.workspacePath)
+        const member = workspace.members.find((entry) => entry.memberId === activeMemberId)
+        if (member) {
+          this.sessions.bindWorkspace(sessionId, {
+            workspacePath: bound.workspacePath,
+            kind: bound.workspaceKind ?? workspace.kind,
+            primaryPath: memberAbsPath(workspace, member),
+            memberIds,
+            activeMemberId
+          })
+          switchedMember = true
+        }
+      } catch { /* reported by sessions.update below */ }
+    }
+
     return this.sessions.update(sessionId, {
       ...metadata,
-      ...(activeMemberId ? { activeMemberId } : {}),
-      ...(!didBind && kind ? { workspaceKind: kind } : {})
+      ...(!switchedMember && activeMemberId ? { activeMemberId } : {}),
+      ...(!didBind && !switchedMember && kind ? { workspaceKind: kind } : {})
     }, { memberIds })
+  }
+
+  /** Switch the member the authoring tools act on, keeping the pack workspace. */
+  selectMember(sessionId: string, memberId: string): TaskSession {
+    const session = this.sessions.assertOwned(sessionId)
+    if (!session.workspacePath || session.workspaceKind !== 'modpack') {
+      throw new CoreError('WORKSPACE_NOT_MODPACK', '当前任务会话不是整合包工作区，不能切换成员工程。')
+    }
+    let workspace: Workspace
+    try { workspace = loadWorkspace(session.workspacePath) } catch (cause) {
+      throw new CoreError('WORKSPACE_NOT_INITIALISED', `整合包缺少可读取的成员清单：${String(cause)}`)
+    }
+    const member = workspace.members.find((entry) => entry.memberId === memberId)
+    if (!member) {
+      throw new CoreError('MEMBER_NOT_FOUND', `整合包里没有成员「${memberId}」；现有成员：${workspace.members.map((entry) => entry.memberId).join(', ') || '（空）'}`)
+    }
+    return this.sessions.bindWorkspace(sessionId, {
+      workspacePath: session.workspacePath,
+      kind: 'modpack',
+      primaryPath: memberAbsPath(workspace, member),
+      memberIds: workspace.members.map((entry) => entry.memberId),
+      activeMemberId: memberId
+    })
+  }
+
+  /** Members of the session's pack, with absolute paths; empty for a single mod. */
+  workspaceMembers(sessionId: string): WorkspaceMemberState[] {
+    const session = this.sessions.read(sessionId)
+    if (!session.workspacePath || session.workspaceKind !== 'modpack') return []
+    try {
+      const workspace = loadWorkspace(session.workspacePath)
+      return workspace.members.map((member) => ({
+        memberId: member.memberId,
+        path: memberAbsPath(workspace, member),
+        role: member.role,
+        ...(member.modId ? { modId: member.modId } : {}),
+        ...(member.targetId ? { targetId: member.targetId } : {})
+      }))
+    } catch { return [] }
   }
   endSession(sessionId: string) {
     const session = this.sessions.assertOwned(sessionId)
@@ -755,7 +816,7 @@ export class FabricRuntime {
     for (const job of live) byId.set(job.id, job)
     const instances = new Map(session.instances.map((instance) => [instance.instanceId, instance]))
     for (const instance of this.instances.values()) if (instance.sessionId === sessionId) instances.set(instance.instanceId, { ...instance })
-    return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), events: this.events(sessionId), jobs: [...byId.values()], instances: [...instances.values()] }
+    return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), events: this.events(sessionId), workspaceMembers: this.workspaceMembers(sessionId), jobs: [...byId.values()], instances: [...instances.values()] }
   }
 
   /** Append one event to a session's collaboration feed. The newest 100 are kept. */

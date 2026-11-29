@@ -1,7 +1,7 @@
 /** Public data contracts. No Electron, MCP SDK or Node runtime imports. */
 import type { FABRIC_TARGET } from './domain.ts'
 import type { StorageStatus } from './storage.ts'
-import type { WorkspaceKind } from './workspace-model.ts'
+import type { MemberRole, WorkspaceKind } from './workspace-model.ts'
 
 export type RuntimePaths = { dataRoot: string; knowledgeRoot: string; assetsRoot: string; reportsRoot: string; logsRoot: string }
 export type RuntimeEvents = { onLog?: (scope: string, line: string) => void; onState?: (scope: string, state: Record<string, unknown>) => void }
@@ -64,7 +64,26 @@ export type SessionEvent = {
   /** Raw action for filtering, e.g. `save` or `apply`. */
   operation?: string
 }
-export type CoreRuntimeState = { contractVersion: 1; backendId?: string; sessionId?: string; sessions?: TaskSession[]; events?: SessionEvent[]; jobs: JobSnapshot[]; instances: GameInstance[] }
+/** Browser/Agent view of one member of a modpack workspace. */
+export type WorkspaceMemberState = {
+  memberId: string
+  /** Absolute directory, already resolved against the workspace root. */
+  path: string
+  role: MemberRole
+  modId?: string
+  targetId?: string
+}
+export type CoreRuntimeState = {
+  contractVersion: 1
+  backendId?: string
+  sessionId?: string
+  sessions?: TaskSession[]
+  events?: SessionEvent[]
+  /** Populated for a modpack session; empty for a single-mod workspace. */
+  workspaceMembers?: WorkspaceMemberState[]
+  jobs: JobSnapshot[]
+  instances: GameInstance[]
+}
 export type GameRuntimeStatus = GameInstance & { ok: true; job: JobSnapshot | CoreFailure; bridgeReady: boolean; canRunTests: boolean; preparation: { phase: string; blockedReason?: string; screen?: Record<string, unknown>; job?: JobSnapshot | CoreFailure }; capabilities?: Record<string, unknown>; code?: string; message?: string }
 export type CoreCapabilities = {
   contractVersion: 1; supportedAssertions: readonly string[]; unsupportedAssertions: readonly string[]

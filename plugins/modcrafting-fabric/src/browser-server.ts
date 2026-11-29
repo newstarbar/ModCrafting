@@ -12,6 +12,7 @@ const projectPath = z.string().min(1), instanceId = z.string().min(1)
 const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('resume_session'), sessionId: z.string().uuid() }).strict(),
   z.object({ operation: z.literal('select_session'), sessionId: z.string().uuid() }).strict(),
+  z.object({ operation: z.literal('select_member'), memberId: z.string().min(1).max(64) }).strict(),
   z.object({ operation: z.literal('profile_read'), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('profile_write'), projectPath: projectPath.optional(), profile: testProfileSchema, saveAsProjectDefault: z.boolean().default(false) }).strict(),
   z.object({ operation: z.literal('template'), featureType: z.enum(['new_item', 'new_block', 'new_recipe', 'entity_behavior', 'player_interaction', 'hud_gui']).default('new_item') }).strict(),
@@ -47,6 +48,7 @@ export type BrowserAssets = { html: string; js: string; css: string }
  * successful, mutating actions are recorded; reads and navigation stay silent.
  */
 const BROWSER_WRITES: Record<string, readonly string[] | true> = {
+  select_member: true,
   profile_write: true,
   prepare: true,
   build: true,
@@ -65,6 +67,7 @@ const BROWSER_WRITES: Record<string, readonly string[] | true> = {
   transform: ['apply', 'rollback']
 }
 const BROWSER_LABELS: Record<string, string> = {
+  select_member: '浏览器切换了成员工程',
   profile_write: '浏览器保存了本会话游戏设置',
   prepare: '浏览器准备了离线资料',
   build: '浏览器启动了构建',
@@ -110,7 +113,7 @@ function browserEvent(action: BrowserAction): { kind: string; summary: string; o
   const label = BROWSER_LABELS[action.operation] ?? BROWSER_LABELS[`${action.operation}.${operation}`]
   if (!label) return undefined
   const leaf = ((action as unknown as { request?: Record<string, unknown> }).request ?? action) as Record<string, unknown>
-  const detail = ['level', 'entryId', 'textureId', 'recipeId', 'contentId'].map((key) => leaf[key]).find((value) => typeof value === 'string' && value)
+  const detail = ['level', 'entryId', 'textureId', 'recipeId', 'contentId', 'memberId'].map((key) => leaf[key]).find((value) => typeof value === 'string' && value)
   return { kind: action.operation, operation, summary: detail ? `${label} · ${String(detail)}` : label }
 }
 
@@ -249,6 +252,7 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
           value = { ok: true, session: session.status === 'ended' ? session : runtime.resumeSession(action.sessionId), readOnly: session.status === 'ended' }
           break
         }
+        case 'select_member': value = { ok: true, session: runtime.selectMember(sessionId, action.memberId) }; break
         case 'profile_read': value = { ok: true, sessionId, profile: runtime.getTestProfile(sessionId, action.projectPath) }; break
         case 'profile_write': value = runtime.setTestProfile(sessionId, action.profile, { projectPath: action.projectPath, saveAsProjectDefault: action.saveAsProjectDefault }); break
         case 'template': value = { ok: true, spec: gameTestTemplate(action.featureType as GameFeatureType), schema: gameTestSpecSchema.toJSONSchema() }; break

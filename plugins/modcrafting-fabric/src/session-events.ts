@@ -87,7 +87,7 @@ export function recordAgentEvent(
   }
   if (!sessionId) return
   const object = record.value && typeof record.value === 'object' ? record.value as Record<string, unknown> : undefined
-  const details = [...['level', 'entryId', 'textureId', 'recipeId', 'contentId'].map((key) => record[key] ?? nested?.[key]), object?.id]
+  const details = [...['level', 'entryId', 'textureId', 'recipeId', 'contentId', 'memberId', 'activeMemberId'].map((key) => record[key] ?? nested?.[key]), object?.id]
     .filter((value) => typeof value === 'string' && value)
     .slice(0, 2)
   const label = AGENT_LABELS[name] ?? `Agent 调用了 ${name}`
