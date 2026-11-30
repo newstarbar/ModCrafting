@@ -54,7 +54,7 @@ test('an endpoint override changes the request URL and keeps caches apart', asyn
       return new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })
     }) as typeof fetch
     const now = () => 1_700_000_000_000
-    const mirrored = createRegistryClient({ cacheRoot, fetchImpl, minIntervalMs: 0, now, endpoints: { modrinth: 'https://mirror.example/modrinth' } })
+    const mirrored = createRegistryClient({ cacheRoot, fetchImpl, minIntervalMs: 0, now, endpoints: { modrinth: 'https://mirror.example/modrinth/' } })
     await mirrored.search({ registry: 'modrinth', query: 'optimization' })
     assert.ok(urls[0].startsWith('https://mirror.example/modrinth/search?'), urls[0])
 
@@ -75,6 +75,66 @@ test('http endpoints are accepted only for loopback hosts', () => {
     const remote = createRegistryClient({ cacheRoot, endpoints: { modrinth: 'http://mirror.example/modrinth' } })
     assert.equal(remote.capabilities?.().modrinth.ready, false)
     assert.equal(remote.capabilities?.().modrinth.code, 'REGISTRY_ENDPOINT_INVALID')
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
+test('endpoint validation accepts https and loopback http, rejects everything else', () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    const accepted = [
+      'https://mirror.example/modrinth',
+      'https://mirror.example/modrinth/',
+      'http://localhost:8080/modrinth',
+      'http://127.0.0.1:8080/modrinth',
+      'http://[::1]:8080/modrinth'
+    ]
+    for (const endpoint of accepted) {
+      const client = createRegistryClient({ cacheRoot, endpoints: { modrinth: endpoint } })
+      assert.equal(client.capabilities?.().modrinth.ready, true, endpoint)
+    }
+
+    const rejected = [
+      'http://mirror.example/modrinth',
+      'https://user:pass@mirror.example/modrinth',
+      'https://mirror.example/modrinth?token=1',
+      'https://mirror.example/modrinth#fragment',
+      'ftp://mirror.example/modrinth',
+      'not a url'
+    ]
+    for (const endpoint of rejected) {
+      const client = createRegistryClient({ cacheRoot, endpoints: { modrinth: endpoint } })
+      assert.equal(client.capabilities?.().modrinth.ready, false, endpoint)
+      assert.equal(client.capabilities?.().modrinth.code, 'REGISTRY_ENDPOINT_INVALID', endpoint)
+    }
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
+test('a CurseForge endpoint override keeps the official route shape', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    const urls: string[] = []
+    const client = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      curseforgeApiKey: 'test-key',
+      fetchImpl: (async (input: unknown) => {
+        urls.push(String(input))
+        return new Response(JSON.stringify(fixture('curseforge-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })
+      }) as typeof fetch,
+      endpoints: { curseforge: 'https://mirror.example/curseforge/' }
+    })
+    await client.search({ registry: 'curseforge', query: 'jei', loader: 'fabric', gameVersion: '1.21.4' })
+    assert.ok(urls[0].startsWith('https://mirror.example/curseforge/mods/search?'), urls[0])
+    const parameters = new URL(urls[0]).searchParams
+    assert.equal(parameters.get('gameId'), '432')
+    assert.equal(parameters.get('classId'), '6')
+    assert.equal(parameters.get('modLoaderType'), '4')
+    assert.equal(parameters.get('searchFilter'), 'jei')
+    assert.equal(parameters.get('gameVersion'), '1.21.4')
   } finally {
     rmSync(cacheRoot, { recursive: true, force: true })
   }
@@ -102,20 +162,33 @@ test('invalid API endpoints disable only that registry', async () => {
   }
 })
 
-test('missing CurseForge credentials are reportable and replayable from cache', () => {
+test('missing CurseForge credentials report only replayable caches as ready', () => {
   const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
   try {
-    const client = createRegistryClient({ cacheRoot, minIntervalMs: 0 })
+    const now = 1_700_000_000_000
+    const client = createRegistryClient({ cacheRoot, minIntervalMs: 0, now: () => now })
     const empty = client.capabilities?.().curseforge
     assert.equal(empty?.ready, false)
     assert.equal(empty?.cached, false)
     assert.equal(empty?.code, 'REGISTRY_MISSING_KEY')
 
-    mkdirSync(path.join(cacheRoot, 'curseforge'), { recursive: true })
-    writeFileSync(path.join(cacheRoot, 'curseforge', 'cached.json'), '{}')
+    const directory = path.join(cacheRoot, 'curseforge')
+    mkdirSync(directory, { recursive: true })
+    const file = path.join(directory, 'cached.json')
+    writeFileSync(file, '{}')
+    assert.equal(client.capabilities?.().curseforge?.cached, false, 'a corrupt cache is not replayable')
+
+    writeFileSync(file, JSON.stringify({ fetchedAt: 0, endpoint: 'https://api.curseforge.com/v1', value: {} }))
+    assert.equal(client.capabilities?.().curseforge?.cached, false, 'a stale cache cannot answer a keyless online request')
+
+    writeFileSync(file, JSON.stringify({ fetchedAt: now, endpoint: 'https://mirror.example/curseforge', value: {} }))
+    assert.equal(client.capabilities?.().curseforge?.cached, false, 'a cache from another endpoint is not replayable')
+
+    writeFileSync(file, JSON.stringify({ fetchedAt: now, endpoint: 'https://api.curseforge.com/v1', value: {} }))
     const replayable = client.capabilities?.().curseforge
-    assert.equal(replayable?.ready, true)
     assert.equal(replayable?.cached, true)
+    assert.equal(replayable?.ready, true)
+    assert.equal(replayable?.code, 'REGISTRY_MISSING_KEY')
   } finally {
     rmSync(cacheRoot, { recursive: true, force: true })
   }
@@ -173,16 +246,17 @@ Add these constants after `REQUEST_TIMEOUT_MS`:
 ```ts
 const MISSING_KEY_MESSAGE = 'CurseForge 检索需要 API Key。'
 const MISSING_KEY_REMEDIATION = '设置环境变量 MODCRAFTING_CURSEFORGE_API_KEY（或 CURSEFORGE_API_KEY）后重启插件；也可以先把 registries 设为 ["modrinth"]。'
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+// WHATWG URL.hostname 对 IPv6 始终带方括号，`::1` 不会出现在这里。
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 ```
 
 Add above `RegistryReader`:
 
 ```ts
 export interface RegistryCapability {
-  /** 端点合法，请求至少可以被尝试；缓存仍可能在无凭据时直接作答。 */
+  /** 端点合法，且至少有一条可用路径：有凭据可联网，或当前端点有可回放的缓存。 */
   ready: boolean
-  /** 该源在缓存目录中至少有一条响应。 */
+  /** 当前端点写入的、在线模式下未过期（离线模式下任意）的缓存条目存在。 */
   cached?: boolean
   code?: 'REGISTRY_MISSING_KEY' | 'REGISTRY_ENDPOINT_INVALID'
   message?: string
@@ -204,7 +278,19 @@ export interface RegistryReader {
 Add fields to `RegistryClientOptions`:
 
 ```ts
+  /** 覆盖 API 基址；只允许 https，回环地址（localhost/127.0.0.1/[::1]）可用 http。 */
   endpoints?: { modrinth?: string; curseforge?: string }
+```
+
+Extend the existing `CacheEntry` so every cache file records which base URL wrote it:
+
+```ts
+interface CacheEntry {
+  fetchedAt: number
+  value: unknown
+  /** 写入时的规范化基址；升级前或其它端点的缓存没有匹配值，不参与能力判断。 */
+  endpoint?: string
+}
 ```
 
 Add these helpers after `cacheKey`:
@@ -253,10 +339,16 @@ Inside `createRegistryClient`, immediately after `const apiKey = ...` add:
 After the `lastCall` declaration add:
 
 ```ts
-  function hasCacheEntries(registry: RegistryId): boolean {
+  function hasCacheEntries(registry: RegistryId, baseUrl: string, allowStale: boolean): boolean {
     try {
       const directory = path.join(options.cacheRoot, registry)
-      return existsSync(directory) && readdirSync(directory).some((name) => name.endsWith('.json'))
+      if (!existsSync(directory)) return false
+      return readdirSync(directory).some((name) => {
+        if (!name.endsWith('.json')) return false
+        const entry = readCache(path.join(directory, name))
+        if (!entry || entry.endpoint !== baseUrl) return false
+        return allowStale || now() - entry.fetchedAt < ttlMs
+      })
     } catch {
       return false
     }
@@ -264,10 +356,11 @@ After the `lastCall` declaration add:
 
   function capabilityOf(registry: RegistryId): RegistryCapability {
     const endpoint = endpoints[registry]
-    const cached = hasCacheEntries(registry)
     if (!endpoint.baseUrl) {
-      return { ready: false, cached, code: 'REGISTRY_ENDPOINT_INVALID', message: endpoint.message, remediation: endpoint.remediation }
+      return { ready: false, cached: false, code: 'REGISTRY_ENDPOINT_INVALID', message: endpoint.message, remediation: endpoint.remediation }
     }
+    const cached = hasCacheEntries(registry, endpoint.baseUrl, offline)
+    if (offline) return { ready: cached, cached }
     if (registry === 'curseforge' && !apiKey) {
       return { ready: cached, cached, code: 'REGISTRY_MISSING_KEY', message: MISSING_KEY_MESSAGE, remediation: MISSING_KEY_REMEDIATION }
     }
@@ -342,7 +435,7 @@ Replace the whole `fetchJson` function with:
     } catch {
       throw new RegistryError('REGISTRY_INVALID_RESPONSE', `${registry} 返回的不是 JSON。`, '稍后重试；如果持续失败，可能是接口变更。')
     }
-    writeCache(file, { fetchedAt: now(), value })
+    writeCache(file, { fetchedAt: now(), value, endpoint: baseUrl })
     return value
   }
 ```
@@ -572,7 +665,7 @@ Replace everything from `let response: Response` to the end of the function with
           } catch {
             throw new RegistryError('REGISTRY_INVALID_RESPONSE', `${registry} 返回的不是 JSON。`, '稍后重试；如果持续失败，可能是接口变更。')
           }
-          writeCache(file, { fetchedAt: now(), value })
+          writeCache(file, { fetchedAt: now(), value, endpoint: baseUrl })
           return value
         })
       } finally {
@@ -989,7 +1082,7 @@ Replace the inner body of the enqueued task from `let response: Response` to the
                 response.status
               )
             }
-            writeCache(file, { fetchedAt: now(), value })
+            writeCache(file, { fetchedAt: now(), value, endpoint: baseUrl })
             return value
           } catch (cause) {
             if (cached && canReplay(cause)) return cached.value
