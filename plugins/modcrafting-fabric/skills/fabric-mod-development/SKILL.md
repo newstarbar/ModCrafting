@@ -5,6 +5,8 @@ description: Develop, inspect, scaffold, build, and diagnose Fabric 1.21.4 mods 
 
 Use this skill for a Fabric 1.21.4 mod project on Windows.
 
+Before writing code for a new creation request, use modcrafting-plan to confirm the requirement, translate it into Minecraft mechanisms, and decide whether to use, configure, bridge, adapt or build existing mods. A modpack is not a single project: use modcrafting_pack_discover / modcrafting_pack_workspace / modcrafting_pack_baseline / modcrafting_bridge_scaffold / modcrafting_transform, and only fall back to this skill for an authored member or a standalone mod. Do not start implementation before the user confirms the plan.
+
 For all user-facing guidance, follow modcrafting-start: explain outcomes in the user's language, keep tool names and protocol details internal, and continue the requested work. For onboarding or visual creation, call modcrafting_open_workbench with the current project (content/textures/recipe/gui as appropriate); merely returning an environment browserUrl does not open a browser. Never claim it opened unless the opener reports success, and even then say the system was asked to open it.
 
 1. Start with `modcrafting_environment_status` and `fabric_project_inspect`.

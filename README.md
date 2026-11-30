@@ -41,14 +41,14 @@
 | 你用的是 | 你需要做什么 |
 |---|---|
 | **Claude Code**、Codex、Cursor、Copilot | 不用下载文件，复制一行命令到终端运行：[一行命令安装](#一行命令安装) |
-| **不想碰命令行** | 下载 [离线安装包（4.9 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Offline-v0.2.3.zip)，解压后双击 `install.cmd` |
-| **Qoder 桌面版** | 下载 [Qoder 插件包（1.7 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Fabric-Qoder-Plugin-v0.2.3.zip)，在 Qoder 里「插件 → 上传插件」选中它 |
-| **WorkBuddy / CodeBuddy** | 下载 [多宿主插件包（7.3 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Fabric-Multi-Host-v0.2.3.zip)，按压缩包内 README 复制到插件目录 |
-| **Gemini CLI / Kiro / Cline / Zed 等** | 下载 [Agent Packs（51.7 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Agent-Packs-v0.2.3.zip)，内含各宿主的安装包 |
-| **只想接 MCP，或只要技能** | [MCP 包（4.7 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-MCP-v0.2.3.zip) / [技能包（54 KB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Skills-v0.2.3.zip) |
-| **想核对文件没下坏** | [SHA-256 校验值](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Fabric-SHA256SUMS-v0.2.3.txt)，一般用不上 |
+| **不想碰命令行** | 下载 [离线安装包（4.8 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Offline-v0.2.4.zip)，解压后双击 `install.cmd` |
+| **Qoder 桌面版** | 下载 [Qoder 插件包（1.7 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Qoder-Plugin-v0.2.4.zip)，在 Qoder 里「插件 → 上传插件」选中它 |
+| **WorkBuddy / CodeBuddy** | 下载 [多宿主插件包（7.0 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Multi-Host-v0.2.4.zip)，按压缩包内 README 复制到插件目录 |
+| **Gemini CLI / Kiro / Cline / Zed 等** | 下载 [Agent Packs（50.0 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Agent-Packs-v0.2.4.zip)，内含各宿主的安装包 |
+| **只想接 MCP，或只要技能** | [MCP 包（4.5 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-MCP-v0.2.4.zip) / [技能包（52 KB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Skills-v0.2.4.zip) |
+| **想核对文件没下坏** | [SHA-256 校验值](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-SHA256SUMS-v0.2.4.txt)，一般用不上 |
 
-> 以上链接指向 `v0.2.3`。想换版本或看全部文件，去 [Releases 页面](https://github.com/newstarbar/ModCrafting/releases)。
+> 以上链接指向 `v0.2.4`。想换版本或看全部文件，去 [Releases 页面](https://github.com/newstarbar/ModCrafting/releases)。
 
 ### 一行命令安装
 

@@ -28,7 +28,7 @@ release:package   → 8 个 Release 资产（含 SHA256SUMS 与 Release-Info）
   "version": "0.1.8",
   "minecraft": "1.21.4",
   "entry": "dist/mcp-server.js",
-  "skills": ["fabric-game-validation", "fabric-mod-development", "modcrafting-start"],
+  "skills": ["fabric-game-validation", "fabric-mod-development", "modcrafting-plan", "modcrafting-start"],
   "dataPlaceholder": "MODCRAFTING_DATA",
   "files": { "dist/mcp-server.js": "<sha256>", "...": "..." }
 }
@@ -42,7 +42,7 @@ release:package   → 8 个 Release 资产（含 SHA256SUMS 与 Release-Info）
 |---|---|---|
 | `modcrafting` | 根仓库 `files` 白名单（CLI + PROMPT.md + docs/install.md） | `npx modcrafting install`，与 `npx github:...` 同一份代码 |
 | `modcrafting-mcp` | `dist/mcp-server.js`、assets、skills、bundle.json、启动 shim | 宿主 `.mcp.json` 里用 `npx -y modcrafting-mcp@<v>` |
-| `modcrafting-skills` | 3 个 `SKILL.md` + `index.json` | 只想要技能时使用 |
+| `modcrafting-skills` | 4 个 `SKILL.md` + `index.json` | 只想要技能时使用 |
 
 三者的 `version` 在打包时从根 `package.json` 注入，没有第四个需要手动 bump 的文件。
 
@@ -52,16 +52,16 @@ release:package   → 8 个 Release 资产（含 SHA256SUMS 与 Release-Info）
 
 | 资产 | 用途 |
 |---|---|
-| `ModCrafting-Fabric-Qoder-Plugin-<tag>.zip` | Qoder 扩展面板导入 |
-| `ModCrafting-Fabric-Multi-Host-<tag>.zip` | Codex / Claude Code / Qoder CLI / WorkBuddy 插件目录 |
+| `ModCrafting-Qoder-Plugin-<tag>.zip` | Qoder 扩展面板导入 |
+| `ModCrafting-Multi-Host-<tag>.zip` | Codex / Claude Code / Qoder CLI / WorkBuddy 插件目录 |
 | `ModCrafting-Agent-Packs-<tag>.zip` | 11 个宿主的原生包/starter pack、安装说明与 `pack.json` |
 | `ModCrafting-MCP-<tag>.zip` | 仅 MCP bundle（安装器联网下载的就是它） |
 | `ModCrafting-Skills-<tag>.zip` | 仅技能包 |
 | `ModCrafting-Offline-<tag>.zip` | QQ 群离线包（CLI + bundle + 启动脚本 + PROMPT.md） |
-| `ModCrafting-Fabric-Release-Info-<tag>.json` | 版本、commit、target、Observer 指纹、验收边界 |
-| `ModCrafting-Fabric-SHA256SUMS-<tag>.txt` | 全部资产的 SHA-256，安装器据此校验下载 |
+| `ModCrafting-Release-Info-<tag>.json` | 版本、commit、target、Observer 指纹、验收边界 |
+| `ModCrafting-SHA256SUMS-<tag>.txt` | 全部资产的 SHA-256，安装器据此校验下载 |
 
-资产名带 tag 后缀是有意为之：安装器按 `<Name>-<tag>.zip` 拼 URL，改名会让所有老版本客户端失效。
+资产名带 tag 后缀是有意为之：安装器按 `<Name>-<tag>.zip` 拼 URL。`v0.2.4` 及更早的 tag 使用 `ModCrafting-Fabric-*` 前缀；安装器会先找新名 `ModCrafting-SHA256SUMS-*`，404 时回退旧名，因此老版本仍可下载。安装键 `modcrafting-fabric` 保持不变。
 
 ## 版本 bump 清单
 

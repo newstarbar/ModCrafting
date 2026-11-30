@@ -6,7 +6,7 @@
 npx -y github:newstarbar/ModCrafting#release install --auto --json
 ```
 
-安装器会下载自包含 MCP bundle（SHA-256 校验）、写入宿主 MCP 配置（写前备份）、装上 3 个技能，并在 `~/.modcrafting/state.json` 记账。完整的一句话模板见 [PROMPT.md](../PROMPT.md)。
+安装器会下载自包含 MCP bundle（SHA-256 校验）、写入宿主 MCP 配置（写前备份）、装上 4 个技能，并在 `~/.modcrafting/state.json` 记账。完整的一句话模板见 [PROMPT.md](../PROMPT.md)。
 
 ## 前置条件
 
@@ -26,7 +26,7 @@ npx -y github:newstarbar/ModCrafting#release install --auto --json
 | `install --print-snippet` | 只输出配置片段，不写任何文件 |
 | `install --hooks` | 安装宿主可选钩子（当前仅 Kiro 全局，默认关闭） |
 | `install --from-zip <zip>` | 从离线 ZIP 安装 |
-| `install --bundle-version <v>` | 指定 bundle 版本；必须是已发布的 tag（如 `0.2.3` 或 `v0.2.3`） |
+| `install --bundle-version <v>` | 指定 bundle 版本；必须是已发布的 tag（如 `0.2.4` 或 `v0.2.4`） |
 | `mcp --remove` | 只移除 MCP 条目 |
 | `skills --remove` | 只移除技能 |
 | `doctor` | 只读体检（配置、技能、缓存、Node） |
@@ -91,7 +91,7 @@ Cursor、Trae、Devin Desktop、WorkBuddy、CodeBuddy、Qoder、Pi 由图形界�
 |---|---|
 | Codex | 仓库 `.agents/plugins/marketplace.json`；或 Release 里的 Multi-Host ZIP |
 | Claude Code | `.claude-plugin/marketplace.json`；或 `claude --plugin-url <Release ZIP URL>` |
-| Qoder | 下载 `ModCrafting-Fabric-Qoder-Plugin-<tag>.zip`，在扩展面板导入 |
+| Qoder | 下载 `ModCrafting-Qoder-Plugin-<tag>.zip`，在扩展面板导入 |
 | WorkBuddy / CodeBuddy | `codebuddy --plugin-dir <插件目录>`（插件包由 `pnpm run workbuddy:stage` 生成） |
 | DeepSeek Harness | `dsh plugin --profile web add github:newstarbar/ModCrafting` |
 

@@ -20,14 +20,14 @@ import { parseArgs } from 'node:util'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const ASSET_PREFIXES = [
-  'ModCrafting-Fabric-Qoder-Plugin-',
-  'ModCrafting-Fabric-Multi-Host-',
+  'ModCrafting-Qoder-Plugin-',
+  'ModCrafting-Multi-Host-',
   'ModCrafting-MCP-',
   'ModCrafting-Skills-',
   'ModCrafting-Agent-Packs-',
   'ModCrafting-Offline-',
-  'ModCrafting-Fabric-Release-Info-',
-  'ModCrafting-Fabric-SHA256SUMS-'
+  'ModCrafting-Release-Info-',
+  'ModCrafting-SHA256SUMS-'
 ]
 const NOTES_FILE = 'release-notes.md'
 
@@ -77,7 +77,7 @@ function collect({ directory, tag }) {
     const hits = assets.filter((name) => name.startsWith(prefix))
     if (hits.length !== 1) fail(`资产前缀 ${prefix} 命中 ${hits.length} 个（应为 1）`)
   }
-  const sumsName = `ModCrafting-Fabric-SHA256SUMS-${tag}.txt`
+  const sumsName = `ModCrafting-SHA256SUMS-${tag}.txt`
   if (!assets.includes(sumsName)) fail(`缺少 ${sumsName}`)
   const sums = parseSums(readFileSync(path.join(dir, sumsName), 'utf8'))
   if (sums.size !== ASSET_PREFIXES.length - 1) fail(`${sumsName} 应包含 ${ASSET_PREFIXES.length - 1} 条记录，实际 ${sums.size}`)
@@ -120,7 +120,7 @@ function releaseExists(tag, options) {
 function publish({ directory, tag, repo, latest, prerelease, dryRun }) {
   const { assets, notes } = collect({ directory, tag })
   const files = assets.map((asset) => asset.file)
-  const title = `ModCrafting Fabric ${tag}`
+  const title = `ModCrafting ${tag}`
   const exists = releaseExists(tag, { dryRun })
   const calls = []
 

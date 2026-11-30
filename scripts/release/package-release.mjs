@@ -62,8 +62,8 @@ if (bundleManifest.files?.['dist/mcp-server.js'] !== candidate.coreBundleSha256)
 const outputDirectory = await mkdtemp(path.join(outputRoot, 'modcrafting-release-'))
 const stagingRoot = await mkdtemp(path.join(outputRoot, '.modcrafting-stage-'))
 
-const qoderZip = path.join(outputDirectory, `ModCrafting-Fabric-Qoder-Plugin-${tag}.zip`)
-const hostsZip = path.join(outputDirectory, `ModCrafting-Fabric-Multi-Host-${tag}.zip`)
+const qoderZip = path.join(outputDirectory, `ModCrafting-Qoder-Plugin-${tag}.zip`)
+const hostsZip = path.join(outputDirectory, `ModCrafting-Multi-Host-${tag}.zip`)
 const mcpZip = path.join(outputDirectory, `ModCrafting-MCP-${tag}.zip`)
 const skillsZip = path.join(outputDirectory, `ModCrafting-Skills-${tag}.zip`)
 let offline
@@ -122,11 +122,11 @@ const releaseInfo = {
     qoderAuthenticatedChat: 'not run by this workflow'
   }
 }
-const infoFile = path.join(outputDirectory, `ModCrafting-Fabric-Release-Info-${tag}.json`)
+const infoFile = path.join(outputDirectory, `ModCrafting-Release-Info-${tag}.json`)
 await writeFile(infoFile, `${JSON.stringify(releaseInfo, null, 2)}\n`, { flag: 'wx' })
 const assets = [qoderZip, hostsZip, mcpZip, skillsZip, agentPacksZip, path.join(outputDirectory, offline.filename), infoFile]
 const sums = (await Promise.all(assets.map(async file => `${sha256(await readFile(file))}  ${path.basename(file)}`))).join('\n') + '\n'
-const checksums = path.join(outputDirectory, `ModCrafting-Fabric-SHA256SUMS-${tag}.txt`)
+const checksums = path.join(outputDirectory, `ModCrafting-SHA256SUMS-${tag}.txt`)
 await writeFile(checksums, sums, { flag: 'wx' })
 
 const prerelease = tag.includes('-')
@@ -174,7 +174,7 @@ const notes = customNotes ?? (`# ModCrafting ${tag}\n\n` +
   '## ⚠️ 已知边界\n\n' +
   '- 目标矩阵为 10 个 Minecraft 里程碑 × Fabric / NeoForge / Forge；截至本版本只有 8 个 Fabric 里程碑取得真实 Gradle 编译证据，Forge、NeoForge 与 26.x 仍为 declared，暂无 supported 目标。\n' +
   '- 游戏内自动测试仅 `fabric@1.21.4`；其他目标需构建后人工验收。\n' +
-  '- 发布资产名保留 `ModCrafting-Fabric-*` 以兼容既有安装，不代表只支持 Fabric。\n' +
+  '- 发布资产名已去掉 `Fabric` 前缀；安装键 `modcrafting-fabric` 与既有安装目录保持不变，升级不需要迁移。\n' +
   '- 该工作流不登录 Qoder、不启动交互式 Minecraft；真实宿主聊天与实机玩法结果需按仓库的候选验收记录单独确认。\n\n' +
   '## 升级方式\n\n' +
   '```powershell\n' +

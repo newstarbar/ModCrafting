@@ -8,7 +8,7 @@ import { ensureDir, exists, sha256, copyTree, readText, statSafe } from './fsx.m
 import { versionsDir, stagingDir, inside } from './paths.mjs'
 import { readZip } from './zip.mjs'
 import { CliError, EXIT, normalizeVersion } from './args.mjs'
-import { download, releaseAssetUrl, releaseSumsUrl, parseSums } from './fetch.mjs'
+import { download, releaseAssetUrl, releaseSumsUrls, parseSums } from './fetch.mjs'
 
 export const BUNDLE_NAME = 'modcrafting-fabric'
 const VERSION_PATTERN = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$/
@@ -141,12 +141,26 @@ export function useBundleDir(directory) {
   return { directory: dir, manifest, source: dir }
 }
 
+async function downloadSums(tag, timeout) {
+  let firstError
+  for (const url of releaseSumsUrls(tag)) {
+    try {
+      return (await download(url, { timeout })).toString('utf8')
+    } catch (error) {
+      firstError ??= error
+      // Only a missing canonical file falls back to the legacy name; network
+      // errors stay errors so a flaky connection cannot silently retry.
+      if (!(error instanceof CliError) || !/HTTP 404/.test(error.message)) throw error
+    }
+  }
+  throw firstError
+}
+
 export async function downloadBundle(version, { noNetwork = false, timeout = 120000 } = {}) {
   if (!VERSION_PATTERN.test(String(version ?? ''))) throw bundleError(`版本号非法：${version}`)
   const tag = `v${version}`
   const asset = `ModCrafting-MCP-${tag}.zip`
   const url = releaseAssetUrl(tag, asset)
-  const sumsUrl = releaseSumsUrl(tag)
   if (noNetwork) throw bundleError(`未联网模式（--no-network），本地没有 ${version} 版本缓存。请使用 --from-zip 或 --bundle-dir。`)
   let bytes
   try {
@@ -155,7 +169,8 @@ export async function downloadBundle(version, { noNetwork = false, timeout = 120
     throw bundleError(`下载 bundle 失败：${cause.message}\n请确认 ${tag} 已作为 Release 发布（--bundle-version 必须对应已发布 tag）；代理或内网环境请改用 --from-zip 安装离线包。`, { url })
   }
   try {
-    const sums = parseSums((await download(sumsUrl, { timeout })).toString('utf8'))
+    const sumsText = await downloadSums(tag, timeout)
+    const sums = parseSums(sumsText)
     const expected = sums.get(asset)
     if (!expected) throw bundleError(`SHA256SUMS 里没有 ${asset}`)
     if (sha256(bytes) !== expected) throw bundleError(`${asset} 的 SHA-256 与发布清单不符`)

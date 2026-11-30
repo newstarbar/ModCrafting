@@ -43,7 +43,7 @@ test('downloads, verifies and caches a bundle', async () => {
       response.writeHead(200).end(zip)
       return
     }
-    if (request.url === '/v9.9.9/ModCrafting-Fabric-SHA256SUMS-v9.9.9.txt') {
+    if (request.url === '/v9.9.9/ModCrafting-SHA256SUMS-v9.9.9.txt') {
       response.writeHead(200).end(`${digest}  ModCrafting-MCP-v9.9.9.zip\n`)
       return
     }
@@ -68,7 +68,7 @@ test('accepts a v-prefixed --bundle-version', async () => {
   await withServer((request, response) => {
     requested.push(request.url)
     if (request.url === '/v9.9.4/ModCrafting-MCP-v9.9.4.zip') return response.writeHead(200).end(zip)
-    if (request.url === '/v9.9.4/ModCrafting-Fabric-SHA256SUMS-v9.9.4.txt') return response.writeHead(200).end(`${digest}  ModCrafting-MCP-v9.9.4.zip\n`)
+    if (request.url === '/v9.9.4/ModCrafting-SHA256SUMS-v9.9.4.txt') return response.writeHead(200).end(`${digest}  ModCrafting-MCP-v9.9.4.zip\n`)
     response.writeHead(404).end('no')
   }, async (base) => {
     const home = makeHome('v-prefix')
@@ -80,6 +80,30 @@ test('accepts a v-prefixed --bundle-version', async () => {
     assert.equal(result.json.bundle.version, '9.9.4')
     assert.equal(requested.some((url) => url.startsWith('/v9.9.4/')), true)
     assert.equal(requested.some((url) => url.includes('vv9.9.4')), false)
+  })
+})
+
+test('falls back to the legacy Fabric-prefixed checksum file for older tags', async () => {
+  const zip = zipOf(makeBundle('legacy-sums', '9.9.3'), 'modcrafting-bundle/')
+  const digest = sha256(zip)
+  const requested = []
+  await withServer((request, response) => {
+    requested.push(request.url)
+    if (request.url === '/v9.9.3/ModCrafting-MCP-v9.9.3.zip') return response.writeHead(200).end(zip)
+    if (request.url === '/v9.9.3/ModCrafting-Fabric-SHA256SUMS-v9.9.3.txt') {
+      return response.writeHead(200).end(`${digest}  ModCrafting-MCP-v9.9.3.zip\n`)
+    }
+    response.writeHead(404).end('no')
+  }, async (base) => {
+    const home = makeHome('legacy-sums')
+    const result = await runAsync(['install', '--host', 'cursor', '--bundle-version', '9.9.3', '--json'], {
+      home,
+      env: { MODCRAFTING_RELEASE_BASE: base, MODCRAFTING_NO_NETWORK: '' }
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.json.bundle.version, '9.9.3')
+    assert.equal(requested.includes('/v9.9.3/ModCrafting-SHA256SUMS-v9.9.3.txt'), true)
+    assert.equal(requested.includes('/v9.9.3/ModCrafting-Fabric-SHA256SUMS-v9.9.3.txt'), true)
   })
 })
 

@@ -1,4 +1,4 @@
-name: ModCrafting Fabric Release
+name: ModCrafting Release
 
 on:
   push:

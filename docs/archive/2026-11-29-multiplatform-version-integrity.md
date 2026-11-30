@@ -61,3 +61,8 @@
 - 把「缺什么」和「还没验」拆成两个字段，能同时让 Agent 计划和 CI 判定保持正确。
 - 默认值是最隐蔽的谎言：运行时回退到 1.21.4、JDK 固定 21、wrapper 写死 9.5.0，都属于「看起来能跑」的路径。对目标相关的选择应 fail closed，并让状态接口显式暴露目标。
 - 先修能力与证据，再改宣传文案；否则只是把不准确换了个说法。
+
+## 后续修复（2026-11-29）
+
+- `versions:check` 的 8 个 `缺少 reason` 不是数据手误：`probe:target --record` 会删除 `reason`，而同步在「probed + Observer」时会把状态算成 `supported`，等于用编译证据冒充实机验收。现在探针与同步共用 `applyProbeRecord()` / `buildOnlyReason()`，probed 单元格始终 `build-only` 并保留原因；8 个 Fabric 探针格已回填，回归测试覆盖探针记录、同步提升与目录自检。
+- Release 标题与资产名去掉 `Fabric` 前缀（`ModCrafting <tag>`、`ModCrafting-Qoder-Plugin-*`、`-Multi-Host-*`、`-Release-Info-*`、`-SHA256SUMS-*`）；安装键 `modcrafting-fabric` 不变。`v0.2.4` 页面保留旧前缀资产作为 tag 内旧链接与旧 CLI 的兼容副本，CLI 对新标签先取新校验文件名、404 时回退旧名。

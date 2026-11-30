@@ -29,7 +29,7 @@ modcrafting versions
 | `~/.modcrafting/state.json` | 安装记录，`uninstall` 依据 |
 | `~/.modcrafting/backups/` | 改动前的 `.bak`（保留 5 份） |
 | 宿主配置 | 仅一个 `modcrafting-fabric` 条目 |
-| 宿主 skills 目录 | 3 个 `SKILL.md` |
+| 宿主 skills 目录 | 4 个 `SKILL.md` |
 
 ## 写入安全
 

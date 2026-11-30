@@ -4,6 +4,7 @@
  * only missing keys are appended, never existing ones.
  */
 export const WORKBUDDY_SKILL_META = {
+  'modcrafting-plan': { 'allowed-tools': 'mcp__modcrafting-fabric__*', 'user-invocable': 'true' },
   'modcrafting-start': { 'allowed-tools': 'mcp__modcrafting-fabric__*', 'user-invocable': 'true' },
   'fabric-mod-development': { 'allowed-tools': 'mcp__modcrafting-fabric__*', 'user-invocable': 'true' },
   'fabric-game-validation': { 'allowed-tools': 'mcp__modcrafting-fabric__*', 'user-invocable': 'false' }

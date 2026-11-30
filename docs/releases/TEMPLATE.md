@@ -34,13 +34,13 @@ npx -y github:newstarbar/ModCrafting#vX.Y.Z install --auto --json
 |---|---|
 | **Claude Code / Codex / Cursor / Copilot** | 不用下载，运行上面那行命令即可 |
 | **不想碰命令行** | [`ModCrafting-Offline-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Offline-vX.Y.Z.zip)（— MB）—— 解压后双击 `install.cmd` |
-| **Qoder 桌面版** | [`ModCrafting-Fabric-Qoder-Plugin-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Fabric-Qoder-Plugin-vX.Y.Z.zip)（— MB）—— 在 Qoder 里「插件 → 上传插件」 |
-| **WorkBuddy / CodeBuddy** | [`ModCrafting-Fabric-Multi-Host-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Fabric-Multi-Host-vX.Y.Z.zip)（— MB） |
+| **Qoder 桌面版** | [`ModCrafting-Qoder-Plugin-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Qoder-Plugin-vX.Y.Z.zip)（— MB）—— 在 Qoder 里「插件 → 上传插件」 |
+| **WorkBuddy / CodeBuddy** | [`ModCrafting-Multi-Host-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Multi-Host-vX.Y.Z.zip)（— MB） |
 | **Gemini CLI / Kiro / Cline / Zed 等** | [`ModCrafting-Agent-Packs-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Agent-Packs-vX.Y.Z.zip)（— MB）—— 内含各宿主的安装包 |
 | **只要 MCP / 只要技能** | [`ModCrafting-MCP-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-MCP-vX.Y.Z.zip)（— MB）/ [`ModCrafting-Skills-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Skills-vX.Y.Z.zip)（— KB） |
-| **想核对文件没下坏** | [`ModCrafting-Fabric-SHA256SUMS-vX.Y.Z.txt`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Fabric-SHA256SUMS-vX.Y.Z.txt) —— 一般用不上 |
+| **想核对文件没下坏** | [`ModCrafting-SHA256SUMS-vX.Y.Z.txt`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-SHA256SUMS-vX.Y.Z.txt) —— 一般用不上 |
 
-构建信息（commit、target、Observer 指纹）在 [`ModCrafting-Fabric-Release-Info-vX.Y.Z.json`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Fabric-Release-Info-vX.Y.Z.json)。
+构建信息（commit、target、Observer 指纹）在 [`ModCrafting-Release-Info-vX.Y.Z.json`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Release-Info-vX.Y.Z.json)。
 
 ## ✅ 验证范围
 
@@ -52,7 +52,7 @@ npx -y github:newstarbar/ModCrafting#vX.Y.Z install --auto --json
 - 截至本版本，只有 8 个 Fabric 里程碑取得真实 Gradle 编译证据，暂无 supported 目标；Forge、NeoForge 与 26.x 的实际构建边界按能力表填写。
 - 截至本版本，游戏内自动测试仅覆盖 `fabric@1.21.4`；其他目标需构建后人工验收。
 - 随包 Skills 与默认示例仍以 Fabric 1.21.4 为主线；其他加载器通过 MCP 工具直接使用。
-- 发布资产名与安装键保留 `ModCrafting-Fabric-*` / `modcrafting-fabric` 以兼容既有安装，不代表只支持 Fabric。
+- 发布资产名不带 `Fabric` 前缀；安装键 `modcrafting-fabric` 与既有安装目录保持不变，升级不需要迁移。
 - 本工作流未执行的项目（真实宿主登录聊天、实机玩法、真实网络调用等）。
 - 仅按文档核对、未在真实会话中验证的宿主。
 - 其他需要用户自行确认的前提。

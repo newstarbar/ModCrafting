@@ -38,14 +38,14 @@ Build-probed Fabric milestones: `1.20.1`, `1.20.4`, `1.20.6`, `1.21.1`, `1.21.4`
 | You use | What to do |
 |---|---|
 | **Claude Code**, Codex, Cursor, Copilot | Run the one-line command below — no download needed |
-| **Prefer not to use a terminal** | [Offline installer (4.9 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Offline-v0.2.3.zip) — unzip and double-click `install.cmd` |
-| **Qoder desktop** | [Qoder plugin (1.7 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Fabric-Qoder-Plugin-v0.2.3.zip) — import via Plugins → Upload Plugin |
-| **WorkBuddy / CodeBuddy** | [Multi-host bundle (7.3 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Fabric-Multi-Host-v0.2.3.zip) |
-| **Gemini CLI, Kiro, Cline, Zed, …** | [Agent Packs (51.7 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Agent-Packs-v0.2.3.zip) |
-| **MCP only / skills only** | [MCP (4.7 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-MCP-v0.2.3.zip) / [Skills (54 KB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Skills-v0.2.3.zip) |
-| **Verify a download** | [SHA-256 checksums](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.3/ModCrafting-Fabric-SHA256SUMS-v0.2.3.txt) |
+| **Prefer not to use a terminal** | [Offline installer (4.8 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Offline-v0.2.4.zip) — unzip and double-click `install.cmd` |
+| **Qoder desktop** | [Qoder plugin (1.7 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Qoder-Plugin-v0.2.4.zip) — import via Plugins → Upload Plugin |
+| **WorkBuddy / CodeBuddy** | [Multi-host bundle (7.0 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Multi-Host-v0.2.4.zip) |
+| **Gemini CLI, Kiro, Cline, Zed, …** | [Agent Packs (50.0 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Agent-Packs-v0.2.4.zip) |
+| **MCP only / skills only** | [MCP (4.5 MB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-MCP-v0.2.4.zip) / [Skills (52 KB)](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-Skills-v0.2.4.zip) |
+| **Verify a download** | [SHA-256 checksums](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.4/ModCrafting-SHA256SUMS-v0.2.4.txt) |
 
-All links point to `v0.2.3`. See the [Releases page](https://github.com/newstarbar/ModCrafting/releases) for other versions.
+All links point to `v0.2.4`. See the [Releases page](https://github.com/newstarbar/ModCrafting/releases) for other versions.
 
 ## Quick start
 

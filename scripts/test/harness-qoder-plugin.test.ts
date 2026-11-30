@@ -10,14 +10,14 @@ const output = path.resolve('temp/qoder-plugin-tests')
 await mkdir(output, { recursive: true })
 const root = await mkdtemp(path.join(output, 'run-'))
 const source = path.join(root, 'source')
-for (const dir of ['.codex-plugin', 'dist', 'assets', 'skills/modcrafting-start', 'skills/fabric-mod-development', 'skills/fabric-game-validation', '.data']) await mkdir(path.join(source, dir), { recursive: true })
+for (const dir of ['.codex-plugin', 'dist', 'assets', 'skills/modcrafting-plan', 'skills/modcrafting-start', 'skills/fabric-mod-development', 'skills/fabric-game-validation', '.data']) await mkdir(path.join(source, dir), { recursive: true })
 await writeFile(path.join(source, '.codex-plugin/plugin.json'), JSON.stringify({ name: 'modcrafting-fabric', version: '0.1.0+desktop.fixture', license: 'GPL-3.0' }))
 const bundle = '// fixture --web modcrafting_open_workbench\n'
 const compatibility = { contractVersion: 1, version: '0.1.0+desktop.fixture', minecraft: '1.21.4', observer: { protocol: 2, sha256: 'a'.repeat(64) }, coreBundleSha256: createHash('sha256').update(bundle).digest('hex') }
 await writeFile(path.join(source, 'dist/mcp-server.js'), bundle)
 await writeFile(path.join(source, 'compatibility.json'), JSON.stringify(compatibility))
 for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.txt', 'assets/modcrafting.png', '.data/private.txt']) await writeFile(path.join(source, file), 'fixture')
-for (const name of ['modcrafting-start', 'fabric-mod-development', 'fabric-game-validation']) await writeFile(path.join(source, `skills/${name}/SKILL.md`), `---\nname: ${name}\ndescription: fixture\n---\n`)
+for (const name of ['modcrafting-plan', 'modcrafting-start', 'fabric-mod-development', 'fabric-game-validation']) await writeFile(path.join(source, `skills/${name}/SKILL.md`), `---\nname: ${name}\ndescription: fixture\n---\n`)
 
 test('native desktop package preserves the bundle and excludes user state and foreign manifests', async () => {
   const result = await stageQoder({ source, outputRoot: path.join(root, 'artifacts') })
