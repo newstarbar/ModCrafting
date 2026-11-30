@@ -296,6 +296,58 @@ test('missing CurseForge credentials report only replayable caches as ready', ()
   }
 })
 
+test('concurrent identical searches share one network request', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    let calls = 0
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const fetchImpl = (async () => {
+      calls++
+      await gate
+      return new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+    const client = createRegistryClient({ cacheRoot, fetchImpl, minIntervalMs: 0 })
+    const first = client.search({ registry: 'modrinth', query: 'optimization' })
+    const second = client.search({ registry: 'modrinth', query: 'optimization' })
+    release()
+    const [a, b] = await Promise.all([first, second])
+    assert.equal(calls, 1, 'identical in-flight routes must share one fetch')
+    assert.deepEqual(a, b)
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
+test('requests to one registry respect the minimum interval', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    let current = 1_700_000_000_000
+    const times: number[] = []
+    const sleeps: number[] = []
+    const fetchImpl = (async () => {
+      times.push(current)
+      return new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+    const client = createRegistryClient({
+      cacheRoot,
+      fetchImpl,
+      minIntervalMs: 250,
+      now: () => current,
+      sleep: async (ms) => { sleeps.push(ms); current += ms }
+    })
+    await Promise.all([
+      client.search({ registry: 'modrinth', query: 'optimization' }),
+      client.search({ registry: 'modrinth', query: 'quests' })
+    ])
+    assert.equal(times.length, 2)
+    assert.ok(times[1] - times[0] >= 250, `expected >= 250ms spacing, got ${times[1] - times[0]}`)
+    assert.ok(sleeps.includes(250))
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
 test('a cached CurseForge response is replayed without a key', async () => {
   const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
   try {

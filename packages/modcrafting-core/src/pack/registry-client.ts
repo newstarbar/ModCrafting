@@ -72,6 +72,8 @@ export interface RegistryClientOptions {
   ttlMs?: number
   /** Minimum spacing between requests to the same registry. */
   minIntervalMs?: number
+  /** Injectable timer so throttling tests do not really wait. */
+  sleep?: (ms: number) => Promise<void>
   curseforgeApiKey?: string
   userAgent?: string
   now?: () => number
@@ -171,6 +173,9 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
   const userAgent = options.userAgent ?? 'ModCrafting Fabric plugin'
   const apiKey = options.curseforgeApiKey?.trim() ?? ''
   const lastCall = new Map<RegistryId, number>()
+  const sleepImpl = options.sleep ?? sleep
+  const queues = new Map<RegistryId, Promise<unknown>>()
+  const inFlight = new Map<string, Promise<unknown>>()
   const endpoints: Record<RegistryId, NormalizedEndpoint> = {
     modrinth: normalizeEndpoint('modrinth', options.endpoints?.modrinth, MODRINTH_API, 'MODCRAFTING_MODRINTH_API'),
     curseforge: normalizeEndpoint('curseforge', options.endpoints?.curseforge, CURSEFORGE_API, 'MODCRAFTING_CURSEFORGE_API')
@@ -208,6 +213,19 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
     return { modrinth: capabilityOf('modrinth'), curseforge: capabilityOf('curseforge') }
   }
 
+  async function waitForSlot(registry: RegistryId): Promise<void> {
+    const wait = minIntervalMs - (now() - (lastCall.get(registry) ?? 0))
+    if (wait > 0) await sleepImpl(wait)
+    lastCall.set(registry, now())
+  }
+
+  function enqueue<T>(registry: RegistryId, task: () => Promise<T>): Promise<T> {
+    const previous = queues.get(registry) ?? Promise.resolve()
+    const run = previous.then(task, task)
+    queues.set(registry, run.then(() => undefined, () => undefined))
+    return run
+  }
+
   async function fetchJson(registry: RegistryId, route: string, keyParts: readonly unknown[]): Promise<unknown> {
     const endpoint = endpoints[registry]
     if (!endpoint.baseUrl) {
@@ -224,56 +242,63 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
       throw new RegistryError('REGISTRY_MISSING_KEY', MISSING_KEY_MESSAGE, MISSING_KEY_REMEDIATION)
     }
 
-    const wait = minIntervalMs - (now() - (lastCall.get(registry) ?? 0))
-    if (wait > 0) await sleep(wait)
-    lastCall.set(registry, now())
+    const existing = inFlight.get(file)
+    if (existing) return existing
 
-    let response: Response
-    try {
-      response = await fetchImpl(`${baseUrl}${route}`, {
-        headers: {
-          'user-agent': userAgent,
-          accept: 'application/json',
-          ...(registry === 'curseforge' ? { 'x-api-key': apiKey } : {})
-        },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-      })
-    } catch (cause) {
-      if (cached) return cached.value
-      throw new RegistryError(
-        'REGISTRY_OFFLINE',
-        `无法连接 ${registry}：${cause instanceof Error ? cause.message : String(cause)}`,
-        '检查网络或代理后重试；已经缓存过的检索仍可离线使用。'
-      )
-    }
+    const pending = (async () => {
+      try {
+        return await enqueue(registry, async () => {
+          await waitForSlot(registry)
 
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) {
-        throw new RegistryError(
-          'REGISTRY_UNAUTHORIZED',
-          `${registry} 拒绝了请求（HTTP ${response.status}）。`,
-          registry === 'curseforge' ? '检查 CurseForge API Key 是否有效，或先只用 Modrinth。' : '稍后重试。'
-        )
+          let response: Response
+          try {
+            response = await fetchImpl(`${baseUrl}${route}`, {
+              headers: {
+                'user-agent': userAgent,
+                accept: 'application/json',
+                ...(registry === 'curseforge' ? { 'x-api-key': apiKey } : {})
+              },
+              signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+            })
+          } catch (cause) {
+            if (cached) return cached.value
+            throw new RegistryError(
+              'REGISTRY_OFFLINE',
+              `无法连接 ${registry}：${cause instanceof Error ? cause.message : String(cause)}`,
+              '检查网络或代理后重试；已经缓存过的检索仍可离线使用。'
+            )
+          }
+
+          if (!response.ok) {
+            if (response.status === 401 || response.status === 403) {
+              throw new RegistryError(
+                'REGISTRY_UNAUTHORIZED',
+                `${registry} 拒绝了请求（HTTP ${response.status}）。`,
+                registry === 'curseforge' ? '检查 CurseForge API Key 是否有效，或先只用 Modrinth。' : '稍后重试。'
+              )
+            }
+            if (response.status === 429) {
+              throw new RegistryError('REGISTRY_RATE_LIMITED', `${registry} 触发限流（HTTP 429）。`, '等待一分钟再试，或减少检索关键词；限流不是“没有结果”。')
+            }
+            if (cached && response.status >= 500) return cached.value
+            throw new RegistryError('REGISTRY_HTTP', `${registry} 返回 HTTP ${response.status}。`, '稍后重试；如果持续失败，查看插件日志中的响应摘要。')
+          }
+
+          let value: unknown
+          try {
+            value = await response.json()
+          } catch {
+            throw new RegistryError('REGISTRY_INVALID_RESPONSE', `${registry} 返回的不是 JSON。`, '稍后重试；如果持续失败，可能是接口变更。')
+          }
+          writeCache(file, { fetchedAt: now(), value, endpoint: baseUrl })
+          return value
+        })
+      } finally {
+        inFlight.delete(file)
       }
-      if (response.status === 429) {
-        throw new RegistryError(
-          'REGISTRY_RATE_LIMITED',
-          `${registry} 触发限流（HTTP 429）。`,
-          '等待一分钟再试，或减少检索关键词；限流不是“没有结果”。'
-        )
-      }
-      if (cached && response.status >= 500) return cached.value
-      throw new RegistryError('REGISTRY_HTTP', `${registry} 返回 HTTP ${response.status}。`, '稍后重试；如果持续失败，查看插件日志中的响应摘要。')
-    }
-
-    let value: unknown
-    try {
-      value = await response.json()
-    } catch {
-      throw new RegistryError('REGISTRY_INVALID_RESPONSE', `${registry} 返回的不是 JSON。`, '稍后重试；如果持续失败，可能是接口变更。')
-    }
-    writeCache(file, { fetchedAt: now(), value, endpoint: baseUrl })
-    return value
+    })()
+    inFlight.set(file, pending)
+    return pending
   }
 
   async function project(input: { registry: RegistryId; projectId: string }): Promise<RegistryProject> {
