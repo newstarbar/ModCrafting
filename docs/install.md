@@ -26,7 +26,7 @@ npx -y github:newstarbar/ModCrafting#release install --auto --json
 | `install --print-snippet` | 只输出配置片段，不写任何文件 |
 | `install --hooks` | 安装宿主可选钩子（当前仅 Kiro 全局，默认关闭） |
 | `install --from-zip <zip>` | 从离线 ZIP 安装 |
-| `install --bundle-version <v>` | 指定 bundle 版本；必须是已发布的 tag（如 `0.2.4` 或 `v0.2.4`） |
+| `install --bundle-version <v>` | 指定 bundle 版本；必须是已发布的 tag（如 `0.2.5` 或 `v0.2.5`） |
 | `mcp --remove` | 只移除 MCP 条目 |
 | `skills --remove` | 只移除技能 |
 | `doctor` | 只读体检（配置、技能、缓存、Node） |

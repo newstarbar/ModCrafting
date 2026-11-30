@@ -4,10 +4,18 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
-## [Unreleased]
+## [0.2.5] - 2026-11-30
+
+方案先行入口技能：新制作、复刻或整合包请求先确认需求与方案，再决定直接用、改配置、桥接或自研现成模组。
+
+### 新增
+
+- **`modcrafting-plan` 入口技能** — 用最多 5 个新手问题确认需求，把描述翻译成 MC 能实现的玩法，判断现成模组直接用 / 改配置 / 桥接 / L1 / L2 / L3-L4 / 自研，生成 8 段方案卡与 `.modcrafting/plan.md`；用户确认方案前不写代码、不建工程、不装模组。
+- **整合包 / 复刻请求先定方案** — `modcrafting-start`、`fabric-mod-development`、Gemini / Qwen / Kiro 规则、CLI `mc-inspect`、Qoder inspect、WorkBuddy agent / commands / workflow 都要求先走 `modcrafting-plan`，不要先用通用 brainstorming；方案阶段用现有 `overview` / `discover` / `pack` / `content` 工作台展示。
 
 ### 变更
 
+- 共享技能从 3 个增加到 4 个；`modcrafting-plan` 随 CLI、Qoder、WorkBuddy 和 Agent Packs 一起分发，安装文档与分发文档同步。
 - Release 标题与资产名去掉 `Fabric` 前缀：`ModCrafting-Qoder-Plugin-*`、`ModCrafting-Multi-Host-*`、`ModCrafting-Release-Info-*`、`ModCrafting-SHA256SUMS-*`；安装键 `modcrafting-fabric` 与既有安装目录保持不变。CLI 先请求新校验文件名，404 时回退旧的 Fabric 前缀名，老版本仍可安装。
 
 ### 修复
@@ -123,7 +131,8 @@ tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Win
 
 `v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
 
-[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.4...release
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.5...release
+[0.2.5]: https://github.com/newstarbar/ModCrafting/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/newstarbar/ModCrafting/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/newstarbar/ModCrafting/compare/v0.2.1...v0.2.3
 [0.2.1]: https://github.com/newstarbar/ModCrafting/compare/v0.1.8...v0.2.1
