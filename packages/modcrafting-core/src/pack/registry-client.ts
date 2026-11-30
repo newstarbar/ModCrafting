@@ -29,7 +29,8 @@ const DEFAULT_MIN_INTERVAL_MS = 250
 const REQUEST_TIMEOUT_MS = 20_000
 const MISSING_KEY_MESSAGE = 'CurseForge 检索需要 API Key。'
 const MISSING_KEY_REMEDIATION = '设置环境变量 MODCRAFTING_CURSEFORGE_API_KEY（或 CURSEFORGE_API_KEY）后重启插件；也可以先把 registries 设为 ["modrinth"]。'
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+// WHATWG URL.hostname always brackets IPv6, so plain '::1' never appears here.
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 export interface RegistrySearchInput {
   registry: RegistryId
@@ -48,9 +49,9 @@ export interface RegistryVersionsInput {
 }
 
 export interface RegistryCapability {
-  /** 端点合法，请求至少可以被尝试；缓存仍可能在无凭据时直接作答。 */
+  /** 端点合法，且至少有一条可用路径：有凭据可联网，或当前端点有可回放的缓存。 */
   ready: boolean
-  /** 该源在缓存目录中至少有一条响应。 */
+  /** 当前端点写入的、在线模式下未过期（离线模式下任意）的缓存条目存在。 */
   cached?: boolean
   code?: 'REGISTRY_MISSING_KEY' | 'REGISTRY_ENDPOINT_INVALID'
   message?: string
@@ -76,6 +77,7 @@ export interface RegistryClientOptions {
   now?: () => number
   /** Never touch the network; a cache miss is an error, not a request. */
   offline?: boolean
+  /** 覆盖 API 基址；只允许 https，回环地址（localhost/127.0.0.1/[::1]）可用 http。 */
   endpoints?: { modrinth?: string; curseforge?: string }
 }
 
@@ -93,6 +95,8 @@ export class RegistryError extends Error {
 interface CacheEntry {
   fetchedAt: number
   value: unknown
+  /** 写入时的规范化基址；升级前或其它端点的缓存没有匹配值，不参与能力判断。 */
+  endpoint?: string
 }
 
 function readCache(file: string): CacheEntry | undefined {
@@ -111,6 +115,8 @@ function writeCache(file: string, entry: CacheEntry): void {
   renameSync(temporary, file)
 }
 
+// The key includes the normalized base URL, so upgrading or switching endpoints
+// invalidates old cache entries once and leaves any leftover files ignored.
 function cacheKey(parts: readonly unknown[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 }
@@ -170,10 +176,16 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
     curseforge: normalizeEndpoint('curseforge', options.endpoints?.curseforge, CURSEFORGE_API, 'MODCRAFTING_CURSEFORGE_API')
   }
 
-  function hasCacheEntries(registry: RegistryId): boolean {
+  function hasCacheEntries(registry: RegistryId, baseUrl: string, allowStale: boolean): boolean {
     try {
       const directory = path.join(options.cacheRoot, registry)
-      return existsSync(directory) && readdirSync(directory).some((name) => name.endsWith('.json'))
+      if (!existsSync(directory)) return false
+      return readdirSync(directory).some((name) => {
+        if (!name.endsWith('.json')) return false
+        const entry = readCache(path.join(directory, name))
+        if (!entry || entry.endpoint !== baseUrl) return false
+        return allowStale || now() - entry.fetchedAt < ttlMs
+      })
     } catch {
       return false
     }
@@ -181,10 +193,11 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
 
   function capabilityOf(registry: RegistryId): RegistryCapability {
     const endpoint = endpoints[registry]
-    const cached = hasCacheEntries(registry)
     if (!endpoint.baseUrl) {
-      return { ready: false, cached, code: 'REGISTRY_ENDPOINT_INVALID', message: endpoint.message, remediation: endpoint.remediation }
+      return { ready: false, cached: false, code: 'REGISTRY_ENDPOINT_INVALID', message: endpoint.message, remediation: endpoint.remediation }
     }
+    const cached = hasCacheEntries(registry, endpoint.baseUrl, offline)
+    if (offline) return { ready: cached, cached }
     if (registry === 'curseforge' && !apiKey) {
       return { ready: cached, cached, code: 'REGISTRY_MISSING_KEY', message: MISSING_KEY_MESSAGE, remediation: MISSING_KEY_REMEDIATION }
     }
@@ -259,7 +272,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
     } catch {
       throw new RegistryError('REGISTRY_INVALID_RESPONSE', `${registry} 返回的不是 JSON。`, '稍后重试；如果持续失败，可能是接口变更。')
     }
-    writeCache(file, { fetchedAt: now(), value })
+    writeCache(file, { fetchedAt: now(), value, endpoint: baseUrl })
     return value
   }
 
