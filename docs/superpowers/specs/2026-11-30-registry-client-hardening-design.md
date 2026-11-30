@@ -22,7 +22,7 @@
 - 同一进程内共享一个 registry client：相同路由的并发请求合并为一次网络调用；同一数据源在并发下仍遵守最小请求间隔。
 - 429 / 5xx / 超时 / 断网有有界重试；429 尊重 `Retry-After`；失败后按规则回退缓存；错误码与可操作提示保留。
 - 可通过环境变量覆盖两个 API 基址；缓存按基址隔离；非法基址只影响对应数据源。
-- 未配置 CurseForge key 且调用方未显式要求 CurseForge 时，只查 Modrinth，并返回一条带修复步骤的 warning。
+- 未配置 CurseForge key 且该源没有任何缓存时，跳过 CurseForge、只查 Modrinth，并返回一条带修复步骤的 warning；已有缓存时继续重放缓存，缓存未命中后再停止该源。
 - 所有新增测试可离线运行，不触网。
 
 ## 3. 非目标
@@ -127,6 +127,8 @@ interface RegistryClientOptions {
 ```ts
 interface RegistryCapability {
   ready: boolean
+  /** 该源在缓存目录中至少有一条响应；用于判断无 key 时是否仍值得尝试重放。 */
+  cached?: boolean
   code?: 'REGISTRY_MISSING_KEY' | 'REGISTRY_ENDPOINT_INVALID'
   message?: string
   remediation?: string
@@ -140,7 +142,7 @@ interface RegistryReader {
 }
 ```
 
-- 缺 key：`curseforge.ready = false`，`code = REGISTRY_MISSING_KEY`，附设置环境变量的 remediation。
+- 缺 key：若该源没有任何缓存文件，`curseforge.ready = false`、`cached = false`；若已有缓存，`ready = true`、`cached = true`，仍可离线重放，只有缓存未命中时请求才失败。两种情况都带 `code = REGISTRY_MISSING_KEY` 与 remediation。
 - 非法基址：对应源 `ready = false`，`code = REGISTRY_ENDPOINT_INVALID`。
 - 未实现 `capabilities` 的 reader（测试或第三方）视为两源可用。
 
@@ -208,7 +210,7 @@ discoverPack
 6. 相同路由并发调用只触发一次 fetch。
 7. 同一 registry 的两个不同查询遵守最小间隔（注入 now/sleep）。
 8. 基址覆盖：请求 URL 使用新基址；切换基址后缓存不复用；非法基址使该源不可用。
-9. `capabilities()` 正确报告缺 key 与非法基址。
+9. `capabilities()` 正确报告缺 key（有缓存 / 无缓存两种）与非法基址。
 
 `scripts/test/harness-pack-discover.test.ts`：
 
@@ -232,7 +234,7 @@ discoverPack
 - `pnpm run typecheck`
 - `pnpm test`
 - `pnpm run plugin:smoke`
-- 无 key 手动调用 `modcrafting_pack_discover`：Modrinth 结果正常，仅一条含修复步骤的 warning。
+- 无 key 且无 CurseForge 缓存时手动调用 `modcrafting_pack_discover`：Modrinth 结果正常，仅一条含修复步骤的 warning。
 - 配 key 后双源正常，无 warning。
 - 所有新增测试离线通过；不使用真实网络。
 
@@ -240,6 +242,7 @@ discoverPack
 
 - **镜像信任**：自定义 CurseForge 基址会收到 API key；文档必须明确风险，且校验只允许 https/回环 http。
 - **fail-fast**：单个源在一次发现中首次失败后不再尝试剩余查询，可能降低召回；有界重试已覆盖瞬时故障，后续可按需调整。
+- **缺 key + 旧缓存**：有缓存时会尝试重放，缓存未命中才停止；缓存可能是旧数据，但比直接丢弃可用结果更符合离线优先原则。
 - **共享单例**：环境变量修改需重启；与现有浏览器行为一致。
 - **缓存冷启动**：升级后首次检索会重新请求；TTL 与离线回放不受影响。
 
