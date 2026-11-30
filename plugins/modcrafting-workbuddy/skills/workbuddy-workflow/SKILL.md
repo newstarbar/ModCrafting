@@ -7,7 +7,7 @@ author: newstarbar
 
 # 在 WorkBuddy 里使用 ModCrafting
 
-这份技能只讲**宿主相关的用法**。工具本身怎么选、怎么写代码，看 `modcrafting-start`、`fabric-mod-development`、`fabric-game-validation`。
+这份技能只讲**宿主相关的用法**。工具本身怎么选、怎么写代码，看 `modcrafting-plan`、`modcrafting-start`、`fabric-mod-development`、`fabric-game-validation`。新制作、复刻或整合包请求先用 `modcrafting-plan` 确认需求与方案，再进入工作台或构建。
 
 ## 工作台：交给宿主内置浏览器
 

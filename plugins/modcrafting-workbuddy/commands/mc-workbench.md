@@ -1,6 +1,6 @@
 ---
 description: "打开可视化工作台。"
-argument-hint: "[模块：overview|content|textures|paint|recipe|gui|model|build|game|tests|reports]"
+argument-hint: "[模块：overview|content|textures|paint|recipe|gui|model|build|game|tests|reports|discover|pack|baseline|bridge|transform|quest]"
 ---
 
 1. 恢复本任务 `sessionId`，并确认工程路径。

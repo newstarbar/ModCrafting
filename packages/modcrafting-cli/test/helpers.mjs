@@ -79,6 +79,7 @@ export function makeBundle(label = 'bundle', version = '9.9.9') {
     'dist/mcp-server.js': 'process.stdout.write(JSON.stringify({ ok: true, fake: true }) + "\\n")\n',
     'compatibility.json': `${JSON.stringify({ contractVersion: 1, version, minecraft: '1.21.4' }, null, 2)}\n`,
     'assets/placeholder.txt': 'icon\n',
+    'skills/modcrafting-plan/SKILL.md': '---\nname: modcrafting-plan\ndescription: test\n---\nbody\n',
     'skills/modcrafting-start/SKILL.md': '---\nname: modcrafting-start\ndescription: test\n---\nbody\n',
     'skills/fabric-mod-development/SKILL.md': '---\nname: fabric-mod-development\ndescription: test\n---\nbody\n',
     'skills/fabric-game-validation/SKILL.md': '---\nname: fabric-game-validation\ndescription: test\n---\nbody\n'
@@ -96,7 +97,7 @@ export function makeBundle(label = 'bundle', version = '9.9.9') {
     version,
     minecraft: '1.21.4',
     entry: 'dist/mcp-server.js',
-    skills: ['modcrafting-start', 'fabric-mod-development', 'fabric-game-validation'],
+    skills: ['modcrafting-plan', 'modcrafting-start', 'fabric-mod-development', 'fabric-game-validation'],
     dataPlaceholder: 'MODCRAFTING_DATA',
     files: hashes
   }, null, 2)}\n`)

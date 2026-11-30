@@ -28,7 +28,7 @@ release:package   → 8 个 Release 资产（含 SHA256SUMS 与 Release-Info）
   "version": "0.1.8",
   "minecraft": "1.21.4",
   "entry": "dist/mcp-server.js",
-  "skills": ["fabric-game-validation", "fabric-mod-development", "modcrafting-start"],
+  "skills": ["fabric-game-validation", "fabric-mod-development", "modcrafting-plan", "modcrafting-start"],
   "dataPlaceholder": "MODCRAFTING_DATA",
   "files": { "dist/mcp-server.js": "<sha256>", "...": "..." }
 }
@@ -42,7 +42,7 @@ release:package   → 8 个 Release 资产（含 SHA256SUMS 与 Release-Info）
 |---|---|---|
 | `modcrafting` | 根仓库 `files` 白名单（CLI + PROMPT.md + docs/install.md） | `npx modcrafting install`，与 `npx github:...` 同一份代码 |
 | `modcrafting-mcp` | `dist/mcp-server.js`、assets、skills、bundle.json、启动 shim | 宿主 `.mcp.json` 里用 `npx -y modcrafting-mcp@<v>` |
-| `modcrafting-skills` | 3 个 `SKILL.md` + `index.json` | 只想要技能时使用 |
+| `modcrafting-skills` | 4 个 `SKILL.md` + `index.json` | 只想要技能时使用 |
 
 三者的 `version` 在打包时从根 `package.json` 注入，没有第四个需要手动 bump 的文件。
 

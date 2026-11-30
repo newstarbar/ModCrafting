@@ -10,7 +10,7 @@ import path from 'node:path'
 import { inside } from './paths.mjs'
 
 export const SERVER_NAME = 'modcrafting-fabric'
-export const SKILL_NAMES = ['modcrafting-start', 'fabric-mod-development', 'fabric-game-validation']
+export const SKILL_NAMES = ['modcrafting-plan', 'modcrafting-start', 'fabric-mod-development', 'fabric-game-validation']
 
 const posix = (ctx) => ctx.platform !== 'win32'
 

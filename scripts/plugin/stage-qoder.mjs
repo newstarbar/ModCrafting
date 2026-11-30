@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { SKILL_NAMES } from '../../packages/modcrafting-cli/lib/hosts.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const sha = value => createHash('sha256').update(value).digest('hex')
@@ -44,7 +45,7 @@ export async function stageQoder({ source, outputRoot = path.join(root, 'temp/qo
   const compatibility = JSON.parse(await readFile(path.join(input, 'compatibility.json'), 'utf8'))
   if (compatibility.contractVersion !== 1 || compatibility.version !== identity.version || compatibility.minecraft !== '1.21.4' || compatibility.observer?.protocol !== 2 || !/^[a-f0-9]{64}$/.test(compatibility.observer?.sha256 || '') || compatibility.coreBundleSha256 !== sha(bundle)) throw Error('Use a complete current build with a matching Observer V2 and bundle fingerprint')
   if (!bundle.toString().includes('modcrafting_open_workbench')) throw Error('Use a current candidate with workbench opening support')
-  for (const name of ['modcrafting-start', 'fabric-mod-development', 'fabric-game-validation']) {
+  for (const name of SKILL_NAMES) {
     const skill = await readFile(path.join(input, 'skills', name, 'SKILL.md'), 'utf8')
     if (!/^---\r?\n[\s\S]*?\bname:[\s\S]*?\bdescription:[\s\S]*?\r?\n---/m.test(skill)) throw Error(`Invalid skill: ${name}`)
   }

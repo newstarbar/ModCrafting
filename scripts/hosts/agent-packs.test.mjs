@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { PACKS } from './pack-registry.mjs'
 import { assertSafeOutput, stageAgentPacks } from './stage-agent-packs.mjs'
 import { validateAgentPacks } from './validate-agent-packs.mjs'
+import { SKILL_NAMES } from '../../packages/modcrafting-cli/lib/hosts.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const SCRIPT = path.join(root, 'scripts/hosts/stage-agent-packs.mjs')
@@ -28,6 +29,7 @@ async function fixture() {
     'LICENSE': 'license\n',
     'THIRD_PARTY_NOTICES.txt': 'notices\n',
     'assets/modcrafting.png': 'png\n',
+    'skills/modcrafting-plan/SKILL.md': '---\nname: modcrafting-plan\ndescription: test\n---\n',
     'skills/modcrafting-start/SKILL.md': '---\nname: modcrafting-start\ndescription: test\n---\n',
     'skills/fabric-mod-development/SKILL.md': '---\nname: fabric-mod-development\ndescription: test\n---\n',
     'skills/fabric-game-validation/SKILL.md': '---\nname: fabric-game-validation\ndescription: test\n---\n'
@@ -48,6 +50,23 @@ async function staged(options = {}) {
 
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'))
 const linkDirectory = (target, link) => symlink(target, link, process.platform === 'win32' ? 'junction' : 'dir')
+
+test('every advertised skill exists and the plan skill carries the anti-interception route', async () => {
+  for (const name of SKILL_NAMES) {
+    const file = path.join(root, 'plugins/modcrafting-fabric/skills', name, 'SKILL.md')
+    assert.equal(existsSync(file), true, `${name}/SKILL.md is missing`)
+    const text = await readFile(file, 'utf8')
+    assert.match(text, new RegExp(`^---\\r?\\nname: ${name}\\r?\\n`, 'm'))
+    assert.match(text, /description:/)
+  }
+  const plan = await readFile(path.join(root, 'plugins/modcrafting-fabric/skills/modcrafting-plan/SKILL.md'), 'utf8')
+  for (const trigger of ['整合包', '复刻', '还原', 'brainstorming', '用户确认方案前']) assert.match(plan, new RegExp(trigger))
+  const start = await readFile(path.join(root, 'plugins/modcrafting-fabric/skills/modcrafting-start/SKILL.md'), 'utf8')
+  assert.match(start, /modcrafting-plan/)
+  assert.match(start, /整合包/)
+  const rules = await readFile(path.join(root, 'packages/modcrafting-cli/lib/rules.mjs'), 'utf8')
+  assert.match(rules, /modcrafting-plan/)
+})
 
 test('stages and validates installable and starter packs', async () => {
   const f = await staged()
