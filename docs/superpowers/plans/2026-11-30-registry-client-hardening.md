@@ -92,7 +92,7 @@ test('invalid API endpoints disable only that registry', async () => {
     })
     assert.equal(client.capabilities?.().modrinth.ready, false)
     assert.equal(client.capabilities?.().modrinth.code, 'REGISTRY_ENDPOINT_INVALID')
-    assert.equal(client.capabilities?.().curseforge, true, 'a bad Modrinth endpoint must not disable CurseForge')
+    assert.equal(client.capabilities?.().curseforge.ready, true, 'a bad Modrinth endpoint must not disable CurseForge')
     await assert.rejects(
       client.search({ registry: 'modrinth', query: 'jei' }),
       (error: unknown) => error instanceof RegistryError && error.code === 'REGISTRY_ENDPOINT_INVALID'
