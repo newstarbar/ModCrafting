@@ -13,7 +13,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { LoaderId } from '../version/schema.ts'
 import type { RegistryId } from '../workspace-model.ts'
@@ -27,6 +27,9 @@ const LOADER_TYPES: Readonly<Record<LoaderId, number>> = { fabric: 4, neoforge: 
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000
 const DEFAULT_MIN_INTERVAL_MS = 250
 const REQUEST_TIMEOUT_MS = 20_000
+const MISSING_KEY_MESSAGE = 'CurseForge 检索需要 API Key。'
+const MISSING_KEY_REMEDIATION = '设置环境变量 MODCRAFTING_CURSEFORGE_API_KEY（或 CURSEFORGE_API_KEY）后重启插件；也可以先把 registries 设为 ["modrinth"]。'
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
 
 export interface RegistrySearchInput {
   registry: RegistryId
@@ -44,10 +47,21 @@ export interface RegistryVersionsInput {
   gameVersion?: string
 }
 
+export interface RegistryCapability {
+  /** 端点合法，请求至少可以被尝试；缓存仍可能在无凭据时直接作答。 */
+  ready: boolean
+  /** 该源在缓存目录中至少有一条响应。 */
+  cached?: boolean
+  code?: 'REGISTRY_MISSING_KEY' | 'REGISTRY_ENDPOINT_INVALID'
+  message?: string
+  remediation?: string
+}
+
 export interface RegistryReader {
   search(input: RegistrySearchInput): Promise<RegistryProject[]>
   versions(input: RegistryVersionsInput): Promise<RegistryVersion[]>
   project(input: { registry: RegistryId; projectId: string }): Promise<RegistryProject>
+  capabilities?(): Record<RegistryId, RegistryCapability>
 }
 
 export interface RegistryClientOptions {
@@ -62,6 +76,7 @@ export interface RegistryClientOptions {
   now?: () => number
   /** Never touch the network; a cache miss is an error, not a request. */
   offline?: boolean
+  endpoints?: { modrinth?: string; curseforge?: string }
 }
 
 export class RegistryError extends Error {
@@ -100,6 +115,36 @@ function cacheKey(parts: readonly unknown[]): string {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
 }
 
+interface NormalizedEndpoint {
+  baseUrl?: string
+  message?: string
+  remediation?: string
+}
+
+function invalidEndpoint(registry: RegistryId, envName: string, reason: string): NormalizedEndpoint {
+  return {
+    message: `${registry} API 基址无效：${reason}。`,
+    remediation: `检查环境变量 ${envName}；只允许 https，或 localhost/127.0.0.1/[::1] 的 http。`
+  }
+}
+
+function normalizeEndpoint(registry: RegistryId, value: string | undefined, fallback: string, envName: string): NormalizedEndpoint {
+  if (!value?.trim()) return { baseUrl: fallback }
+  let url: URL
+  try {
+    url = new URL(value.trim())
+  } catch {
+    return invalidEndpoint(registry, envName, '不是合法的绝对 URL')
+  }
+  if (url.username || url.password) return invalidEndpoint(registry, envName, '不能包含用户名或密码')
+  if (url.search || url.hash) return invalidEndpoint(registry, envName, '不能包含查询串或片段')
+  const loopback = LOOPBACK_HOSTS.has(url.hostname)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    return invalidEndpoint(registry, envName, '只允许 https（或回环地址的 http）')
+  }
+  return { baseUrl: url.toString().replace(/\/+$/, '') }
+}
+
 function clampLimit(value: number | undefined): number {
   const limit = value ?? 10
   return Math.min(50, Math.max(1, Math.trunc(limit)))
@@ -120,20 +165,50 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
   const userAgent = options.userAgent ?? 'ModCrafting Fabric plugin'
   const apiKey = options.curseforgeApiKey?.trim() ?? ''
   const lastCall = new Map<RegistryId, number>()
+  const endpoints: Record<RegistryId, NormalizedEndpoint> = {
+    modrinth: normalizeEndpoint('modrinth', options.endpoints?.modrinth, MODRINTH_API, 'MODCRAFTING_MODRINTH_API'),
+    curseforge: normalizeEndpoint('curseforge', options.endpoints?.curseforge, CURSEFORGE_API, 'MODCRAFTING_CURSEFORGE_API')
+  }
 
-  async function fetchJson(registry: RegistryId, url: string, keyParts: readonly unknown[]): Promise<unknown> {
-    const file = path.join(options.cacheRoot, registry, `${cacheKey([registry, ...keyParts])}.json`)
+  function hasCacheEntries(registry: RegistryId): boolean {
+    try {
+      const directory = path.join(options.cacheRoot, registry)
+      return existsSync(directory) && readdirSync(directory).some((name) => name.endsWith('.json'))
+    } catch {
+      return false
+    }
+  }
+
+  function capabilityOf(registry: RegistryId): RegistryCapability {
+    const endpoint = endpoints[registry]
+    const cached = hasCacheEntries(registry)
+    if (!endpoint.baseUrl) {
+      return { ready: false, cached, code: 'REGISTRY_ENDPOINT_INVALID', message: endpoint.message, remediation: endpoint.remediation }
+    }
+    if (registry === 'curseforge' && !apiKey) {
+      return { ready: cached, cached, code: 'REGISTRY_MISSING_KEY', message: MISSING_KEY_MESSAGE, remediation: MISSING_KEY_REMEDIATION }
+    }
+    return { ready: true, cached }
+  }
+
+  function capabilities(): Record<RegistryId, RegistryCapability> {
+    return { modrinth: capabilityOf('modrinth'), curseforge: capabilityOf('curseforge') }
+  }
+
+  async function fetchJson(registry: RegistryId, route: string, keyParts: readonly unknown[]): Promise<unknown> {
+    const endpoint = endpoints[registry]
+    if (!endpoint.baseUrl) {
+      throw new RegistryError('REGISTRY_ENDPOINT_INVALID', endpoint.message ?? 'API 基址无效。', endpoint.remediation ?? '检查环境变量。')
+    }
+    const baseUrl = endpoint.baseUrl
+    const file = path.join(options.cacheRoot, registry, `${cacheKey([registry, baseUrl, ...keyParts])}.json`)
     const cached = readCache(file)
     if (cached && (offline || now() - cached.fetchedAt < ttlMs)) return cached.value
     if (offline) {
       throw new RegistryError('REGISTRY_OFFLINE', `${registry} 没有可用的离线缓存。`, `联网后再检索一次；缓存目录：${path.dirname(file)}`)
     }
     if (registry === 'curseforge' && !apiKey) {
-      throw new RegistryError(
-        'REGISTRY_MISSING_KEY',
-        'CurseForge 检索需要 API Key。',
-        '设置环境变量 MODCRAFTING_CURSEFORGE_API_KEY（或 CURSEFORGE_API_KEY）后重启插件；也可以先把 registries 设为 ["modrinth"]。'
-      )
+      throw new RegistryError('REGISTRY_MISSING_KEY', MISSING_KEY_MESSAGE, MISSING_KEY_REMEDIATION)
     }
 
     const wait = minIntervalMs - (now() - (lastCall.get(registry) ?? 0))
@@ -142,7 +217,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
 
     let response: Response
     try {
-      response = await fetchImpl(url, {
+      response = await fetchImpl(`${baseUrl}${route}`, {
         headers: {
           'user-agent': userAgent,
           accept: 'application/json',
@@ -190,10 +265,10 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
 
   async function project(input: { registry: RegistryId; projectId: string }): Promise<RegistryProject> {
     if (input.registry === 'modrinth') {
-      const raw = await fetchJson('modrinth', `${MODRINTH_API}/project/${encodeURIComponent(input.projectId)}`, ['project', input.projectId])
+      const raw = await fetchJson('modrinth', `/project/${encodeURIComponent(input.projectId)}`, ['project', input.projectId])
       return modrinthProject(raw)
     }
-    const raw = await fetchJson('curseforge', `${CURSEFORGE_API}/mods/${encodeURIComponent(input.projectId)}`, ['project', input.projectId])
+    const raw = await fetchJson('curseforge', `/mods/${encodeURIComponent(input.projectId)}`, ['project', input.projectId])
     return curseforgeMod(raw)
   }
 
@@ -210,7 +285,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
         offset: String(offset),
         facets: JSON.stringify(facets)
       })
-      const raw = await fetchJson('modrinth', `${MODRINTH_API}/search?${parameters}`, ['search', input.query, input.loader ?? '', input.gameVersion ?? '', limit, offset])
+      const raw = await fetchJson('modrinth', `/search?${parameters}`, ['search', input.query, input.loader ?? '', input.gameVersion ?? '', limit, offset])
       return modrinthSearch(raw)
     }
 
@@ -225,7 +300,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
     })
     if (input.gameVersion) parameters.set('gameVersion', input.gameVersion)
     if (input.loader) parameters.set('modLoaderType', String(LOADER_TYPES[input.loader]))
-    const raw = await fetchJson('curseforge', `${CURSEFORGE_API}/mods/search?${parameters}`, ['search', input.query, input.loader ?? '', input.gameVersion ?? '', limit, offset])
+    const raw = await fetchJson('curseforge', `/mods/search?${parameters}`, ['search', input.query, input.loader ?? '', input.gameVersion ?? '', limit, offset])
     return curseforgeSearch(raw)
   }
 
@@ -236,7 +311,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
       if (input.gameVersion) parameters.set('game_versions', JSON.stringify([input.gameVersion]))
       const raw = await fetchJson(
         'modrinth',
-        `${MODRINTH_API}/project/${encodeURIComponent(input.projectId)}/version?${parameters}`,
+        `/project/${encodeURIComponent(input.projectId)}/version?${parameters}`,
         ['versions', input.projectId, input.loader ?? '', input.gameVersion ?? '']
       )
       const owner = await project({ registry: 'modrinth', projectId: input.projectId })
@@ -249,11 +324,11 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
     if (input.loader) parameters.set('modLoaderType', String(LOADER_TYPES[input.loader]))
     const raw = await fetchJson(
       'curseforge',
-      `${CURSEFORGE_API}/mods/${encodeURIComponent(input.projectId)}/files?${parameters}`,
+      `/mods/${encodeURIComponent(input.projectId)}/files?${parameters}`,
       ['files', input.projectId, input.loader ?? '', input.gameVersion ?? '']
     )
     return curseforgeFiles(raw, owner)
   }
 
-  return { search, versions, project }
+  return { search, versions, project, capabilities }
 }
