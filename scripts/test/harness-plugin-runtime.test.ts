@@ -218,6 +218,34 @@ test('Core build jobs expose logs, terminal errors and stable missing-job codes'
   assert.throws(() => f.runtime.startBuild(f.project, 'build & command'), (error) => error instanceof CoreError && error.code === 'INVALID_ARGUMENT')
   assert.throws(() => f.runtime.runClient(f.project), (error) => error instanceof CoreError && error.code === 'OBSERVER_UPDATE_REQUIRED')
 })
+test('Server-side waits return terminal jobs and runtime readiness without model polling', async (t) => {
+  const f = await fixture(t, true)
+  const build = f.runtime.startBuild(f.project)
+  const completed = await f.runtime.waitForJob(build.jobId, undefined, 5000)
+  assert.equal(completed.status, 'completed')
+  assert.match(completed.output.join(''), /FIXTURE_BUILD/)
+
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'wait game'))
+  const startedAt = Date.now()
+  const running = await f.runtime.waitForJob(launched.jobId, launched.sessionId, 100)
+  assert.equal(running.status, 'running', 'the wait expires with the current status instead of hanging')
+  assert.ok(Date.now() - startedAt >= 80, 'the wait uses the requested budget')
+
+  // Readiness must be observed after the wait starts: the helper polls the
+  // bridge file until the Observer handshake makes canRunTests true.
+  const pending = f.runtime.waitForRuntime(launched.instanceId, launched.sessionId, 5000)
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  const bridge = await observer(t, launched.gameDirectory, 'wait')
+  const ready = await pending
+  assert.equal(ready.canRunTests, true)
+  assert.equal(ready.bridgeReady, true)
+  assert.ok(bridge.requests.some((row) => row.api === '/v2/capabilities'))
+
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  const stopped = await f.runtime.waitForJob(launched.jobId, launched.sessionId, 5000)
+  assert.equal(stopped.status, 'stopped')
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
 test('A target without an Observer runtime is refused before any game job starts', async (t) => {
   const f = await fixture(t)
   await writeFabricProject(f.project, '1.20.1')

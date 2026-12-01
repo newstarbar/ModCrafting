@@ -168,6 +168,14 @@ function failedJava(candidates: JavaCandidate[], config: JavaConfig, reason?: st
   }
 }
 
+/** Gradle 8+ understands both configuration-cache flags; older wrappers keep the old command line. */
+function supportsConfigurationCache(projectPath: string): boolean {
+  try {
+    const wrapper = readFileSync(path.join(projectPath, 'gradle', 'wrapper', 'gradle-wrapper.properties'), 'utf8')
+    const version = /gradle-(\d+)\.(\d+)/.exec(wrapper)
+    return version ? Number(version[1]) >= 8 : false
+  } catch { return false }
+}
 export class SystemToolchainProvider {
   private readonly dataRoot?: string
   private readonly storageSettings: Omit<StorageOptions, 'dataRoot' | 'projectPath'>
@@ -445,7 +453,12 @@ export class SystemToolchainProvider {
     const storage = status.storage
     if (storage) ensureStorageDirs(storage)
     if (storage) events?.onLog?.('gradle', `[modcrafting] Gradle 缓存：${storage.gradleUserHome}（${storageSourceLabel(storage.source)}）；临时目录：${storage.temporaryDirectory}${storage.warning ? `。${storage.warning}` : ''}\n`)
-    const child = spawn(process.platform === 'win32' ? 'cmd.exe' : project.wrapperPath, process.platform === 'win32' ? ['/d', '/v:off', '/s', '/c', '.\\gradlew.bat', task, '--no-daemon', ...extraArgs] : [task, '--no-daemon', ...extraArgs], { cwd: project.path, windowsHide: true, shell: false, env: { ...process.env, JAVA_HOME: status.java.path, JAVA_TOOL_OPTIONS: process.env.JAVA_TOOL_OPTIONS || '', ...(storage ? { GRADLE_USER_HOME: storage.gradleUserHome, TEMP: storage.temporaryDirectory, TMP: storage.temporaryDirectory } : {}) } })
+    // The configuration cache removes most of the repeat configuration cost on
+    // every edit → build → runClient cycle. `problems=warn` keeps third-party
+    // plugins that are not cache-compatible buildable instead of failing them.
+    const cached = supportsConfigurationCache(project.path) ? ['--configuration-cache', '--configuration-cache-problems=warn'] : []
+    const args = [task, '--no-daemon', ...cached, ...extraArgs]
+    const child = spawn(process.platform === 'win32' ? 'cmd.exe' : project.wrapperPath, process.platform === 'win32' ? ['/d', '/v:off', '/s', '/c', '.\\gradlew.bat', ...args] : args, { cwd: project.path, windowsHide: true, shell: false, env: { ...process.env, JAVA_HOME: status.java.path, JAVA_TOOL_OPTIONS: process.env.JAVA_TOOL_OPTIONS || '', ...(storage ? { GRADLE_USER_HOME: storage.gradleUserHome, TEMP: storage.temporaryDirectory, TMP: storage.temporaryDirectory } : {}) } })
     child.stdout.on('data', (value) => events?.onLog?.('gradle', String(value)))
     child.stderr.on('data', (value) => events?.onLog?.('gradle', String(value)))
     return child

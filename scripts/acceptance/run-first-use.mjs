@@ -45,7 +45,7 @@ async function call(name, args = {}) {
   try { value = response.structuredContent || JSON.parse(text) } catch { value = { ok: false, error: text || 'Tool returned no structured content' } }
   trace.push({ name, arguments: args, result: value }); return value
 }
-async function settled(id) { return poll(async () => { const value = await call('fabric_job_status', { sessionId, jobId: id }); return value.status === 'completed' || value.status === 'failed' || value.status === 'stopped' || value.status === 'interrupted' ? value : undefined }, id) }
+async function settled(id) { return poll(async () => { const value = await call('fabric_job_status', { sessionId, jobId: id, waitMs: 15000 }); return value.status === 'completed' || value.status === 'failed' || value.status === 'stopped' || value.status === 'interrupted' ? value : undefined }, id) }
 let instance
 console.log(JSON.stringify({ step: 'cold-first-use-start', scope }))
 try {
@@ -74,9 +74,11 @@ try {
   const game = path.join(project, 'run', 'modcrafting-fabric', 'sessions', sessionId)
   assert.equal(await lstat(game).then(() => true, () => false), false, 'the game directory must not exist before product launch')
   instance = await call('minecraft_run_client', { sessionId, projectPath: project }); jobs.push(instance.jobId, instance.preparationJobId)
-  const firstTest = await call('minecraft_test_start', { sessionId, instanceId: instance.instanceId, spec: { ...spec, id: 'cold_start_waits_for_world' } }); jobs.push(firstTest.jobId)
+  // Start the cold-start case without waiting: the client is still preparing, and
+  // the readiness wait below is what the case is meant to exercise.
+  const firstTest = await call('minecraft_test_start', { sessionId, instanceId: instance.instanceId, spec: { ...spec, id: 'cold_start_waits_for_world' }, waitMs: 0 }); jobs.push(firstTest.jobId)
   const ready = await poll(async () => {
-    const value = await call('minecraft_runtime_status', { sessionId, instanceId: instance.instanceId })
+    const value = await call('minecraft_runtime_status', { sessionId, instanceId: instance.instanceId, waitMs: 15000, brief: true })
     if (value.job.status === 'failed' || value.job.error || value.preparation.phase === 'failed') throw Error(JSON.stringify(value))
     return value.canRunTests ? value : undefined
   }, 'automatic first-run and test-world readiness')

@@ -19,6 +19,9 @@ export class CoreError extends Error {
   readonly code: string
   constructor(code: string, message: string) { super(message); this.name = 'CoreError'; this.code = code }
 }
+const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'stopped', 'interrupted'])
+/** Upper bound shared by the MCP wait helpers; hosts can always stop waiting earlier. */
+const MAX_WAIT_MS = 120_000
 export const CORE_CAPABILITIES: CoreCapabilities = {
   contractVersion: 1, supportedAssertions: SUPPORTED_GAME_ASSERTIONS,
   unsupportedAssertions: ['hud_text', 'command_result', 'entity_exists:tag', 'trace_source'],
@@ -1047,6 +1050,44 @@ export class FabricRuntime {
     if (value.code === 'JOB_NOT_OWNED') return { ok: false, code: 'JOB_NOT_OWNED', error: '这个任务属于其他会话。' }
     const saved = this.sessions.read(sessionId).jobs.find((row) => row.id === id)
     return saved || value as CoreFailure
+  }
+  /**
+   * Block server-side until a job settles or the caller's deadline passes.
+   *
+   * Model hosts otherwise poll this through many separate tool turns; each poll
+   * is an inference round trip and repeatedly copies the same status into context.
+   * The loop reads the live manager directly, so a wait does not persist a session
+   * file every few hundred milliseconds.
+   */
+  async waitForJob(id: string, requestedSessionId?: string, timeoutMs = 0): Promise<JobSnapshot | CoreFailure> {
+    const sessionId = this.sessionId(requestedSessionId)
+    const initial = this.jobStatus(id, sessionId)
+    if (!('status' in initial) || TERMINAL_JOB_STATUSES.has(initial.status)) return initial
+    const deadline = Date.now() + Math.max(0, Math.min(timeoutMs, MAX_WAIT_MS))
+    while (Date.now() < deadline) {
+      await delay(Math.min(250, Math.max(25, deadline - Date.now())))
+      const live = this.jobs.status(id, sessionId)
+      if (!('status' in live)) return this.jobStatus(id, sessionId)
+      if (TERMINAL_JOB_STATUSES.has(String(live.status))) return this.jobStatus(id, sessionId)
+    }
+    return this.jobStatus(id, sessionId)
+  }
+  /**
+   * Block until the instance can run tests, fails preparation, or the game job
+   * exits. Returns the same status shape as runtimeStatus, including the full
+   * preparation detail when the caller wants a diagnosis.
+   */
+  async waitForRuntime(id?: string, requestedSessionId?: string, timeoutMs = 0): Promise<GameRuntimeStatus> {
+    const sessionId = this.sessionId(requestedSessionId)
+    const current = this.instance(id, sessionId)
+    const deadline = Date.now() + Math.max(0, Math.min(timeoutMs, MAX_WAIT_MS))
+    let status = await this.runtimeStatus(current.instanceId, sessionId)
+    const stopped = (value: GameRuntimeStatus) => value.canRunTests || value.preparation.phase === 'failed' || !('status' in value.job) || value.job.status !== 'running'
+    while (!stopped(status) && Date.now() < deadline) {
+      await delay(Math.min(250, Math.max(25, deadline - Date.now())))
+      status = await this.runtimeStatus(current.instanceId, sessionId)
+    }
+    return status
   }
   state(requestedSessionId?: string): CoreRuntimeState {
     const stored = requestedSessionId ? this.sessions.read(requestedSessionId) : undefined
