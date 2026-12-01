@@ -14,7 +14,7 @@ import type { RegistryId } from '../workspace-model.ts'
 import { registryIds, targetIdSchema } from '../workspace-model.ts'
 import type { LoaderId } from '../version/schema.ts'
 import { parseTargetId } from '../version/targets.ts'
-import type { RegistryReader } from './registry-client.ts'
+import { RegistryError, type RegistryReader } from './registry-client.ts'
 import { registryKey, type RegistryProject } from './registry-model.ts'
 
 export interface DiscoverTarget {
@@ -31,6 +31,7 @@ export interface DiscoverResult {
 
 const MAX_QUERIES = 8
 const MAX_NEAR_MISS = 10
+const DEFAULT_REGISTRIES: readonly RegistryId[] = ['modrinth', 'curseforge']
 const DAY_MS = 86_400_000
 
 /** Latin words plus CJK bigrams; bigrams are what make Chinese feature matching work without a dictionary. */
@@ -260,21 +261,41 @@ export interface RunDiscoveryInput {
   acceptedProjectIds?: readonly string[]
 }
 
+/** Format one actionable, registry-prefixed warning. */
+function registryWarning(registry: RegistryId, message: string, remediation: string | undefined, suffix: string): string {
+  return `${registry}: ${message.trim()}${remediation ? ` ${remediation.trim()}` : ''} ${suffix}`.trim()
+}
+
 /**
- * Query every selected registry, merge by project key, then rank once.
- *
- * A registry failure is a warning, never an exception: one missing CurseForge
+ * Preflight the selected registries, query each available one in parallel, then
+ * merge by project key and rank once. A registry stops after its first query
+ * error; a failure is a warning, never an exception, so one missing CurseForge
  * key must not make Modrinth results unreachable.
  */
 export async function runDiscovery(reader: RegistryReader, input: RunDiscoveryInput): Promise<DiscoverResult> {
-  const registries = input.registries ?? ['modrinth', 'curseforge']
+  const requested: RegistryId[] = [...new Set<RegistryId>(input.registries ?? DEFAULT_REGISTRIES)]
   const queries = buildSearchQueries(input.intent, input.target)
   const projects = new Map<string, RegistryProject>()
-  const failures = new Map<RegistryId, string>()
-  const succeeded = new Set<RegistryId>()
+  const warningsByRegistry = new Map<RegistryId, string>()
+  const capabilities = reader.capabilities?.()
 
-  for (const query of queries) {
-    for (const registry of registries) {
+  const active: RegistryId[] = []
+  for (const registry of requested) {
+    const capability = capabilities?.[registry]
+    if (capability && !capability.ready) {
+      warningsByRegistry.set(registry, registryWarning(
+        registry,
+        capability.message ?? '该数据源当前不可用。',
+        capability.remediation,
+        '本次未查询该数据源。'
+      ))
+      continue
+    }
+    active.push(registry)
+  }
+
+  await Promise.allSettled(active.map(async (registry) => {
+    for (const query of queries) {
       try {
         const found = await reader.search({
           registry,
@@ -283,17 +304,23 @@ export async function runDiscovery(reader: RegistryReader, input: RunDiscoveryIn
           gameVersion: input.target.minecraft,
           limit: input.limit ?? 10
         })
-        succeeded.add(registry)
         for (const project of found) projects.set(registryKey(project.registry, project.projectId), project)
       } catch (cause) {
-        if (!failures.has(registry)) failures.set(registry, cause instanceof Error ? cause.message : String(cause))
+        warningsByRegistry.set(registry, registryWarning(
+          registry,
+          cause instanceof Error ? cause.message : String(cause),
+          cause instanceof RegistryError ? cause.remediation : undefined,
+          '已继续使用其他数据源。'
+        ))
+        break
       }
     }
-  }
+  }))
 
-  const warnings = [...failures.entries()]
-    .filter(([registry]) => !succeeded.has(registry))
-    .map(([registry, message]) => `${registry}: ${message}；已继续使用其他数据源。`)
+  const warnings = requested.flatMap((registry) => {
+    const warning = warningsByRegistry.get(registry)
+    return warning ? [warning] : []
+  })
 
   const ranked = rankCandidates(input.intent, [...projects.values()], input.target)
   const acceptedKeys = new Set(input.acceptedProjectIds ?? [])

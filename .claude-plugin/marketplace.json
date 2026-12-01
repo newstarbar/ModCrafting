@@ -9,7 +9,7 @@
       "name": "modcrafting-fabric",
       "source": "./plugins/modcrafting-claude",
       "description": "Fabric 1.21.4 主线，支持 NeoForge / Forge 多加载器工程与内容生成、整合包创作、构建与测试报告（MCP + Skills）。",
-      "version": "0.2.4",
+      "version": "0.2.5",
       "author": {
         "name": "newstarbar",
         "url": "https://github.com/newstarbar"
