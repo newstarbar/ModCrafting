@@ -3,9 +3,10 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema, textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook, discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, createRegistryClient, packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema, transformAction, transformActionRequestSchema, workspaceRevisions, type RegistryReader } from '../../../packages/modcrafting-core/src/index.ts'
+import { FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema, textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook, discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema, transformAction, transformActionRequestSchema, workspaceRevisions } from '../../../packages/modcrafting-core/src/index.ts'
 import { guiWorkspace, guiRequestSchema } from '../../../packages/modcrafting-core/src/gui-workspace.ts'
 import { visualAssets } from '../../../packages/modcrafting-core/src/visual-assets.ts'
+import { discoveryReaderFor } from './registry-reader.ts'
 import { gameTestTemplate, gameTestSpecSchema, testProfileSchema, type GameFeatureType } from '../../../packages/modcrafting-core/src/domain.ts'
 
 const projectPath = z.string().min(1), instanceId = z.string().min(1)
@@ -125,13 +126,9 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
   // 32-byte token still decide who may read data, so `--web-embed` cannot widen data access.
   const frameAncestors = options.embed ? "frame-ancestors *" : "frame-ancestors 'none'"
   let origin = ''
-  // One cache/client per workbench instance. The browser never calls a registry
-  // directly (connect-src is 'self'), so the key stays in the Node process.
-  let discoveryReader: RegistryReader | undefined
-  const discovery = () => discoveryReader ??= createRegistryClient({
-    cacheRoot: path.join(runtime.paths.dataRoot, 'registry-cache'),
-    curseforgeApiKey: process.env.MODCRAFTING_CURSEFORGE_API_KEY || process.env.CURSEFORGE_API_KEY
-  })
+  // One cache/client per process. The browser never calls a registry directly
+  // (connect-src is 'self'), so the key stays in the Node process.
+  const discovery = () => discoveryReaderFor(runtime.paths.dataRoot)
   const server = createServer(async (request, response) => {
     const json = (status: number, value: unknown) => { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); response.end(JSON.stringify(value)) }
     response.setHeader('cache-control', 'no-store')

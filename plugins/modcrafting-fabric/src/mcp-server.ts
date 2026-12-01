@@ -13,12 +13,13 @@ import {
   testProfileSchema, type GameFeatureType, type ProjectWrapper, voxelWorkspace, voxelRequestSchema,
   resolveTarget, targetSummary, matrix, getRegistry, summarize, capabilitiesFor,
   panelIdSchema, workspaceKinds, questWorkspace, questRequestSchema,
-  discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, createRegistryClient,
+  discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema,
   packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema,
   transformAction, transformActionRequestSchema
 } from '../../../packages/modcrafting-core/src/index.ts'
 import { startBrowserView, type BrowserAssets } from './browser-server.ts'
 import { openWorkbench, type WorkbenchMode } from './workbench.ts'
+import { discoveryReaderFor } from './registry-reader.ts'
 import { recordAgentEvent } from './session-events.ts'
 import { error, imageResult, metaFor, result } from './output.ts'
 import { UI_MIME, uriOf, widgetHtml, type UiPreset } from './mcp-app/ui-resources.ts'
@@ -139,28 +140,19 @@ function buildServer(): McpServer {
   })
   registerTool('modcrafting_pack_discover', { ...metaFor('modcrafting_pack_discover'), description: 'Search Modrinth and CurseForge for mods that match a pack idea. Pass a structured intent (goal, features, mustHave, niceToHave, keywords) and a targetId such as fabric@1.21.4. Returns ranked candidates with evidence, coverage and a gap report; nearMiss entries are the concrete inputs for bridge or transform work. CurseForge needs MODCRAFTING_CURSEFORGE_API_KEY; without it the call still returns Modrinth results plus a warning. Results are cached, and offline mode replays the cache instead of failing.', inputSchema: packDiscoverRequestSchema }, async (request) => {
     try {
-      const reader = createRegistryClient({
-        cacheRoot: path.join(paths.dataRoot, 'registry-cache'),
-        curseforgeApiKey: process.env.MODCRAFTING_CURSEFORGE_API_KEY || process.env.CURSEFORGE_API_KEY
-      })
+      const reader = discoveryReaderFor(paths.dataRoot)
       return result({ ...await discoverPack(reader, request) })
     } catch (cause) { return failure(cause) }
   })
   registerTool('modcrafting_pack_baseline', { ...metaFor('modcrafting_pack_baseline'), description: 'Read, replace or resolve the shared quality-of-life baseline for a modpack. read returns the workspace override or the shipped groups; write validates and replaces .modcrafting/baseline.json; resolve checks every selected entry against the target loader and Minecraft version, applies mutex/requires rules, substitutes a loader-specific alternative when one exists, and returns picks, required gaps, warnings and ready pack entries. resolve performs registry reads and is cached.', inputSchema: packBaselineRequestSchema }, async (request) => {
     try {
-      const reader = createRegistryClient({
-        cacheRoot: path.join(paths.dataRoot, 'registry-cache'),
-        curseforgeApiKey: process.env.MODCRAFTING_CURSEFORGE_API_KEY || process.env.CURSEFORGE_API_KEY
-      })
+      const reader = discoveryReaderFor(paths.dataRoot)
       return result({ ...await packBaseline(reader, request) })
     } catch (cause) { return failure(cause) }
   })
   registerTool('modcrafting_pack_workspace', { ...metaFor('modcrafting_pack_workspace'), description: 'Create, read, edit, solve and export a modpack. Workflow: create writes pack.json once (load on an existing pack); add_entries or add_candidate adds resolved entries; solve closes required dependencies against Modrinth/CurseForge and writes pack.lock.json when the result is satisfied or has only a gap; export writes a .mrpack or a Prism/MultiMC instance under the pack directory. Every edit requires expectedRevision from the last read; a stale revision is refused instead of overwriting external edits. Export refuses a missing or stale lock, and never copies bytes whose license forbids redistribution. add_candidate and solve perform registry reads and are cached.', inputSchema: packActionRequestSchema }, async (request) => {
     try {
-      const reader = createRegistryClient({
-        cacheRoot: path.join(paths.dataRoot, 'registry-cache'),
-        curseforgeApiKey: process.env.MODCRAFTING_CURSEFORGE_API_KEY || process.env.CURSEFORGE_API_KEY
-      })
+      const reader = discoveryReaderFor(paths.dataRoot)
       return result({ ...await packWorkspaceAction(reader, request) })
     } catch (cause) { return failure(cause) }
   })
