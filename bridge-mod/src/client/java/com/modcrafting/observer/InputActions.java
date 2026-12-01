@@ -52,13 +52,19 @@ public final class InputActions {
         if (action.isEmpty()) {
             return error("BAD_REQUEST", "缺少 action");
         }
+        // Backstop: while the user has taken over, no AI input may reach the game.
+        if (InputGuard.isManual()) {
+            return error("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
+        }
         // Convenience: mouse_click with x/y → GUI click_at
         if ("mouse_click".equals(action) && body.get("x") != null && body.get("y") != null) {
-            return clickAt(body);
+            Map<String, Object> result = clickAt(body);
+            record(result, describe("click_at", body, result));
+            return result;
         }
         // press_key was used by older Agent prompts; keep it as a readable alias.
         if ("press_key".equals(action)) action = "key_press";
-        return switch (action) {
+        Map<String, Object> result = switch (action) {
             case "key_down", "key_up", "key_press" -> keyAction(action, body);
             case "mouse_click" -> mouseClick(body);
             case "mouse_move" -> mouseMove(body);
@@ -71,6 +77,34 @@ public final class InputActions {
                  "use", "attack", "inventory", "drop", "swap_hands" -> preset(action, body);
             default -> error("BAD_REQUEST", "未知 action: " + action + "。支持 key_down/key_up/key_press、mouse_click/mouse_move/scroll、click_at/click_widget/click_slot、set_text、forward/back/left/right/jump/sneak/sprint/use/attack/inventory/drop/swap_hands。");
         };
+        record(result, describe(action, body, result));
+        return result;
+    }
+
+    private static void record(Map<String, Object> result, String label) {
+        if (!Boolean.FALSE.equals(result.get("ok"))) {
+            AiActivity.record(label);
+        }
+    }
+
+    /** Human-readable last-action label for the HUD banner and status endpoint. */
+    private static String describe(String action, Map<String, Object> body, Map<String, Object> result) {
+        return switch (action) {
+            case "key_down", "key_up", "key_press" -> "按键 " + str(body.get("key"));
+            case "mouse_click" -> "世界内" + ("right".equalsIgnoreCase(str(body.get("button"))) ? "右键" : "左键");
+            case "mouse_move" -> "转动视角";
+            case "scroll" -> "滚动滚轮";
+            case "click_at" -> "点击坐标 " + str(body.get("x")) + "," + str(body.get("y"));
+            case "click_widget" -> "点击控件 " + stringOr(result.get("message"), result.get("index"));
+            case "click_slot" -> "点击槽位 " + stringOr(result.get("slot"), "");
+            case "set_text" -> "输入文本 " + str(body.get("text"));
+            default -> "预置动作 " + action;
+        };
+    }
+
+    private static String stringOr(Object primary, Object fallback) {
+        if (primary != null && !String.valueOf(primary).isBlank()) return String.valueOf(primary);
+        return fallback == null ? "" : String.valueOf(fallback);
     }
 
     private static Map<String, Object> clickAt(Map<String, Object> body) {

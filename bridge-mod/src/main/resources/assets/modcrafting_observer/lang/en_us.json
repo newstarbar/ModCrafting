@@ -1,4 +1,12 @@
 {
   "key.modcrafting_observer.send_to_ai": "Send to AI",
-  "category.modcrafting_observer": "ModCrafting"
+  "category.modcrafting_observer": "ModCrafting",
+  "hud.modcrafting_observer.ai_title": "AI is controlling the game",
+  "hud.modcrafting_observer.ai_last": "Last action: %s · %ss ago",
+  "hud.modcrafting_observer.ai_hint": "F9 manual takeover · window may run in the background",
+  "hud.modcrafting_observer.manual_title": "Manual takeover · AI paused",
+  "hud.modcrafting_observer.manual_hint": "F9 returns control to the AI · workbench/MCP can too",
+  "hud.modcrafting_observer.toggle_off": "AI control is not enabled",
+  "hud.modcrafting_observer.toggled_manual": "Manual takeover · AI paused",
+  "hud.modcrafting_observer.toggled_ai": "AI control restored"
 }
