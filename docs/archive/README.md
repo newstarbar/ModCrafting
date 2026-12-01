@@ -1,6 +1,6 @@
 # 归档索引
 
-- [2026-11-30] [Registry 客户端加固：并发、重试与可配置基址](./2026-11-30-registry-client-hardening.md) — 双源并行与进程内共享 client、相同路由请求合并、429/5xx 有界重试与 Retry-After、缓存回退、按基址隔离缓存、缺 key 预检与可操作 warning；typecheck、全量回归、plugin:build 与 plugin:smoke 通过，真实镜像与宿主内检索未验收。触发：大功能自动归档。
+- [2026-11-30] [Registry 客户端加固：并发、重试与可配置基址](./2026-11-30-registry-client-hardening.md) — 双源并行与进程内共享 client、相同路由请求合并、5xx 与带 Retry-After 的 429 有界重试、缓存回退、按基址隔离缓存、缺 key 预检与可操作 warning；typecheck、全量回归、plugin:build 与 plugin:smoke 通过，真实镜像与宿主内检索未验收。触发：大功能自动归档。
 
 - [2026-11-30] [方案先行：模组/整合包入口技能与防截胡](./2026-11-30-plan-first-skill-routing.md) — 新增 `modcrafting-plan` 入口技能，串联需求确认、MC 翻译、现成模组复用判断与 8 段方案卡；`modcrafting-start`、宿主规则和 CLI/Qoder/WorkBuddy 入口补齐整合包/复刻触发与防截胡路由；同一“三角洲整合包”提示的选择测试由 brainstorming 改为 modcrafting-plan；39/39 宿主测试、249 项 CLI 测试、Claude/Qoder/插件校验通过，真实宿主重载与游戏验收未执行。触发：主流程修复自动归档。
 
