@@ -4,6 +4,24 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.2.10] - 2026-12-01
+
+把多个游戏测试用例收敛为一次调用，并让无头通道共享一个 GameTest JVM。
+
+### 新增
+
+- **批量游戏测试 `minecraft_test_batch`** — 一次运行 1–20 个独立场景并返回紧凑结论表。live 通道在同一测试世界顺序执行；无头通道把全部场景写入同一份 plan，由一次 `runGameTest` 逐场景 reset、执行和采集证据。每个场景仍按单测的断言、新鲜证据和 cleanup 规则判定，缺失场景保持 `INCONCLUSIVE`；完整 acceptance 写入组合报告 `reportPath`。
+- **真实双场景无头探针** — 在 `iron_ticket` 探针工程中一次 `runGameTest` 运行 `block_equals` 与 `inventory_contains` 两个场景，均 PASS，测试批次约 2.7 秒。
+
+### 变更
+
+- **MCP 工具数 45 → 46** — 新增 `minecraft_test_batch`，同步更新 Fabric / Claude 验证技能、WorkBuddy hooks 与命令、README、核心契约和归档。
+- 版本号 0.2.9 → 0.2.10 — 根 `package.json`、Fabric Codex 插件、Fabric 兼容清单、Claude 插件、marketplace 与发布说明同步。
+
+### 修复
+
+- 本版无独立修复项。
+
 ## [0.2.9] - 2026-12-01
 
 修复 v0.2.8 发布包里的工作台入口缺口，并发布上一版之后完成的实测提速 P2/P3。
@@ -194,7 +212,8 @@ tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Win
 
 `v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
 
-[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.9...release
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.10...release
+[0.2.10]: https://github.com/newstarbar/ModCrafting/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/newstarbar/ModCrafting/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/newstarbar/ModCrafting/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/newstarbar/ModCrafting/compare/v0.2.6...v0.2.7
