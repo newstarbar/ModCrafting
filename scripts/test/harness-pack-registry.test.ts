@@ -375,3 +375,56 @@ test('a cached CurseForge response is replayed without a key', async () => {
     rmSync(cacheRoot, { recursive: true, force: true })
   }
 })
+
+test('a failed request does not stall the registry queue', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    let calls = 0
+    const fetchImpl = (async () => {
+      calls++
+      if (calls === 1) throw new Error('connection reset')
+      return new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+    const client = createRegistryClient({ cacheRoot, fetchImpl, minIntervalMs: 0 })
+    await assert.rejects(
+      client.search({ registry: 'modrinth', query: 'optimization' }),
+      (error: unknown) => error instanceof RegistryError && error.code === 'REGISTRY_OFFLINE'
+    )
+    const result = await client.search({ registry: 'modrinth', query: 'optimization' })
+    assert.equal(calls, 2, 'the queue must run the next task after a rejection')
+    assert.equal(result.length, 2)
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
+test('requests to different registries run in parallel', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  let release: () => void = () => {}
+  try {
+    let active = 0
+    let peak = 0
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const fetchImpl = (async (input: unknown) => {
+      active++
+      peak = Math.max(peak, active)
+      await gate
+      active--
+      const body = String(input).includes('curseforge') ? fixture('curseforge-search.json') : fixture('modrinth-search.json')
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+    const client = createRegistryClient({ cacheRoot, fetchImpl, minIntervalMs: 0, curseforgeApiKey: 'test-key' })
+    const pending = Promise.all([
+      client.search({ registry: 'modrinth', query: 'optimization' }),
+      client.search({ registry: 'curseforge', query: 'jei', loader: 'fabric', gameVersion: '1.21.4' })
+    ])
+    await new Promise((resolve) => setImmediate(resolve))
+    const observedPeak = peak
+    release()
+    await pending
+    assert.equal(observedPeak, 2, 'each registry has its own queue')
+  } finally {
+    release()
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})

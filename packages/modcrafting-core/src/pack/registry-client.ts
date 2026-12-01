@@ -214,7 +214,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
   }
 
   async function waitForSlot(registry: RegistryId): Promise<void> {
-    const wait = minIntervalMs - (now() - (lastCall.get(registry) ?? 0))
+    const wait = minIntervalMs - (now() - (lastCall.get(registry) ?? Number.NEGATIVE_INFINITY))
     if (wait > 0) await sleepImpl(wait)
     lastCall.set(registry, now())
   }
@@ -242,6 +242,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
       throw new RegistryError('REGISTRY_MISSING_KEY', MISSING_KEY_MESSAGE, MISSING_KEY_REMEDIATION)
     }
 
+    // Same route already in flight: join the leader instead of queueing a duplicate.
     const existing = inFlight.get(file)
     if (existing) return existing
 
@@ -278,7 +279,11 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
               )
             }
             if (response.status === 429) {
-              throw new RegistryError('REGISTRY_RATE_LIMITED', `${registry} 触发限流（HTTP 429）。`, '等待一分钟再试，或减少检索关键词；限流不是“没有结果”。')
+              throw new RegistryError(
+                'REGISTRY_RATE_LIMITED',
+                `${registry} 触发限流（HTTP 429）。`,
+                '等待一分钟再试，或减少检索关键词；限流不是“没有结果”。'
+              )
             }
             if (cached && response.status >= 500) return cached.value
             throw new RegistryError('REGISTRY_HTTP', `${registry} 返回 HTTP ${response.status}。`, '稍后重试；如果持续失败，查看插件日志中的响应摘要。')
