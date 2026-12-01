@@ -83,6 +83,22 @@ Cursor、Trae、Devin Desktop、WorkBuddy、CodeBuddy、Qoder、Pi 由图形界�
 
 构建缓存不必跟数据目录放在一起：Windows 下默认会避开系统盘（数据目录在非系统盘时用 `<数据目录>/cache`；工程在非系统盘时用 `<工程盘>:\ModCrafting\cache`；系统盘紧张时选剩余空间最大的固定盘）。需要固定位置时设置 `MODCRAFTING_CACHE=<绝对路径>`；已显式设置的 `GRADLE_USER_HOME` 优先。已有缓存不会被自动迁移或删除，可通过 `modcrafting_toolchain` 的 `storage` / `migrate` / `clean` 动作显式处理。
 
+## 模组目录 API 配置
+
+模组发现默认直连 Modrinth 与 CurseForge。以下环境变量写在宿主启动 ModCrafting 的环境里（修改后需重启宿主）：
+
+| 变量 | 作用 |
+|---|---|
+| `MODCRAFTING_CURSEFORGE_API_KEY`（或 `CURSEFORGE_API_KEY`） | CurseForge 检索 key；不填时不发起 CurseForge 网络请求，有缓存时重放，无可用缓存时跳过该源并返回一条带修复步骤的 warning |
+| `MODCRAFTING_MODRINTH_API` | 覆盖 Modrinth API 基址，例如镜像/代理 |
+| `MODCRAFTING_CURSEFORGE_API` | 覆盖 CurseForge API 基址 |
+
+- 基址只允许 `https`；`http` 仅接受 `localhost`、`127.0.0.1`、`[::1]`。
+- 自定义 CurseForge 基址会收到你的 API key，只应配置可信镜像。
+- 缓存按基址隔离；升级后首次检索会重新请求一次。
+- 未配置 key 但本地已有 CurseForge 缓存时，仍会重放缓存的查询结果；缓存未命中后再停止该数据源。
+- 同一进程内的检索共用一份限流与请求合并状态，多个工具调用不会各自打满配额。
+
 ## 原生插件（可选）
 
 除了 MCP + 技能，部分宿主支持把 ModCrafting 作为原生插件安装，能额外获得命令、钩子与专家卡：
