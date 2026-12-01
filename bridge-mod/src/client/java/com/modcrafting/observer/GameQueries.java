@@ -615,6 +615,9 @@ public final class GameQueries {
     }
 
     public static Map<String, Object> sendChat(String text) {
+        if (InputGuard.isManual()) {
+            return error("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
+        }
         MinecraftClient client = MinecraftClient.getInstance();
         if (client.player == null || client.getNetworkHandler() == null) {
             return error("NOT_IN_WORLD", "玩家尚未进入世界，无法发送聊天");

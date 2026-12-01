@@ -1,16 +1,31 @@
 package com.modcrafting.observer;
 
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.GameMenuScreen;
+import org.lwjgl.glfw.GLFW;
+
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
- * In-process input guard for AI self-test.
- * When active+locked, GLFW→KeyBinding / camera updates are blocked by mixins;
- * AI still drives the client via {@link InputActions} (KeyBinding / look / Screen APIs).
+ * In-process control guard for AI self-test.
+ *
+ * <p>Three modes drive both the native-input mixins and the HUD:
+ * <ul>
+ *   <li>{@code ai}: the AI controls the client. Human keyboard/mouse/scroll/char
+ *       input is blocked, cursor capture is blocked, and a prominent banner is
+ *       shown so the window can never be mistaken for normal play.</li>
+ *   <li>{@code manual}: the user took over. Human input works normally and the
+ *       AI write paths are refused by the bridge and by Core.</li>
+ *   <li>{@code off}: not an automated test client.</li>
+ * </ul>
  */
 public final class InputGuard {
-    private static volatile boolean active;
-    private static volatile boolean locked = true;
+    public enum Mode { OFF, AI, MANUAL }
+
+    private static volatile Mode mode = Mode.OFF;
+    private static volatile long since;
 
     private InputGuard() {}
 
@@ -19,55 +34,123 @@ public final class InputGuard {
     }
 
     public static boolean isActive() {
-        return active;
+        return mode != Mode.OFF;
     }
 
     public static boolean isLocked() {
-        return active && locked;
+        return mode == Mode.AI;
     }
 
-    public static void setActive(boolean value) {
-        active = value;
-        if (!value) {
-            locked = true;
+    public static boolean isManual() {
+        return mode == Mode.MANUAL;
+    }
+
+    public static Mode getMode() {
+        return mode;
+    }
+
+    public static synchronized void setMode(Mode next) {
+        if (next == null || next == mode) return;
+        Mode previous = mode;
+        mode = next;
+        since = System.currentTimeMillis();
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client != null) {
+            // Handing control back to the AI must resume the integrated server;
+            // the pause menu is the only screen that stops it, so close only that.
+            if (previous == Mode.MANUAL && next == Mode.AI && client.currentScreen instanceof GameMenuScreen) {
+                client.setScreen(null);
+            }
+            if (next != Mode.AI && client.mouse != null && client.mouse.isCursorLocked()) {
+                client.mouse.unlockCursor();
+            }
+            try {
+                client.updateWindowTitle();
+            } catch (Exception ignored) {
+                // The window may not exist yet during very early startup.
+            }
         }
+        ModCraftingObserverClient.LOGGER.info("InputGuard mode -> {} (previous {})", next, previous);
     }
 
-    public static void setLocked(boolean value) {
-        if (!active) return;
-        locked = value;
+    /** @return true when the guard is now in manual mode. */
+    public static boolean toggleManual() {
+        Mode next = mode == Mode.AI ? Mode.MANUAL : mode == Mode.MANUAL ? Mode.AI : Mode.OFF;
+        setMode(next);
+        return next == Mode.MANUAL;
+    }
+
+    public static String windowTitleSuffix() {
+        return switch (mode) {
+            case AI -> " · AI 控制中";
+            case MANUAL -> " · 手动接管";
+            default -> "";
+        };
     }
 
     public static Map<String, Object> snapshot() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
-        out.put("active", active);
-        out.put("locked", locked);
+        out.put("mode", mode.name().toLowerCase(Locale.ROOT));
+        out.put("active", isActive());
+        out.put("locked", isLocked());
+        out.put("since", since);
+        out.put("ready", GamePreparation.isReady());
+        out.put("lastAction", AiActivity.snapshot());
+        MinecraftClient client = MinecraftClient.getInstance();
+        Map<String, Object> window = new LinkedHashMap<>();
+        window.put("focused", client != null && client.getWindow() != null && client.isWindowFocused());
+        out.put("window", window);
         return out;
     }
 
     public static Map<String, Object> apply(Map<String, Object> body) {
+        Object rawMode = body.get("mode");
+        if (rawMode != null) {
+            Mode parsed = parseMode(String.valueOf(rawMode));
+            if (parsed == null) return badRequest("mode 必须是 ai、manual 或 off");
+            setMode(parsed);
+            return snapshot();
+        }
+        // Legacy {active,locked}: active=true defaults to locked, as before.
         boolean hadActive = body.containsKey("active");
         boolean hadLocked = body.containsKey("locked");
-        if (hadActive) {
-            setActive(asBool(body.get("active")));
-        }
-        if (hadLocked) {
-            if (!active && asBool(body.get("locked"))) {
-                setActive(true);
-            }
-            setLocked(asBool(body.get("locked")));
-        } else if (hadActive && active) {
-            // POST {active:true} defaults to locked
-            setLocked(true);
+        if (hadActive && !asBool(body.get("active"))) {
+            setMode(Mode.OFF);
+        } else if (hadActive && hadLocked) {
+            setMode(asBool(body.get("locked")) ? Mode.AI : Mode.MANUAL);
+        } else if (hadActive || (hadLocked && asBool(body.get("locked")))) {
+            setMode(Mode.AI);
+        } else if (hadLocked) {
+            setMode(Mode.MANUAL);
         }
         return snapshot();
     }
 
-    /** Allow ESC so the player can open pause / leave menus even while locked. */
+    /**
+     * F9 is intercepted raw by {@code KeyboardMixin} before this check; it stays
+     * unblocked here as well so the takeover key can never be swallowed.
+     */
     public static boolean shouldBlockKey(int key) {
         if (!isLocked()) return false;
-        return key != org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+        return key != GLFW.GLFW_KEY_F9;
+    }
+
+    private static Mode parseMode(String value) {
+        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "ai" -> Mode.AI;
+            case "manual" -> Mode.MANUAL;
+            case "off" -> Mode.OFF;
+            default -> null;
+        };
+    }
+
+    private static Map<String, Object> badRequest(String message) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", false);
+        out.put("code", "BAD_REQUEST");
+        out.put("error", message);
+        return out;
     }
 
     private static boolean asBool(Object value) {

@@ -5,6 +5,8 @@
   "client": [
     "MouseMixin",
     "KeyboardMixin",
+    "WindowMixin",
+    "MinecraftClientMixin",
     "DrawContextMixin",
     "EntityRenderDispatcherMixin",
     "LivingEntityMixin"

@@ -180,6 +180,7 @@ export function App() {
       <div className="row"><button className="primary" disabled={disabled || !project?.valid || Boolean(runningGame)} onClick={() => void run('准备测试游戏', async () => { const value = await action<{ instanceId: string; preparationJobId: string }>({ operation: 'run', projectPath: project!.path }); setInstanceId(value.instanceId); setNotice(`已启动准备作业 ${value.preparationJobId}`) })}><IconPlay size="sm" />启动并准备测试世界</button><button disabled={disabled || !selected || !runningGame} onClick={() => void run('停止游戏', async () => { await action({ operation: 'stop', jobId: selected!.jobId }) })}><IconStop size="sm" />停止当前游戏</button></div>
       {game && <div className="preparation-card"><div className="row"><strong>准备进度</strong><Badge value={game.canRunTests ? 'PASS' : game.preparation.phase === 'failed' ? 'FAIL' : 'running'} /><span>{game.preparation.phase}</span></div>{game.preparation.blockedReason && <p className="error">{game.preparation.blockedReason}</p>}{game.preparation.screen && <p className="muted">当前界面：{String(game.preparation.screen.simpleName || game.preparation.screen.kind || '读取中')}</p>}{game.message && !game.canRunTests && <p className="muted">{game.message}</p>}<p>{game.canRunTests ? '专用测试世界已就绪，可以进入“测试”运行场景。' : '准备过程中不需要重复启动客户端。'}</p></div>}
     </section>
+    {game?.bridgeReady && ControlPanel()}
     <section className="panel profile-panel"><h2>本会话的游戏设置</h2><p className="muted">修改后下次启动生效，不会改动正在运行的游戏。测试地图和复制存档都保存在当前会话目录。</p>
       <div className="profile-grid"><label>游戏语言<select value={profile.language} onChange={event => setProfile(old => ({ ...old, language: event.target.value as TestProfile['language'] }))}><option value="zh_cn">简体中文</option><option value="en_us">English</option></select></label>
         <label>窗口分辨率<select value={`${profile.window.width}x${profile.window.height}`} onChange={event => { const [width, height] = event.target.value.split('x').map(Number); setProfile(old => ({ ...old, window: { width, height } })) }}>{['1280x720', '1600x900', '1920x1080'].map(value => <option key={value}>{value}</option>)}</select></label>
@@ -199,12 +200,37 @@ export function App() {
     </section>
   </> }
 
+  function ControlPanel() {
+    const control = game?.control
+    const mode = control?.mode ?? 'off'
+    const modeLabel = mode === 'ai' ? 'AI 控制中' : mode === 'manual' ? '手动接管中' : '未启用'
+    const last = control?.lastAction
+    const seconds = last ? Math.max(0, Math.round((Date.now() - last.at) / 1000)) : 0
+    async function takeover(next: 'take' | 'release') {
+      const value = await action<{ control: GameRuntimeStatus['control'] }>({ operation: 'takeover', action: next })
+      if (game) setGame({ ...game, control: value.control })
+      setNotice(next === 'take' ? '已手动接管游戏；AI 操作已暂停。' : '已交还 AI 控制，测试将继续。')
+    }
+    return <section className="panel control-panel"><h2>游戏控制</h2>
+      <div className="row"><span className={`control-mode control-${mode}`}>{modeLabel}</span>{control && !control.reachable && <small className="muted">暂时读不到实时状态，显示最近一次结果</small>}</div>
+      <p className="muted">窗口可以在后台运行，不会抢焦点，也不会捕获鼠标。游戏内也可以按 F9 接管或交还。</p>
+      {mode === 'ai' && last && <p className="muted">最近操作：{last.label} · {seconds} 秒前</p>}
+      {control?.pausedTest && <p className="error">测试已暂停，等待交还 AI 控制（已暂停 {control.pausedTest.pauses} 次）。</p>}
+      {control?.hint && <p className="muted">{control.hint}</p>}
+      <div className="row">
+        <button disabled={disabled || !game?.bridgeReady || mode === 'manual'} onClick={() => void run('手动接管', async () => takeover('take'))}>手动接管</button>
+        <button disabled={disabled || !game?.bridgeReady || mode !== 'manual'} onClick={() => void run('交还 AI 控制', async () => takeover('release'))}>交还 AI 控制</button>
+      </div>
+    </section>
+  }
+
   function testsView() { return <>
     <section className="panel"><h2>游戏内验证</h2><p>先等游戏准备状态变为“可开始测试”。如果准备失败，页面会显示停在哪一步、游戏画面和处理建议。</p><div className="row"><Badge value={game?.canRunTests ? 'PASS' : game?.preparation.phase === 'failed' ? 'FAIL' : 'INCONCLUSIVE'} /><span>{game?.canRunTests ? '可以开始测试' : game?.message || '测试环境尚未就绪'}</span><button disabled={disabled || !game?.canRunTests} onClick={() => void run('获取游戏快照', async () => { setSnapshot(await action({ operation: 'snapshot', ...(instanceId ? { instanceId } : {}) })) })}>刷新快照</button><button disabled={disabled || !game?.bridgeReady} onClick={() => void run('获取游戏截图', async () => { const value = await action<{ image: string }>({ operation: 'screenshot', ...(instanceId ? { instanceId } : {}) }); setImage(value.image) })}>截图</button></div>
       {snapshot && <details><summary>快照 · {String(worldName || '读取中')}</summary><pre>{JSON.stringify(snapshot.data, null, 2)}</pre></details>}{image && <figure><img src={image} alt="Minecraft 当前游戏画面" /><figcaption>截图用于辅助查看，不单独代表测试通过。</figcaption></figure>}
       <div className="row"><button disabled={disabled} onClick={() => void run('读取测试模板', async () => { const value = await action<{ spec: unknown }>({ operation: 'template', featureType: 'player_interaction' }); setSpec(JSON.stringify(value.spec, null, 2)) })}>恢复有效模板</button><button disabled={disabled || !game?.canRunTests} onClick={() => void run('运行游戏测试', async () => { await action({ operation: 'test', ...(instanceId ? { instanceId } : {}), spec: JSON.parse(spec) }) })}>运行测试</button></div>
       <label className="spec">测试场景<textarea value={spec} onChange={event => setSpec(event.target.value)} spellCheck={false} rows={15} /></label>
     </section>
+    {game?.bridgeReady && ControlPanel()}
     <section className="panel"><h2>本会话测试任务</h2>{sessionJobs.filter(job => job.kind === 'minecraft_prepare' || job.kind === 'game_test').toReversed().map(job => <Job key={job.id} job={job} onStop={() => void run('停止任务', async () => { await action({ operation: 'stop', jobId: job.id }) })} onReport={() => void run('读取报告', async () => setReport(await request(`/api/report/${encodeURIComponent(job.id)}`))) } />)}</section>
   </> }
 

@@ -9,14 +9,14 @@ import path from 'node:path'
 import { fixtureObserver } from './fixtures/observer.ts'
 import { FabricRuntime, CoreError, createRuntimePaths, localAssetStatus, lookupMinecraftData, projectRuntimePaths, searchFabricDocs, FABRIC_TARGET, GAME_TEST_WORLD, DEFAULT_TEST_PROFILE, createPack, emptyWorkspaceDocument, writeWorkspace, type TestProfile, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
 
-async function fixture(t: { after: (work: () => Promise<void>) => void }, withMods = false, clientExit?: number) {
+async function fixture(t: { after: (work: () => Promise<void>) => void }, withMods = false, clientExit?: number, options: { manualTakeoverLimitMs?: number } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'modcrafting-core-runtime-'))
   const project = path.join(root, 'project with spaces'); await mkdir(project)
   await writeFabricProject(project, '1.21.4')
   const paths = createRuntimePaths(path.join(root, 'data'))
   if (withMods) { await mkdir(path.join(paths.assetsRoot, 'base-mods'), { recursive: true }); await writeFile(path.join(paths.assetsRoot, 'base-mods', 'modcrafting-observer-fixture.jar'), 'Fixture only, not a real mod') }
   const calls: Array<{ task: string; args: string[] }> = [], closed: Promise<void>[] = []
-  const runtime = new FabricRuntime({ paths, version: 'fixture-runtime', observer: withMods ? fixtureObserver : undefined, toolchain: {
+  const runtime = new FabricRuntime({ paths, version: 'fixture-runtime', observer: withMods ? fixtureObserver : undefined, manualTakeoverLimitMs: options.manualTakeoverLimitMs, toolchain: {
     status: async () => ({ ok: true, platform: process.platform, node: process.version, java: { ok: true }, gradleWrapper: true, target: FABRIC_TARGET, remediation: [] }),
     startGradle: async (_project, task, events, args = []) => {
       calls.push({ task, args })
@@ -46,11 +46,24 @@ async function finished(runtime: FabricRuntime, id: string, sessionId?: string):
 }
 async function observer(t: { after: (work: () => Promise<void>) => void }, directory: string, label: string) {
   const requests: Array<{ api: string; body: Record<string, unknown> }> = []; let sequence = 0
+  const guard: { mode: 'off' | 'ai' | 'manual'; since: number } = { mode: 'off', since: 0 }
   const server = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, 'Bearer fixture-private-token')
     let text = ''; for await (const part of request) text += String(part)
-    requests.push({ api: request.url!, body: text ? JSON.parse(text) : {} })
+    const body = text ? JSON.parse(text) as Record<string, unknown> : {}
+    requests.push({ api: request.url!, body })
     response.setHeader('content-type', 'application/json')
+    if (request.url === '/v1/input-guard') {
+      const next = body.mode
+      if (next === 'ai' || next === 'manual' || next === 'off') { guard.mode = next; guard.since = Date.now() }
+      response.end(JSON.stringify({ ok: true, mode: guard.mode, active: guard.mode !== 'off', locked: guard.mode === 'ai', since: guard.since }))
+      return
+    }
+    if (guard.mode === 'manual' && (request.url === '/v1/input' || request.url === '/v2/command')) {
+      response.statusCode = 409
+      response.end(JSON.stringify({ ok: false, code: 'MANUAL_TAKEOVER_ACTIVE', error: '用户已手动接管游戏控制' }))
+      return
+    }
     const data = request.url === '/v2/capabilities' ? { ok: true, protocolVersion: 2 }
       : request.url === '/v2/test-preparation' ? { ok: true, phase: 'test_ready', ready: true, failed: false, screen: { simpleName: 'TitleScreen' } }
       : request.url === '/v1/screenshot' ? { ok: true, path: path.join(directory, 'fixture-shot.png') }
@@ -62,7 +75,15 @@ async function observer(t: { after: (work: () => Promise<void>) => void }, direc
   t.after(() => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
   const port = (server.address() as { port: number }).port
   await writeFile(path.join(directory, 'modcrafting-bridge.json'), JSON.stringify({ port, token: 'fixture-private-token' }))
-  return { requests }
+  return { requests, guard }
+}
+async function waitFor(check: () => Promise<boolean>, label: string) {
+  const limit = Date.now() + 5000
+  while (Date.now() < limit) {
+    if (await check()) return
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  throw Error(`Fixture timed out waiting for ${label}`)
 }
 const spec: GameTestSpec = { version: 2, id: 'runtime-fixture', featureType: 'player_interaction', subject: {}, setup: [], actions: [{ type: 'wait', ms: 20 }, { type: 'command', command: 'fixture-action' }], assertions: [{ type: 'inventory_contains', itemId: 'minecraft:stone' }], cleanup: [{ type: 'command', command: 'fixture-cleanup' }] }
 
@@ -456,4 +477,68 @@ test('A legacy pack without workspace.json still keeps pack panels when a member
   assert.equal(opened.workspaceKind, 'modpack')
   assert.equal(opened.workspacePath, packRoot)
   assert.equal(opened.projectPath, memberRoot)
+})
+test('AI control activates before world preparation and manual takeover refuses AI writes', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'control game'))
+  const bridge = await observer(t, launched.gameDirectory, 'control')
+  await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).control.mode === 'ai', 'AI control activation')
+  const activation = bridge.requests.findIndex((row) => row.api === '/v1/input-guard' && row.body.mode === 'ai')
+  const preparation = bridge.requests.findIndex((row) => row.api === '/v2/test-preparation' && row.body.sessionId)
+  assert.ok(activation >= 0, 'the guard is activated after the V2 handshake')
+  assert.ok(preparation > activation, 'activation happens before test-world preparation')
+
+  const taken = await f.runtime.control('take', launched.instanceId, launched.sessionId)
+  assert.equal(taken.ok, true)
+  assert.equal((taken.control as { mode: string }).mode, 'manual')
+  await assert.rejects(f.runtime.input('press_key', { key: 'f' }, launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'MANUAL_TAKEOVER_ACTIVE')
+  await assert.rejects(f.runtime.command('say fixture', launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'MANUAL_TAKEOVER_ACTIVE')
+  assert.equal(bridge.requests.filter((row) => row.api === '/v1/input' || row.api === '/v2/command').length, 0, 'no AI write reaches the game during manual control')
+
+  const released = await f.runtime.control('release', launched.instanceId, launched.sessionId)
+  assert.equal(released.ok, true)
+  assert.equal((released.control as { mode: string }).mode, 'ai')
+  assert.equal((await f.runtime.input('press_key', { key: 'f' }, launched.instanceId, launched.sessionId)).ok, true)
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
+test('A game test pauses during manual takeover, resumes after release, and annotates the report', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'pause game'))
+  const bridge = await observer(t, launched.gameDirectory, 'pause')
+  await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).control.mode === 'ai', 'AI control activation')
+  const pauseSpec: GameTestSpec = { version: 2, id: 'pause-fixture', featureType: 'player_interaction', subject: {}, setup: [], actions: [{ type: 'wait', ms: 20 }], assertions: [{ type: 'inventory_contains', itemId: 'minecraft:stone' }], cleanup: [] }
+  const job = f.runtime.startTest(pauseSpec, launched.instanceId, launched.sessionId)
+  bridge.guard.mode = 'manual'
+  await waitFor(async () => Boolean((await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).control.pausedTest), 'paused test state')
+  bridge.guard.mode = 'ai'
+  const result = await finished(f.runtime, job.jobId, launched.sessionId)
+  assert.equal(result.status, 'completed')
+  assert.equal(result.result?.verdict, 'PASS')
+  const pause = result.result?.manualTakeover as { pauses: number; pausedMs: number; timedOut: boolean }
+  assert.ok(pause && pause.pauses >= 1)
+  assert.ok(pause.pausedMs > 0)
+  assert.equal(pause.timedOut, false)
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
+test('Manual takeover beyond the pause limit ends the test without cleanup', async (t) => {
+  const f = await fixture(t, true, undefined, { manualTakeoverLimitMs: 100 })
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'timeout game'))
+  const bridge = await observer(t, launched.gameDirectory, 'timeout')
+  await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).control.mode === 'ai', 'AI control activation')
+  const timeoutSpec: GameTestSpec = { version: 2, id: 'timeout-fixture', featureType: 'player_interaction', subject: {}, setup: [], actions: [{ type: 'command', command: 'fixture-action' }], assertions: [{ type: 'inventory_contains', itemId: 'minecraft:stone' }], cleanup: [{ type: 'command', command: 'fixture-cleanup' }] }
+  const job = f.runtime.startTest(timeoutSpec, launched.instanceId, launched.sessionId)
+  bridge.guard.mode = 'manual'
+  const result = await finished(f.runtime, job.jobId, launched.sessionId)
+  const report = result.result as Record<string, unknown>
+  assert.equal(report.code, 'MANUAL_TAKEOVER_TIMEOUT')
+  assert.equal(report.verdict, 'INCONCLUSIVE')
+  const cleanup = report.cleanup as { attempted: boolean; reason: string }
+  assert.equal(cleanup.attempted, false)
+  assert.match(cleanup.reason, /pause limit/)
+  assert.equal((report.manualTakeover as { timedOut: boolean }).timedOut, true)
+  assert.equal(bridge.requests.filter((row) => row.api === '/v2/command').length, 0, 'no action or cleanup command reaches the game')
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
 })

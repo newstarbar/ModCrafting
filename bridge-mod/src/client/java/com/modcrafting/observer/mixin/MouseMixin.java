@@ -22,4 +22,29 @@ public class MouseMixin {
             ci.cancel();
         }
     }
+
+    @Inject(method = "onMouseScroll(JDD)V", at = @At("HEAD"), cancellable = true)
+    private void modcrafting$blockScroll(long window, double horizontal, double vertical, CallbackInfo ci) {
+        if (InputGuard.isLocked()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "onCursorPos(JDD)V", at = @At("HEAD"), cancellable = true)
+    private void modcrafting$blockCursorPos(long window, double x, double y, CallbackInfo ci) {
+        if (InputGuard.isLocked()) {
+            ci.cancel();
+        }
+    }
+
+    /**
+     * This is the key to "clicking the window never captures the mouse":
+     * vanilla locks the cursor on focus/click and when a screen closes.
+     */
+    @Inject(method = "lockCursor()V", at = @At("HEAD"), cancellable = true)
+    private void modcrafting$blockLockCursor(CallbackInfo ci) {
+        if (InputGuard.isLocked()) {
+            ci.cancel();
+        }
+    }
 }

@@ -41,6 +41,7 @@ test('release branch excludes the retired Desktop application and dependency cha
 test('shared core exposes the deterministic Observer and game-test contracts without Electron', () => {
   assert.equal(isAllowedBridgeApiPath('/v2/snapshot'), true)
   assert.equal(isAllowedBridgeApiPath('/v1/input'), true)
+  assert.equal(isAllowedBridgeApiPath('/v1/input-guard'), true)
   assert.equal(isAllowedBridgeApiPath('/api/delete-everything'), false)
   assert.equal(testVerdict([{ passed: true }]), 'PASS')
   assert.equal(testVerdict([{ passed: false }]), 'FAIL')

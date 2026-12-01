@@ -228,6 +228,7 @@ public final class BridgeHttpServer {
         Object code = result.get("code");
         if ("UNAUTHORIZED".equals(code)) return 401;
         if ("NOT_FOUND".equals(code)) return 404;
+        if ("MANUAL_TAKEOVER_ACTIVE".equals(code)) return 409;
         if ("NOT_IN_WORLD".equals(code) || "BAD_REQUEST".equals(code)) return 400;
         return 500;
     }

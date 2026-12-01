@@ -12,6 +12,12 @@ Agent 可通过 `modcrafting_session` 更新当前阶段和推荐模块。启用
 
 会话绑定到包含 `pack.json` 的目录时，工作台会自动把 `workspaceKind` 识别为 `modpack`，显示整合包、发现、底座、桥接、改造和任务书面板。整合包成员工程里的构建、启动和配置操作不会把会话降级为单模组；匹配到已声明成员时还会同步 `activeMemberId`。创建会话或绑定新工作区时显式传入的 `workspaceKind` 仍然优先；已绑定整合包的会话打开包内成员路径时保留整合包。
 
+## 游戏控制与手动接管
+
+游戏和测试模块顶部有控制卡：显示 `ai`（AI 控制中）、`manual`（手动接管中）或 `off`（未启用）、最近一次 AI 操作及时间、暂停中的测试与已暂停秒数。卡片说明测试窗口在后台出现、不抢焦点，AI 模式下不捕获系统鼠标；游戏内按 F9，或在卡片上点“手动接管”/“交还 AI 控制”即可切换。
+
+按钮通过 `/api/action` 的 `{ operation: 'takeover', action: 'take' | 'release' }` 调用；status 只读，不产生协作事件。成功的 take/release 立即更新当前 `game.control`，并记录 `takeover.take` / `takeover.release` 事件。手动接管期间，浏览器和 Agent 启动测试会被 `MANUAL_TAKEOVER_ACTIVE` 拒绝；已运行的测试在下一个动作或快照前暂停，交还后继续。
+
 ## 成员工程切换
 
 整合包会话在上下文中显示成员选择器，选项来自 `/api/state` 的 `workspaceMembers`（成员 ID、绝对路径、角色，以及可用的 `modId`/`targetId`）。选择成员会调用浏览器的 `select_member` 动作：`projectPath` 移到该成员目录，`activeMemberId` 同步更新，工作区仍是原来那个整合包，整合包面板不会消失。已结束或只读会话的选择器不可用；单个模组工作区没有成员列表。
@@ -24,7 +30,7 @@ Agent 走同一条行为：对 `modcrafting_session` 执行 `update` 并传入 `
 
 ## 协作事件
 
-工作台和 Agent 共用一个按会话隔离的事件流（内存保存最近 100 条，来源标记为 `agent`、`browser` 或 `system`）。只有成功的写操作会进入事件流：浏览器侧包括保存、构建、启动、停止、测试、整合包动作、改造和成员切换；Agent 侧由 MCP 工具包装层记录，路径型创作工具通过工作区路径映射回所属会话。读取、导航和失败调用不产生事件。
+工作台和 Agent 共用一个按会话隔离的事件流（内存保存最近 100 条，来源标记为 `agent`、`browser` 或 `system`）。只有成功的写操作会进入事件流：浏览器侧包括保存、构建、启动、停止、测试、控制权切换、整合包动作、改造和成员切换；Agent 侧由 MCP 工具包装层记录（`minecraft_control` 的 take/release 记为控制权切换，status 不记录），路径型创作工具通过工作区路径映射回所属会话。读取、导航和失败调用不产生事件。
 
 事件显示在“协作”面板，也随 `modcrafting_session` 的 `read`/`resume`/`update` 返回给 Agent。事件只是协作提示，不替代各面板的 revision 校验。
 

@@ -8,15 +8,22 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.text.Text;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 /**
- * In-game hint for {@link InputGuard}.
- * <p>
- * Only renders a small, slowly blinking "当前AI操控中，请勿随意操作" hint at the
- * bottom-right corner while AI is controlling. Nothing is drawn when AI is
- * not active. The previous tip card and manual-control toggle have been
- * removed per UX requirements.
+ * Prominent control banner for {@link InputGuard}, drawn in-world and over
+ * every screen.
+ *
+ * <p>The banner is the user-visible proof that the AI is really driving the
+ * game. It also explains that the window may stay in the background and that
+ * F9 toggles manual takeover. Nothing is drawn while the guard is off.
  */
 public final class InputGuardHud {
+    private static final int AI_COLOR = 0xFF4A90D9;
+    private static final int MANUAL_COLOR = 0xFFFFB300;
+    private static final int TEXT_COLOR = 0xFFF0F2F5;
 
     private InputGuardHud() {}
 
@@ -39,72 +46,80 @@ public final class InputGuardHud {
 
     private static void render(DrawContext context, MinecraftClient client) {
         if (client == null || client.getWindow() == null) return;
-
-        // AI 不操控时完全不绘制任何提示
-        if (!InputGuard.isActive()) {
-            // 仍绘制 Agent 点击高亮（独立于 InputGuard 状态，残留淡出）
-            drawClickHighlight(context, client);
-            return;
+        if (InputGuard.isActive()) {
+            drawControlBanner(context, client);
         }
-
-        int sw = client.getWindow().getScaledWidth();
-        int sh = client.getWindow().getScaledHeight();
-
-        // 右下角闪动小字警告
-        drawAiControllingHint(context, client, sw, sh);
-
-        // Agent 点击高亮
+        // The Agent click highlight fades independently of the banner.
         drawClickHighlight(context, client);
     }
 
-    /**
-     * 屏幕右下角缓慢闪动的"当前AI操控中，请勿随意操作"小字提示。
-     * 闪动周期 2 秒，alpha 在 0.4 ~ 0.9 之间正弦波动。
-     */
-    private static void drawAiControllingHint(DrawContext context, MinecraftClient client, int sw, int sh) {
-        String label = "当前AI操控中，请勿随意操作";
-        int textW = client.textRenderer.getWidth(label);
-        int x = sw - textW - 12;
-        int y = sh - 12;
+    /** Top-left banner: mode, last AI action and the F9 hint. */
+    private static void drawControlBanner(DrawContext context, MinecraftClient client) {
+        boolean manual = InputGuard.isManual();
+        int accent = manual ? MANUAL_COLOR : AI_COLOR;
+        List<Text> lines = new ArrayList<>();
+        lines.add(Text.translatable(manual
+                ? "hud.modcrafting_observer.manual_title"
+                : "hud.modcrafting_observer.ai_title"));
+        if (!manual) {
+            Map<String, Object> activity = AiActivity.snapshot();
+            if (activity != null && activity.get("at") instanceof Number at) {
+                long seconds = Math.max(0, (System.currentTimeMillis() - at.longValue()) / 1000);
+                lines.add(Text.translatable(
+                        "hud.modcrafting_observer.ai_last",
+                        String.valueOf(activity.get("label")),
+                        seconds));
+            }
+        }
+        lines.add(Text.translatable(manual
+                ? "hud.modcrafting_observer.manual_hint"
+                : "hud.modcrafting_observer.ai_hint"));
 
-        long t = System.currentTimeMillis();
-        // 周期 2000ms，alpha 范围 0.4~0.9
-        float sine = (float) Math.sin(t * Math.PI / 1000.0);
-        float alpha = 0.65f + 0.25f * sine;
-        int a = (int) (alpha * 255) & 0xFF;
-        int color = (a << 24) | 0xFFF0F2F5;
-
-        context.drawTextWithShadow(client.textRenderer, Text.literal(label), x, y - 8, color);
+        var tr = client.textRenderer;
+        int pad = 8;
+        int x = 8;
+        int y = 8;
+        int lineHeight = tr.fontHeight + 2;
+        int width = 0;
+        for (Text line : lines) width = Math.max(width, tr.getWidth(line));
+        int boxWidth = width + pad * 2;
+        int boxHeight = pad * 2 + lines.size() * lineHeight;
+        context.fill(x, y, x + boxWidth, y + boxHeight, 0xA0000000);
+        context.fill(x, y, x + 4, y + boxHeight, accent);
+        // 1px border, drawn with fills so the banner reads on any background.
+        context.fill(x, y, x + boxWidth, y + 1, accent);
+        context.fill(x, y + boxHeight - 1, x + boxWidth, y + boxHeight, accent);
+        context.fill(x + boxWidth - 1, y, x + boxWidth, y + boxHeight, accent);
+        int textY = y + pad;
+        for (int index = 0; index < lines.size(); index++) {
+            context.drawTextWithShadow(tr, lines.get(index), x + pad, textY, index == 0 ? accent : TEXT_COLOR);
+            textY += lineHeight;
+        }
     }
 
-    /** 绘制 Agent 点击按钮的柔和高亮边框（500ms 淡出）。
-     *  仅 GUI Screen 内的点击有高亮；世界内操控（移动/视角/攻击等）不记录高亮。 */
+    /** Soft highlight (500ms fade) for Agent GUI clicks; world actions are not highlighted. */
     private static void drawClickHighlight(DrawContext context, MinecraftClient client) {
         InputActions.ClickHighlight hl = InputActions.getLastClickHighlight();
         if (hl == null || hl.isExpired()) return;
 
-        // 柔和蓝色边框，与 AI 自测主题色一致 (0xFF4A90D9)
-        int border = 0xFF4A90D9;
+        int border = AI_COLOR;
         int x = (int) hl.x;
         int y = (int) hl.y;
         int w = (int) hl.width;
         int h = (int) hl.height;
 
-        // 2px 边框
-        context.fill(x - 1, y - 1, x + w + 1, y + 1, border);             // 上
-        context.fill(x - 1, y + h - 1, x + w + 1, y + h + 1, border);     // 下
-        context.fill(x - 1, y, x + 1, y + h, border);                     // 左
-        context.fill(x + w - 1, y, x + w + 1, y + h, border);             // 右
+        context.fill(x - 1, y - 1, x + w + 1, y + 1, border);
+        context.fill(x - 1, y + h - 1, x + w + 1, y + h + 1, border);
+        context.fill(x - 1, y, x + 1, y + h, border);
+        context.fill(x + w - 1, y, x + w + 1, y + h, border);
     }
 
     private static void tick(MinecraftClient client) {
         if (!InputGuard.isActive() || client == null || client.getWindow() == null) {
             return;
         }
-
-        // Keep cursor free while AI is controlling so player can still move cursor
-        // for any in-world hover detection. Mixins block camera / keybinds / mouse
-        // buttons for gameplay.
+        // Keep the cursor free while AI is controlling: the OS cursor must never
+        // be captured by the test window.
         if (InputGuard.isLocked() && client.currentScreen == null && client.mouse.isCursorLocked()) {
             client.mouse.unlockCursor();
         }

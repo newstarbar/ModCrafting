@@ -2,7 +2,7 @@ import { FABRIC_TARGET, GAME_TEST_WORLD, pointerValue, validateGameTestSpec, typ
 import { acceptanceVerdict, createAcceptanceReport, type AcceptanceReport } from './acceptance.ts'
 
 export const SUPPORTED_GAME_ASSERTIONS = ['inventory_contains', 'block_equals', 'entity_exists', 'entity_attribute', 'entity_name', 'entity_team', 'snapshot_value', 'snapshot_changed'] as const
-export type GameTestCode = 'INVALID_SPEC' | 'CAPABILITY_UNAVAILABLE' | 'EVIDENCE_MISSING' | 'ENVIRONMENT_UNAVAILABLE' | 'CLEANUP_FAILED' | 'ASSERTION_FAILED' | 'OK'
+export type GameTestCode = 'INVALID_SPEC' | 'CAPABILITY_UNAVAILABLE' | 'EVIDENCE_MISSING' | 'ENVIRONMENT_UNAVAILABLE' | 'CLEANUP_FAILED' | 'ASSERTION_FAILED' | 'MANUAL_TAKEOVER_TIMEOUT' | 'OK'
 /** Explains why a live test cannot produce trustworthy evidence, before any job or game action starts. */
 export function unsupportedGameTestEvidence(spec: { assertions: Array<{ type: string; source?: string; tag?: string }> }): string[] {
   const reasons: string[] = []
@@ -20,6 +20,8 @@ export interface GameTestAdapter {
   snapshot(spec: GameTestSpec): Promise<BridgeResult>
   action(action: GameAction): Promise<BridgeResult>
   cancelled?(): boolean
+  /** Reason the test aborted in a way that must also skip cleanup (e.g. manual takeover). */
+  aborted?(): string | undefined
 }
 type Evidence = { assertion: GameAssertion; passed: boolean; code: GameTestCode; detail: string }
 const record = (value: unknown): value is Snapshot => Boolean(value && typeof value === 'object' && !Array.isArray(value))
@@ -131,7 +133,11 @@ export async function executeGameTest(raw: unknown, adapter: GameTestAdapter, ve
     report.code = (error as { testCode?: GameTestCode }).testCode || 'ENVIRONMENT_UNAVAILABLE'
     report.reason = (error as Error).message || 'Observer/action unavailable'
   } finally {
-    if (safeWorld) {
+    const aborted = adapter.aborted?.()
+    if (aborted) {
+      // The user holds manual control: cleanup must never fight them for input.
+      report.cleanup.reason = aborted
+    } else if (safeWorld) {
       report.cleanup.attempted = true
       try {
         // Recheck the dedicated world before any cleanup command; never act in a newly switched real world.

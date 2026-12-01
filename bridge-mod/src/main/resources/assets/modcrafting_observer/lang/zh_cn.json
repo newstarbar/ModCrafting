@@ -1,4 +1,12 @@
 {
   "key.modcrafting_observer.send_to_ai": "发送给AI",
-  "category.modcrafting_observer": "ModCrafting"
+  "category.modcrafting_observer": "ModCrafting",
+  "hud.modcrafting_observer.ai_title": "AI 正在真实操控游戏界面",
+  "hud.modcrafting_observer.ai_last": "最近操作：%s · %ss前",
+  "hud.modcrafting_observer.ai_hint": "F9 手动接管 · 窗口可在后台运行",
+  "hud.modcrafting_observer.manual_title": "手动接管中 · AI 已暂停",
+  "hud.modcrafting_observer.manual_hint": "F9 交还 AI 控制 · 浏览器/MCP 也可交还",
+  "hud.modcrafting_observer.toggle_off": "AI 控制尚未启用",
+  "hud.modcrafting_observer.toggled_manual": "已手动接管 · AI 已暂停",
+  "hud.modcrafting_observer.toggled_ai": "已交还 AI 控制"
 }

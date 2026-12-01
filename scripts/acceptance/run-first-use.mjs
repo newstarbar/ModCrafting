@@ -38,7 +38,13 @@ const transport = new Transport({ command: process.execPath, args: [path.join(pr
 const client = new Client({ name: 'modcrafting-cold-first-use', version: '1' }, { versionNegotiation: { mode: 'legacy' } }); client.onerror = () => {}
 const trace = [], jobs = [], summary = { ok: false, scope, execution: 'live', gameDirectoryPreparedByProduct: true, cases: [] }
 let sessionId
-async function call(name, args = {}) { const response = await client.callTool({ name, arguments: args }, { timeout: 20000 }); const value = response.structuredContent || JSON.parse(response.content.find((part) => part.type === 'text').text); trace.push({ name, arguments: args, result: value }); return value }
+async function call(name, args = {}) {
+  const response = await client.callTool({ name, arguments: args }, { timeout: 20000 })
+  const text = response.content?.find((part) => part.type === 'text')?.text
+  let value
+  try { value = response.structuredContent || JSON.parse(text) } catch { value = { ok: false, error: text || 'Tool returned no structured content' } }
+  trace.push({ name, arguments: args, result: value }); return value
+}
 async function settled(id) { return poll(async () => { const value = await call('fabric_job_status', { sessionId, jobId: id }); return value.status === 'completed' || value.status === 'failed' || value.status === 'stopped' || value.status === 'interrupted' ? value : undefined }, id) }
 let instance
 console.log(JSON.stringify({ step: 'cold-first-use-start', scope }))
@@ -48,8 +54,12 @@ try {
   sessionId = (await call('modcrafting_session', { action: 'create', name: '空目录首次启动' })).session.sessionId
   const environment = await call('modcrafting_environment_status'); assert.equal(environment.java.ok, true)
   assert.equal(environment.observer.bundled, true); summary.observer = environment.observer; summary.version = environment.version
-  for (const [kind, query] of [['item', 'iron_ingot'], ['block', 'stone'], ['block', 'air']]) assert.equal((await call('minecraft_data_lookup', { kind, query })).ok, true)
   const created = await call('fabric_project_scaffold', { projectPath: project, modId: 'iron_ticket', modName: 'Iron Ticket' }); assert.equal(created.project.valid, true)
+  // Knowledge data is project-scoped by contract: publish the prepared index into
+  // this fresh workspace before asking the product to look data up for its version.
+  await mkdir(path.join(project, '.modcrafting/knowledge/minecraft-data/1.21.4'), { recursive: true })
+  await copyFile(path.join(assetInput, '1.21.4/index.json'), path.join(project, '.modcrafting/knowledge/minecraft-data/1.21.4/index.json'))
+  for (const [kind, query] of [['item', 'iron_ingot'], ['block', 'stone'], ['block', 'air']]) assert.equal((await call('minecraft_data_lookup', { kind, query, projectPath: project })).ok, true)
   await call('modcrafting_session', { action: 'update', sessionId, projectPath: project, phase: '正在准备工程', currentModule: 'build', recommendedModules: ['build'] })
   assert.equal((await call('fabric_project_inspect', { projectPath: project })).project.modId, 'iron_ticket')
   await cp(path.join(root, 'examples/iron-ticket/src'), path.join(project, 'src'), { recursive: true })
@@ -77,6 +87,14 @@ try {
   const owner = JSON.parse(await readFile(path.join(game, 'saves', 'ModCrafting Test World', '.modcrafting-owner.json'), 'utf8'))
   assert.equal(owner.sessionId, sessionId); summary.emptyStartOptionsApplied = true; summary.sessionWorldOwner = owner.sessionId
   const first = await settled(firstTest.jobId); assert.equal(first.result?.verdict, 'PASS', JSON.stringify(first)); assert.equal(first.result?.cleanup.failed, false); summary.cases.push({ id: 'cold_start_waits_for_world', verdict: first.result.verdict, reportPath: first.result.reportPath })
+  const controlStatus = await call('minecraft_control', { sessionId, instanceId: instance.instanceId, action: 'status' })
+  assert.equal(controlStatus.control.mode, 'ai'); assert.equal(controlStatus.control.reachable, true)
+  const taken = await call('minecraft_control', { sessionId, instanceId: instance.instanceId, action: 'take' }); assert.equal(taken.control.mode, 'manual')
+  const blockedInput = await call('minecraft_input', { sessionId, instanceId: instance.instanceId, action: 'key_press', args: { key: 'key.jump' } }); assert.equal(blockedInput.code, 'MANUAL_TAKEOVER_ACTIVE')
+  const blockedCommand = await call('minecraft_command', { sessionId, instanceId: instance.instanceId, command: 'say manual_takeover_probe' }); assert.equal(blockedCommand.code, 'MANUAL_TAKEOVER_ACTIVE')
+  const blockedTest = await call('minecraft_test_start', { sessionId, instanceId: instance.instanceId, spec: { ...spec, id: 'manual_takeover_should_refuse' } }); assert.equal(blockedTest.code, 'MANUAL_TAKEOVER_ACTIVE'); assert.equal(blockedTest.verdict, 'INCONCLUSIVE')
+  const released = await call('minecraft_control', { sessionId, instanceId: instance.instanceId, action: 'release' }); assert.equal(released.control.mode, 'ai')
+  summary.control = { initial: controlStatus.control, taken: taken.control, blockedInput: blockedInput.code, blockedCommand: blockedCommand.code, blockedTest: blockedTest.code, released: released.control }
   for (const [id, modify, verdict] of [
     ['no_use_control', value => { value.actions = [{ type: 'wait', ms: 500 }]; value.assertions = [value.assertions[0]] }, 'FAIL'],
     ['use_once', () => {}, 'PASS'],

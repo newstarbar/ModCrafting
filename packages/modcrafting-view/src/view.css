@@ -114,3 +114,8 @@
 .context-member{display:grid;gap:4px;margin-top:10px;font-size:11px}
 .context-member span{color:var(--text-secondary);text-transform:uppercase;letter-spacing:.06em}
 .context-member select{width:100%;font-size:12px;padding:6px 8px}
+.control-panel{display:grid;gap:8px}
+.control-mode{display:inline-flex;align-items:center;gap:6px;font:600 12px var(--font-mono);padding:3px 10px;border-radius:999px;border:1px solid transparent}
+.control-mode.control-ai{color:#a8c8ff;background:rgba(74,144,217,.18);border-color:rgba(74,144,217,.55)}
+.control-mode.control-manual{color:#ffd27a;background:rgba(255,179,0,.16);border-color:rgba(255,179,0,.55)}
+.control-mode.control-off{color:var(--text-secondary);background:rgba(255,255,255,.05);border-color:var(--border)}

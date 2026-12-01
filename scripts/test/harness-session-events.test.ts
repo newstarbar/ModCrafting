@@ -53,6 +53,16 @@ test('A member switch through the session tool names the member in the feed', ()
   assert.match(h.calls[0].input.summary, /bridge/)
 })
 
+test('Agent takeover changes are recorded while status reads stay out of the feed', () => {
+  const h = harness()
+  recordAgentEvent(h.runtime, 'minecraft_control', { sessionId: 'project-session', action: 'take' }, { structuredContent: { ok: true } })
+  recordAgentEvent(h.runtime, 'minecraft_control', { sessionId: 'project-session', action: 'status' }, { structuredContent: { ok: true } })
+  recordAgentEvent(h.runtime, 'minecraft_control', { sessionId: 'project-session', action: 'release' }, { structuredContent: { ok: true } })
+  assert.equal(h.calls.length, 2)
+  assert.deepEqual(h.calls.map((call) => call.input.operation), ['take', 'release'])
+  assert.match(h.calls[0].input.summary, /控制权/)
+})
+
 test('Session creation uses the returned id, and nested pack paths resolve to the pack session', () => {
   const h = harness()
   recordAgentEvent(h.runtime, 'modcrafting_session', { action: 'create' }, { structuredContent: { session: { sessionId: 'created-session' } } })

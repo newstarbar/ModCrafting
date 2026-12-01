@@ -71,6 +71,9 @@ public final class GameTestApi {
     }
 
     public static Map<String, Object> command(String command) {
+        if (InputGuard.isManual()) {
+            return error("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
+        }
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null || client.getServer() == null) {
             return error("NOT_IN_INTEGRATED_WORLD", "需要已进入单人集成服务器世界");
@@ -106,7 +109,11 @@ public final class GameTestApi {
             future.complete(out);
         });
         try {
-            return future.get(SERVER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            Map<String, Object> result = future.get(SERVER_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            if (Boolean.TRUE.equals(result.get("ok"))) {
+                AiActivity.record("命令 " + normalized);
+            }
+            return result;
         } catch (Exception error) {
             return error("COMMAND_TIMEOUT", "等待服务端命令结果超时: " + error.getMessage());
         }

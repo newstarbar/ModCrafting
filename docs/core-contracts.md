@@ -23,6 +23,7 @@
 | 测试配置 | getTestProfile、setTestProfile | 版本化 TestProfile；默认仅写当前 session，显式选择后才写工程默认 |
 | 构建 | runtime.startBuild(projectPath, task?, sessionId) | session 所有的 jobId；同工程排队、跨进程互斥 |
 | 游戏运行与状态 | runClient、runtimeStatus、stopClient(sessionId) | session 专属实例、配置快照、准备 job；GameRuntimeStatus |
+| 游戏控制 | control(status/take/release)、assertNoManualTakeover、Observer `/v1/input-guard` | ai/manual/off；GameControlState；manual 下 AI 写入为 MANUAL_TAKEOVER_ACTIVE；F9、工作台、MCP 同一状态 |
 | 游戏观察与控制 | snapshot、entityQuery、widgets、entityNbt、command、input | BridgeResult；compact snapshot 默认省略配方/trace/物品指纹；只使用本地 Observer 的允许路径 |
 | 截图 | runtime.screenshot(instanceId?, sessionId?)；MCP minecraft_screenshot | 默认 BridgeResult.data.path + 元数据；inline=true 才返回 base64；不是自动 PASS |
 | 确定性测试 | startTest(spec, instanceId?, sessionId) | 先解析实例/工程目标，再等该会话实例 canRunTests；目标没有 Observer 时以 `TARGET_RUNTIME_UNAVAILABLE` 失败，绝不回退到 1.21.4；jobId、scenarioId、按 session 保存的报告 |
@@ -30,7 +31,7 @@
 | 可选视图状态 | runtime.state() | CoreRuntimeState，contractVersion=1，jobs、instances、最近 100 条协作事件与整合包成员；浏览器层另附 `revisions` 指纹 |
 | 成员切换 | selectMember、workspaceMembers、updateSession(activeMemberId) | `projectPath` 移到成员目录，`activeMemberId` 更新，`workspacePath`/`workspaceKind` 保持整合包；未知成员为 MEMBER_NOT_FOUND |
 
-当前插件注册 43 个工具。`modcrafting_session` 创建、恢复、更新展示意图并结束会话，响应携带整合包成员与协作事件；`modcrafting_test_profile` 读取/写入测试配置；`minecraft_test_template` 返回可用的 GameTestSpec 和真实输入 Schema；`modcrafting_targets` 以只读方式返回可构建的加载器 × Minecraft 版本矩阵、每个单元格的证据等级，以及单个目标的映射/Java 级别/资源目录解析结果；`modcrafting_toolchain` 读取/扫描/保存/清除 JDK 21 选择；`minecraft_snapshot` 默认返回精简观测，`minecraft_entity_query`/`minecraft_widgets`/`minecraft_entity_nbt` 提供定向读取；`minecraft_log_read` 分页读取长日志；`minecraft_screenshot` 默认只返回路径。`fabric_texture_workspace` 为 AI 物品贴图提供提示词包、PNG 导入、MC 像素化、质检、候选、revision 保存与内容绑定；它不调用任何图像模型。`fabric_gui_texture_workspace` 管理 GUI/HUD 纹理（PR #5 集成）。`fabric_voxel_workspace` 为 AI 3D 体素模型提供模板、校验、ASCII 预览与 revision 保存；宿主 Agent 只写紧凑的语义 DSL，编译全部在插件内确定性完成。`minecraft_build_studio` 通过随包建筑工作室组件打开/提交/应用结构，要求组件存在且测试世界就绪；`apply` 默认使用不早于当前导入的最近一次游戏内 commit（outbox，Core 复制前校验 manifest sha256），传入 `structurePath` 时改用指定文件。浏览器工作台没有建筑面板，空间预览在 Minecraft 中完成。构建、游戏、状态、停止、测试与报告访问都要求并校验 sessionId；省略实例时只在当前会话中选择，不再使用全局最近实例。响应继续包含 structuredContent 及其 JSON 文本，沿用 [MCP 结构化结果规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content)。
+当前插件注册 44 个工具。`modcrafting_session` 创建、恢复、更新展示意图并结束会话，响应携带整合包成员与协作事件；`modcrafting_test_profile` 读取/写入测试配置；`minecraft_test_template` 返回可用的 GameTestSpec 和真实输入 Schema；`modcrafting_targets` 以只读方式返回可构建的加载器 × Minecraft 版本矩阵、每个单元格的证据等级，以及单个目标的映射/Java 级别/资源目录解析结果；`modcrafting_toolchain` 读取/扫描/保存/清除 JDK 21 选择；`minecraft_snapshot` 默认返回精简观测，`minecraft_entity_query`/`minecraft_widgets`/`minecraft_entity_nbt` 提供定向读取；`minecraft_log_read` 分页读取长日志；`minecraft_screenshot` 默认只返回路径；`minecraft_control` 读取或切换 AI / 手动控制（status / take / release），与游戏内 F9 和工作台按钮写入同一个 `/v1/input-guard` 状态。`fabric_texture_workspace` 为 AI 物品贴图提供提示词包、PNG 导入、MC 像素化、质检、候选、revision 保存与内容绑定；它不调用任何图像模型。`fabric_gui_texture_workspace` 管理 GUI/HUD 纹理（PR #5 集成）。`fabric_voxel_workspace` 为 AI 3D 体素模型提供模板、校验、ASCII 预览与 revision 保存；宿主 Agent 只写紧凑的语义 DSL，编译全部在插件内确定性完成。`minecraft_build_studio` 通过随包建筑工作室组件打开/提交/应用结构，要求组件存在且测试世界就绪；`apply` 默认使用不早于当前导入的最近一次游戏内 commit（outbox，Core 复制前校验 manifest sha256），传入 `structurePath` 时改用指定文件。浏览器工作台没有建筑面板，空间预览在 Minecraft 中完成。构建、游戏、状态、停止、测试与报告访问都要求并校验 sessionId；省略实例时只在当前会话中选择，不再使用全局最近实例。响应继续包含 structuredContent 及其 JSON 文本，沿用 [MCP 结构化结果规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content)。
 
 ## 贴图工作区
 
@@ -89,9 +90,23 @@ JobSnapshot 包含 id、kind、sessionId、status、startedAt、finishedAt、out
 
 BridgeResult 保留 ok、HTTP status、data 与 error；查询失败还应读取 Observer data.code。CoreError 的 code 可直接供调用者分类，无需根据自然语言日志猜测。
 
-GameRuntimeStatus 包含 instanceId、sessionId、projectPath、gameDirectory、jobId、preparationJobId、配置快照、bridgeReady、canRunTests、`target`、准备阶段/阻塞原因/当前界面和原始 Observer capabilities。`target` 给出 `{ id, runtimeTest: { state, reason?, requirement? } }`，与能力表同一份数据；目标缺少 `minecraft_version`、不在矩阵内或没有 Observer 时，`runtimeTest.state=blocked`，`canRunTests=false`，`startTest` 以 `TARGET_RUNTIME_UNAVAILABLE` 拒绝。桥接成功只代表通信正常；只有准备阶段 `test_ready`、`canRunTests=true` 且目标有可用运行时才允许测试。BridgeDiscovery 的端口/token 不进入公开状态或报告；每次动作重新读取指定实例的发现文件，停止实例不能继续控制。准备总时限 300 秒，失败报告具体阶段、原因和恢复建议。
+GameRuntimeStatus 包含 instanceId、sessionId、projectPath、gameDirectory、jobId、preparationJobId、配置快照、bridgeReady、canRunTests、`target`、`control`、准备阶段/阻塞原因/当前界面和原始 Observer capabilities。`control` 为 `{ mode, reachable, since?, lastAction?, pausedTest?, hint? }`；测试窗口默认后台创建、不抢焦点，准备阶段在 V2 握手后、首次 `/v2/test-preparation` 之前先 POST `/v1/input-guard {mode:'ai'}`，失败即准备失败（`activate_control`），不允许无保护运行测试。`target` 给出 `{ id, runtimeTest: { state, reason?, requirement? } }`，与能力表同一份数据；目标缺少 `minecraft_version`、不在矩阵内或没有 Observer 时，`runtimeTest.state=blocked`，`canRunTests=false`，`startTest` 以 `TARGET_RUNTIME_UNAVAILABLE` 拒绝。桥接成功只代表通信正常；只有准备阶段 `test_ready`、`canRunTests=true` 且目标有可用运行时才允许测试。BridgeDiscovery 的端口/token 不进入公开状态或报告；每次动作重新读取指定实例的发现文件，停止实例不能继续控制。准备总时限 300 秒，失败报告具体阶段、原因和恢复建议。
 
 startTest 在启动时固定当前 session 的实例，避免另一任务将动作/报告切换到其他游戏。复制存档来源只读；Core 复制到 session 专用目录并写入归属标记，Observer 只在该副本内设置游戏模式、难度与命令开关。运行时修改 profile 不覆盖 options.txt，下一次启动时才应用。
+
+## 游戏控制与手动接管
+
+Observer 的 `/v1/input-guard` 是唯一权威控制状态，三档模式：
+
+| mode | active | locked | 语义 |
+|---|---|---|---|
+| `ai` | true | true | AI 操控：屏蔽人类键鼠、滚动、输入法并取消 `lockCursor`，窗口可留在后台 |
+| `manual` | true | false | 用户手动接管：正常键鼠与光标，AI 写入被拒绝，测试在下一个动作/快照前暂停 |
+| `off` | false | false | 未启用（非测试客户端或尚未准备） |
+
+Core 的 `runtime.control('status'|'take'|'release')`、MCP `minecraft_control`、浏览器 takeover 动作与游戏内 F9 最终都写入同一状态；接管只要求桥接在运行，不要求 `test_ready`。manual 下 `input`、`command`、聊天/命令与 studio 变更方法在 Core 先拒绝（`MANUAL_TAKEOVER_ACTIVE`），Observer 兜底返回 HTTP 409；快照、截图、查询和 studio status 仍可用。`minecraft_test_start` 在启动前预检，manual 时返回 `MANUAL_TAKEOVER_ACTIVE` / INCONCLUSIVE。
+
+测试运行中切到 manual 时，job 在下一个动作或快照前暂停，交还后继续；默认上限 15 分钟（构造选项 `manualTakeoverLimitMs`）。超时以 `MANUAL_TAKEOVER_TIMEOUT` 结束并跳过 cleanup，避免与用户争抢操作。有暂停或超时的报告顶层附加 `manualTakeover: { pauses, pausedMs, timedOut, limitMs }`；`acceptance` 保持原严格结构。
 
 ## 场景、证据与能力
 
@@ -99,7 +114,7 @@ startTest 在启动时固定当前 session 的实例，避免另一任务将动�
 
 支持 inventory_contains、block_equals、entity_exists、entity_attribute、entity_name、entity_team、snapshot_value、snapshot_changed。实体属性断言使用 Observer 快照中的 health/maxHealth/attackDamage/movementSpeed；名称和队伍来自同一快照。live 标签过滤、HUD、command_result 与 trace 来源断言仍为能力不足。Observer 原始 capabilities 出现某字段，不表示 Core 已支持对应可信断言。
 
-PASS 需要有效断言、独立新鲜快照及完整清理；观测不匹配为 FAIL；能力/环境/证据不足及清理失败为 INCONCLUSIVE。有效场景缺实例时，MCP 为兼容保留 ENVIRONMENT_UNAVAILABLE / INCONCLUSIVE；Core 直接调用通过 CoreError 细分原因。MCP `minecraft_test_start` 会在启动游戏任务前拒绝 HUD、command_result、trace、live entity tag 和 visualOnly 断言，分别返回 CAPABILITY_UNAVAILABLE / MANUAL_ACCEPTANCE_REQUIRED；Core `startTest` 与 live Bench 仍会执行这些场景并生成带 unavailable 证据的 INCONCLUSIVE 报告，不能把这种报告当作 PASS。`minecraft_command` 对 `execute if` 条件不成立返回 ok=true、condition=false，避免把正常未命中误报为命令失败。截图由 `minecraft_screenshot` 提供，只是人工验收证据；默认不内嵌 base64。
+PASS 需要有效断言、独立新鲜快照及完整清理；观测不匹配为 FAIL；能力/环境/证据不足及清理失败为 INCONCLUSIVE。有效场景缺实例时，MCP 为兼容保留 ENVIRONMENT_UNAVAILABLE / INCONCLUSIVE；Core 直接调用通过 CoreError 细分原因。MCP `minecraft_test_start` 会在启动游戏任务前拒绝 HUD、command_result、trace、live entity tag 和 visualOnly 断言，分别返回 CAPABILITY_UNAVAILABLE / MANUAL_ACCEPTANCE_REQUIRED；Core `startTest` 与 live Bench 仍会执行这些场景并生成带 unavailable 证据的 INCONCLUSIVE 报告，不能把这种报告当作 PASS。`minecraft_command` 对 `execute if` 条件不成立返回 ok=true、condition=false，避免把正常未命中误报为命令失败。截图由 `minecraft_screenshot` 提供，只是人工验收证据；默认不内嵌 base64。手动接管暂停超时为 INCONCLUSIVE（`MANUAL_TAKEOVER_TIMEOUT`），cleanup 跳过并在报告注明。
 
 ## 会话与工作台隔离
 

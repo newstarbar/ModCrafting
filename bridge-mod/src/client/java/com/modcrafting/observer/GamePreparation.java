@@ -70,6 +70,11 @@ public final class GamePreparation {
         return status();
     }
 
+    /** True once the session-owned test world is ready; used for hints only, not authorization. */
+    public static boolean isReady() {
+        return ready;
+    }
+
     public static Map<String, Object> status() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
@@ -85,6 +90,8 @@ public final class GamePreparation {
     }
 
     public static void tick(MinecraftClient client) {
+        // Never drive the world while the user holds manual control.
+        if (InputGuard.isManual()) return;
         Screen screen = client.currentScreen;
         if (screen instanceof AccessibilityOnboardingScreen onboarding) {
             if (onboardingAttempts >= 2) {
