@@ -261,16 +261,17 @@ export interface RunDiscoveryInput {
   acceptedProjectIds?: readonly string[]
 }
 
+/** Format one actionable, registry-prefixed warning. */
+function registryWarning(registry: RegistryId, message: string, remediation: string | undefined, suffix: string): string {
+  return `${registry}: ${message.trim()}${remediation ? ` ${remediation.trim()}` : ''} ${suffix}`.trim()
+}
+
 /**
  * Preflight the selected registries, query each available one in parallel, then
  * merge by project key and rank once. A registry stops after its first query
  * error; a failure is a warning, never an exception, so one missing CurseForge
  * key must not make Modrinth results unreachable.
  */
-function registryWarning(registry: RegistryId, message: string, remediation: string | undefined, suffix: string): string {
-  return `${registry}: ${message.trim()}${remediation ? ` ${remediation.trim()}` : ''} ${suffix}`.trim()
-}
-
 export async function runDiscovery(reader: RegistryReader, input: RunDiscoveryInput): Promise<DiscoverResult> {
   const requested: RegistryId[] = [...new Set<RegistryId>(input.registries ?? DEFAULT_REGISTRIES)]
   const queries = buildSearchQueries(input.intent, input.target)

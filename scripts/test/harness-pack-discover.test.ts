@@ -243,17 +243,52 @@ test('a failing registry stops after the first query while the other finishes', 
 
 test('registry completion order does not change the ranked result', async () => {
   const projects = [quests, questHelper, sodium]
-  const makeReader = (delays: Record<'modrinth' | 'curseforge', number>): RegistryReader => ({
+  const makeReader = (delays: Record<'modrinth' | 'curseforge', number>, completed: string[]): RegistryReader => ({
     search: async ({ registry }) => {
       await new Promise((resolve) => setTimeout(resolve, delays[registry]))
+      completed.push(registry)
       return projects.filter((entry) => entry.registry === registry)
     },
     versions: async () => [],
     project: async () => { throw new Error('unused') }
   })
-  const first = await runDiscovery(makeReader({ modrinth: 5, curseforge: 1 }), { intent, target, limit: 10 })
-  const second = await runDiscovery(makeReader({ modrinth: 1, curseforge: 5 }), { intent, target, limit: 10 })
+  const firstOrder: string[] = []
+  const secondOrder: string[] = []
+  const first = await runDiscovery(makeReader({ modrinth: 5, curseforge: 1 }, firstOrder), { intent, target, limit: 10 })
+  const second = await runDiscovery(makeReader({ modrinth: 1, curseforge: 5 }, secondOrder), { intent, target, limit: 10 })
   const keys = (result: Awaited<ReturnType<typeof runDiscovery>>) =>
     result.candidates.map((candidate) => `${candidate.registry}:${candidate.projectId}`)
+  assert.notDeepEqual(firstOrder, secondOrder, 'the two runs must finish in different registry orders')
   assert.deepEqual(keys(first), keys(second))
+})
+
+test('warnings follow requested registry order and duplicate registries are deduped', async () => {
+  const searched: string[] = []
+  const reader: RegistryReader = {
+    capabilities: () => ({
+      modrinth: { ready: false, cached: false, code: 'REGISTRY_ENDPOINT_INVALID', message: 'Modrinth API 基址无效。', remediation: '检查环境变量 MODCRAFTING_MODRINTH_API。' },
+      curseforge: { ready: false, cached: false, code: 'REGISTRY_MISSING_KEY', message: 'CurseForge 检索需要 API Key。', remediation: '设置环境变量 MODCRAFTING_CURSEFORGE_API_KEY。' }
+    }),
+    search: async ({ registry }) => { searched.push(registry); return [] },
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  }
+  const result = await runDiscovery(reader, { intent, target, registries: ['curseforge', 'modrinth', 'curseforge'], limit: 5 })
+  assert.deepEqual(searched, [], 'unavailable registries are never queried')
+  assert.equal(result.warnings.length, 2, 'a duplicated registry must not produce a duplicated warning')
+  assert.match(result.warnings[0], /^curseforge:/)
+  assert.match(result.warnings[1], /^modrinth:/)
+})
+
+test('an empty registry list returns a usable result with no warnings', async () => {
+  const searched: string[] = []
+  const reader: RegistryReader = {
+    search: async ({ registry }) => { searched.push(registry); return [] },
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  }
+  const result = await runDiscovery(reader, { intent, target, registries: [], limit: 5 })
+  assert.deepEqual(searched, [])
+  assert.deepEqual(result.warnings, [])
+  assert.deepEqual(result.candidates, [])
 })
