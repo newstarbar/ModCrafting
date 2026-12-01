@@ -9,7 +9,7 @@ import type { LoaderId } from './version/schema.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
-import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
+import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
 import { loadWorkspace, memberAbsPath, pathKey, samePath } from './workspace.ts'
@@ -229,6 +229,11 @@ export class FabricRuntime {
   private compatibilitySessionId?: string
   private preparations = new Map<string, ReturnType<typeof prepareAssets>>()
   private preparationState = new Map<string, { phase: string; blockedReason?: string; screen?: Record<string, unknown> }>()
+  // The authoritative control mode lives in the Observer input guard; these
+  // mirror the last read for fast failures and for status when the bridge dies.
+  private controlStates = new Map<string, { mode: GameControlMode; since?: number; lastAction?: { label: string; at: number } }>()
+  private pausedTests = new Map<string, { jobId: string; pauses: number; since: number }>()
+  private manualTakeoverLimitMs: number
   // Collaboration feed: in-memory and capped. It describes what happened during
   // this backend's lifetime; files and session metadata remain the durable truth.
   private sessionEvents = new Map<string, SessionEvent[]>()
@@ -241,9 +246,10 @@ export class FabricRuntime {
   readonly paths: RuntimePaths
   readonly version: string
   get backendId(): string { return this.sessions.backendId }
-  constructor(options: { paths: RuntimePaths; version: string; observer?: BundledObserver; builder?: BundledBuilder; scaffoldIncludesWrapper?: boolean; toolchain?: ToolchainProvider }) {
+  constructor(options: { paths: RuntimePaths; version: string; observer?: BundledObserver; builder?: BundledBuilder; scaffoldIncludesWrapper?: boolean; toolchain?: ToolchainProvider; manualTakeoverLimitMs?: number }) {
     this.paths = options.paths; this.version = options.version; this.observer = options.observer; this.builder = options.builder; this.scaffoldIncludesWrapper = Boolean(options.scaffoldIncludesWrapper); this.toolchainProvider = options.toolchain ?? new SystemToolchainProvider(options.paths.dataRoot)
     this.sessions = new SessionRegistry(options.paths.dataRoot)
+    this.manualTakeoverLimitMs = options.manualTakeoverLimitMs ?? 15 * 60_000
   }
   studioInfo() {
     return this.builder ? { bundled: true, version: this.builder.version, protocol: this.builder.protocol } : { bundled: false }
@@ -693,6 +699,7 @@ export class FabricRuntime {
   }
   async studioOpen(input: { buildId: string; structurePath: string; force?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    await this.assertAiControl(current)
     await this.requireGameReady(current, sessionId)
     return this.withStudio(async () => {
       assertBuildId(input.buildId)
@@ -703,6 +710,7 @@ export class FabricRuntime {
   }
   async studioCommit(buildId: string, id?: string, requestedSessionId?: string): Promise<StudioResult & { outbox?: StudioOutbox | null }> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    await this.assertAiControl(current)
     return this.withStudio(async () => {
       assertBuildId(buildId)
       const discovery = this.studioDiscovery(current)
@@ -712,6 +720,7 @@ export class FabricRuntime {
   }
   async studioApply(input: { buildId: string; structurePath?: string; x: number; y: number; z: number; force?: boolean; teleport?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult & { fromCommit?: boolean }> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    await this.assertAiControl(current)
     await this.requireGameReady(current, sessionId)
     return this.withStudio(async () => {
       assertBuildId(input.buildId)
@@ -726,14 +735,17 @@ export class FabricRuntime {
   }
   async studioUndo(token?: string, id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    await this.assertAiControl(current)
     return this.withStudio(async () => studioRequest(this.studioDiscovery(current), 'POST', '/v1/studio/undo', token ? { token } : {}))
   }
   async studioExit(id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    await this.assertAiControl(current)
     return this.withStudio(async () => studioRequest(this.studioDiscovery(current), 'POST', '/v1/studio/exit', {}))
   }
   async studioClear(buildId?: string, force = false, id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    await this.assertAiControl(current)
     return this.withStudio(async () => {
       if (buildId) assertBuildId(buildId)
       return studioRequest(this.studioDiscovery(current), 'POST', '/v1/studio/clear', { buildId, force })
@@ -758,6 +770,59 @@ export class FabricRuntime {
     const capabilities = await bridgeRequest(discovery, 'GET', '/v2/capabilities')
     if (!capabilities.ok || capabilities.data.protocolVersion !== 2) throw new CoreError(capabilities.status === 404 ? 'OBSERVER_UPDATE_REQUIRED' : 'OBSERVER_UNAVAILABLE', capabilities.status === 404 ? '游戏测试组件版本不匹配，请停止并用新版插件重新启动。不要探测旧接口。' : '游戏测试连接尚未就绪，请先查看启动状态。')
     return discovery
+  }
+  /** Normalize a guard response and cache it; the returned state is the public contract. */
+  private recordControl(current: GameInstance, data: Record<string, unknown> | undefined): GameControlState {
+    const cached = this.controlStates.get(current.instanceId)
+    const raw = data?.mode
+    const mode: GameControlMode = raw === 'ai' || raw === 'manual' || raw === 'off' ? raw : cached?.mode ?? 'off'
+    const since = typeof data?.since === 'number' ? data.since : undefined
+    const action = data?.lastAction && typeof data.lastAction === 'object' ? data.lastAction as Record<string, unknown> : undefined
+    const lastAction = action && typeof action.label === 'string' && typeof action.at === 'number' ? { label: action.label, at: action.at } : undefined
+    this.controlStates.set(current.instanceId, { mode, ...(since !== undefined ? { since } : {}), ...(lastAction ? { lastAction } : {}) })
+    const paused = this.pausedTests.get(current.instanceId)
+    return { mode, reachable: true, ...(since !== undefined ? { since } : {}), ...(lastAction ? { lastAction } : {}), ...(paused ? { pausedTest: { ...paused } } : {}) }
+  }
+  /** Read-only control status. A dead bridge falls back to the cached mode. */
+  private async readControl(current: GameInstance, discovery?: BridgeDiscovery): Promise<GameControlState> {
+    try {
+      const response = await bridgeRequest(discovery ?? this.discovery(current), 'GET', '/v1/input-guard')
+      if (response.ok && response.data && typeof response.data === 'object') return this.recordControl(current, response.data)
+    } catch { /* bridge went away; fall through to the cached state */ }
+    const cached = this.controlStates.get(current.instanceId)
+    const paused = this.pausedTests.get(current.instanceId)
+    return { mode: cached?.mode ?? 'off', reachable: false, ...(cached?.since !== undefined ? { since: cached.since } : {}), ...(cached?.lastAction ? { lastAction: cached.lastAction } : {}), ...(paused ? { pausedTest: { ...paused } } : {}), hint: '无法读取游戏控制状态；游戏可能已退出。' }
+  }
+  private cachedControl(current: GameInstance): GameControlState {
+    const cached = this.controlStates.get(current.instanceId)
+    const paused = this.pausedTests.get(current.instanceId)
+    return { mode: cached?.mode ?? 'off', reachable: false, ...(cached?.since !== undefined ? { since: cached.since } : {}), ...(cached?.lastAction ? { lastAction: cached.lastAction } : {}), ...(paused ? { pausedTest: { ...paused } } : {}) }
+  }
+  /** Refuse AI writes while the user holds manual control (cached fast path + fresh read). */
+  private async assertAiControl(current: GameInstance, discovery?: BridgeDiscovery): Promise<void> {
+    if (this.controlStates.get(current.instanceId)?.mode === 'manual' || (await this.readControl(current, discovery)).mode === 'manual') {
+      throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
+    }
+  }
+  private translateControlRefusal(current: GameInstance, response: BridgeResult): BridgeResult {
+    if (!response.ok && response.data?.code === 'MANUAL_TAKEOVER_ACTIVE') {
+      this.controlStates.set(current.instanceId, { mode: 'manual', since: Date.now() })
+      throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
+    }
+    return response
+  }
+  /** Read or change the game control mode. Takeover works whenever the bridge is up, not only at test_ready. */
+  async control(action: 'status' | 'take' | 'release', id?: string, requestedSessionId?: string): Promise<Record<string, unknown>> {
+    const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    if (action === 'status') return { ok: true, control: await this.readControl(current) }
+    const response = await bridgeRequest(this.discovery(current), 'POST', '/v1/input-guard', { mode: action === 'take' ? 'manual' : 'ai' })
+    if (!response.ok) return { ok: false, code: String(response.data?.code || 'CONTROL_UNAVAILABLE'), error: response.error || String(response.data?.error || '无法切换游戏控制模式。') }
+    return { ok: true, control: this.recordControl(current, response.data) }
+  }
+  /** Pre-flight check for callers that start long jobs (browser/MCP test start). */
+  async assertNoManualTakeover(id?: string, requestedSessionId?: string): Promise<void> {
+    const sessionId = this.sessionId(requestedSessionId)
+    await this.assertAiControl(this.instance(id, sessionId))
   }
   async runtimeStatus(id?: string, requestedSessionId?: string): Promise<GameRuntimeStatus> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId), job = this.jobStatus(current.jobId, sessionId)
@@ -784,7 +849,8 @@ export class FabricRuntime {
         ? [runtimeTest.reason, runtimeTest.requirement].filter(Boolean).join('；')
         : undefined
     const canRunTests = Boolean(resolved) && !targetProblem && bridgeReady && prep.phase === 'test_ready'
-    return { ok: true, ...current, job, bridgeReady, canRunTests, ...(resolved && runtimeTest ? { target: { id: resolved.id, runtimeTest } } : {}), preparation: { ...prep, ...(preparationJob ? { job: preparationJob } : {}) }, capabilities: capabilities?.data, ...(!canRunTests ? { code: targetProblem ? 'TARGET_RUNTIME_UNAVAILABLE' : incompatible ? 'OBSERVER_UPDATE_REQUIRED' : prep.phase === 'failed' ? 'GAME_PREPARATION_FAILED' : 'GAME_NOT_READY', message: targetProblem ?? (incompatible ? '游戏测试组件版本不匹配，请停止并用新版插件重启游戏。' : prep.blockedReason || '游戏仍在准备中；进入专用测试世界后才会运行测试。') } : {}) }
+    const control = bridgeReady && discovery ? await this.readControl(current) : this.cachedControl(current)
+    return { ok: true, ...current, job, bridgeReady, canRunTests, control, ...(resolved && runtimeTest ? { target: { id: resolved.id, runtimeTest } } : {}), preparation: { ...prep, ...(preparationJob ? { job: preparationJob } : {}) }, capabilities: capabilities?.data, ...(!canRunTests ? { code: targetProblem ? 'TARGET_RUNTIME_UNAVAILABLE' : incompatible ? 'OBSERVER_UPDATE_REQUIRED' : prep.phase === 'failed' ? 'GAME_PREPARATION_FAILED' : 'GAME_NOT_READY', message: targetProblem ?? (incompatible ? '游戏测试组件版本不匹配，请停止并用新版插件重启游戏。' : prep.blockedReason || '游戏仍在准备中；进入专用测试世界后才会运行测试。') } : {}) }
   }
   stopClient(id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return this.stopJob(this.instance(id, sessionId).jobId, sessionId) }
   async snapshot(id?: string, spec?: GameTestSpec, requestedSessionId?: string, options?: SnapshotOptions): Promise<BridgeResult> {
@@ -824,8 +890,20 @@ export class FabricRuntime {
       traceLimit: full ? 0 : options?.traceLimit ?? 20
     })
   }
-  async command(command: string, id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'POST', '/v2/command', { command }) }
-  async input(action: string, args?: Record<string, unknown>, id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'POST', '/v1/input', { ...(args || {}), action }) }
+  async command(command: string, id?: string, requestedSessionId?: string) {
+    const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    // Resolve and handshake the V2 bridge before the guard probe: an old
+    // Observer must be reported as incompatible, never sent a new endpoint.
+    const discovery = await this.readyDiscovery(current)
+    await this.assertAiControl(current, discovery)
+    return this.translateControlRefusal(current, await bridgeRequest(discovery, 'POST', '/v2/command', { command }))
+  }
+  async input(action: string, args?: Record<string, unknown>, id?: string, requestedSessionId?: string) {
+    const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    const discovery = await this.readyDiscovery(current)
+    await this.assertAiControl(current, discovery)
+    return this.translateControlRefusal(current, await bridgeRequest(discovery, 'POST', '/v1/input', { ...(args || {}), action }))
+  }
   async screenshot(id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', '/v1/screenshot') }
   private async action(current: GameInstance, action: GameAction) {
     if (action.type === 'wait') { await new Promise((resolve) => setTimeout(resolve, action.ms)); return { ok: true, data: {} } }
@@ -844,6 +922,9 @@ export class FabricRuntime {
     const target = this.instanceTarget(current.targetId) ?? this.projectTarget(current.projectPath)
     this.assertRuntimeSupported(target)
     const minecraftVersion = target.minecraft
+    // Fast failure for callers that start a test while the user holds control;
+    // the in-job gate below still catches the race where takeover happens later.
+    if (this.controlStates.get(current.instanceId)?.mode === 'manual') throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
     const jobId = this.jobs.start('game_test', async (job) => {
       const blocked = await this.waitForTestReady(current, job.cancelled)
       if (blocked) {
@@ -851,11 +932,105 @@ export class FabricRuntime {
         const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${parsed.spec.id}`, { ...result, spec: parsed.spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
         return { ...result, reportPath }
       }
-      const report = await executeGameTest(parsed.spec, {
-        snapshot: (spec) => this.snapshotFor(current, spec), action: (action) => this.action(current, action), cancelled: job.cancelled
-      }, this.version, 'live', minecraftVersion)
-      const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${parsed.spec.id}`, { ...report, spec: parsed.spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
-      return { ...report, reportPath }
+      const stats: { pauses: number; pausedMs: number; since?: number; timedOut: boolean; abortedReason?: string } = { pauses: 0, pausedMs: 0, timedOut: false }
+      const settlePause = () => {
+        if (stats.since !== undefined) { stats.pausedMs += Date.now() - stats.since; stats.since = undefined }
+        this.pausedTests.delete(current.instanceId)
+      }
+      /**
+       * Pause before the next action/snapshot while the user holds manual
+       * control. The pause is bounded: after the limit the test ends without
+       * cleanup so the AI never fights the user for input.
+       */
+      const gate = async (): Promise<void> => {
+        let unavailableSince: number | undefined
+        for (;;) {
+          if (job.cancelled()) {
+            if (stats.since !== undefined) {
+              stats.abortedReason = 'Skipped: test cancelled during manual takeover'
+              throw Object.assign(new Error('测试在手动接管期间被取消。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
+            }
+            // Plain cancellation keeps the established semantics: existing
+            // snapshots and finally cleanup still run (so the world and the
+            // report settle), while actions() refuses every new test action.
+            return
+          }
+          const gameJob = this.jobs.status(current.jobId, current.sessionId)
+          if (!('status' in gameJob) || gameJob.status !== 'running') {
+            if (stats.since !== undefined) stats.abortedReason = 'Skipped: Minecraft exited during manual takeover'
+            throw Object.assign(new Error('Minecraft 客户端已退出。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
+          }
+          let mode: GameControlMode | undefined
+          try {
+            const response = await bridgeRequest(this.discovery(current), 'GET', '/v1/input-guard')
+            if (response.ok && response.data && typeof response.data === 'object') {
+              mode = this.recordControl(current, response.data).mode
+              unavailableSince = undefined
+            }
+          } catch { /* bridge temporarily unavailable; retried below */ }
+          if (mode === undefined) {
+            unavailableSince ??= Date.now()
+            if (Date.now() - unavailableSince > 10_000) {
+              stats.abortedReason = 'Skipped: control state unavailable'
+              throw Object.assign(new Error('无法读取游戏控制状态，测试已停止。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
+            }
+            await delay(500)
+            continue
+          }
+          if (mode !== 'manual') {
+            if (stats.since !== undefined) {
+              stats.pausedMs += Date.now() - stats.since
+              stats.since = undefined
+              this.pausedTests.delete(current.instanceId)
+              job.output.push(`手动接管结束，测试继续（累计暂停 ${Math.round(stats.pausedMs / 1000)} 秒）`)
+            }
+            return
+          }
+          if (stats.since === undefined) {
+            stats.since = Date.now()
+            stats.pauses++
+            this.pausedTests.set(current.instanceId, { jobId, pauses: stats.pauses, since: stats.since })
+            job.output.push('用户手动接管，测试已在下一个动作前暂停')
+          }
+          if (Date.now() - stats.since > this.manualTakeoverLimitMs) {
+            stats.timedOut = true
+            stats.abortedReason = 'Skipped: manual takeover exceeded the pause limit'
+            settlePause()
+            throw Object.assign(new Error(`手动接管超过暂停上限（${Math.round(this.manualTakeoverLimitMs / 1000)} 秒），测试已结束且未执行清理。`), { testCode: 'MANUAL_TAKEOVER_TIMEOUT' as const })
+          }
+          await delay(500)
+        }
+      }
+      const runControlled = async <T extends { ok: boolean; data: Record<string, unknown> }>(work: () => Promise<T>): Promise<T> => {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          await gate()
+          const response = await work()
+          if (!response.ok && response.data.code === 'MANUAL_TAKEOVER_ACTIVE') {
+            // The user took over between the gate and the write; cache it and wait.
+            this.controlStates.set(current.instanceId, { mode: 'manual', since: Date.now() })
+            continue
+          }
+          return response
+        }
+        await gate()
+        throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
+      }
+      try {
+        const report = await executeGameTest(parsed.spec, {
+          snapshot: (spec) => runControlled(() => this.snapshotFor(current, spec)),
+          action: (action) => runControlled(() => this.action(current, action)),
+          cancelled: job.cancelled,
+          aborted: () => stats.abortedReason
+        }, this.version, 'live', minecraftVersion)
+        settlePause()
+        const annotated = stats.pauses > 0 || stats.timedOut
+          ? { ...report, manualTakeover: { pauses: stats.pauses, pausedMs: Math.round(stats.pausedMs), timedOut: stats.timedOut, limitMs: this.manualTakeoverLimitMs } }
+          : report
+        const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${parsed.spec.id}`, { ...annotated, spec: parsed.spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
+        return { ...annotated, reportPath }
+      } finally {
+        settlePause()
+      }
     }, sessionId)
     this.sessions.update(sessionId, { phase: '正在验证游戏效果', currentModule: 'tests', recommendedModules: ['tests'] })
     this.syncSession(sessionId)
@@ -1006,6 +1181,12 @@ export class FabricRuntime {
       const capabilities = await bridgeRequest(discovery, 'GET', '/v2/capabilities')
       if (!capabilities.ok || capabilities.data.protocolVersion !== 2) fail('waiting_bridge', '游戏测试组件没有通过 V2 握手。', undefined, '更新完整插件包后重新启动这个会话。')
       if (!requested) {
+        // Activate the in-game guard before the world is prepared: the window
+        // must never accept human input or capture the cursor while tests run.
+        const activated = await bridgeRequest(discovery, 'POST', '/v1/input-guard', { mode: 'ai' })
+        if (!activated.ok) fail('activate_control', activated.error || String(activated.data?.error || '无法启用 AI 控制模式。'), undefined, '更新测试组件后重新启动这个会话。')
+        this.controlStates.set(instance.instanceId, { mode: 'ai', since: Date.now() })
+        job.output.push('游戏控制：AI 模式已启用（F9 可手动接管）')
         const started = await bridgeRequest(discovery, 'POST', '/v2/test-preparation', { sessionId, profile, worldName: GAME_TEST_WORLD })
         if (!started.ok) fail('prepare_world', started.error || String(started.data.error || 'Observer 拒绝准备测试世界。'), undefined, '检查游戏启动日志和测试目录权限。')
         requested = true

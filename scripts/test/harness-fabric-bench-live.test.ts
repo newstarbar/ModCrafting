@@ -38,7 +38,7 @@ async function fixture(t: { after: (work: () => Promise<void>) => void }, modsIn
   const sessionId = runtime.createSession({ name: 'live bench fixture', projectPath: project }).sessionId
   const client = runtime.runClient(project, undefined, sessionId)
   let sequence = 0, world = GAME_TEST_WORLD, count = 0
-  const commands: string[] = []
+  const commands: string[] = [], hooks: { onSnapshot?: () => void } = {}
   const server = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, 'Bearer fixture-token')
     let text = ''; for await (const part of request) text += String(part)
@@ -54,11 +54,12 @@ async function fixture(t: { after: (work: () => Promise<void>) => void }, modsIn
       if (body.command.includes('deliberately_invalid')) data = { ok: false, executed: false }
     }
     response.setHeader('content-type', 'application/json'); response.end(JSON.stringify(data))
+    if (request.url === '/v2/snapshot') hooks.onSnapshot?.()
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   await writeFile(path.join(client.gameDirectory, 'modcrafting-bridge.json'), JSON.stringify({ port: (server.address() as { port: number }).port, token: 'fixture-token' }))
   t.after(async () => { runtime.close(); await settleBenchJob(runtime, client.jobId, sessionId, 5000); await new Promise<void>((resolve) => server.close(() => resolve())) })
-  return { runtime, client, sessionId, commands, setWorld: (value: string) => { world = value } }
+  return { runtime, client, sessionId, commands, hooks, setWorld: (value: string) => { world = value } }
 }
 test('Live suite reuses V2 validation and rejects fixture, malformed and duplicate input before execution', () => {
   assert.equal(fabricBenchLiveSchema.parse(suite).cases.length, 10)
@@ -134,12 +135,17 @@ test('Case timeout waits for Core finally cleanup and retains raw evidence witho
 test('Cancellation retains CLEANUP_FAILED rather than hiding it behind a stopped acknowledgement', async (t) => {
   const f = await fixture(t), abort = new AbortController()
   const row = structuredClone(suite.cases[8]); row.spec.actions = [{ type: 'wait', ms: 200 }]
-  const timer = setTimeout(() => abort.abort(), 75)
+  // Abort once the game-test job itself has served its first snapshot. A fixed
+  // wall-clock delay races the prepare/guard round trips and is flaky under load.
+  f.hooks.onSnapshot = () => {
+    if (abort.signal.aborted) return
+    if (f.runtime.state(f.sessionId).jobs.some((job) => job.kind === 'game_test' && job.status === 'running')) abort.abort()
+  }
   try {
     const report = await runLiveFabricBench(f.runtime, { ...suite, cases: [row] }, f.client.instanceId, { sessionId: f.sessionId, signal: abort.signal })
     assert.equal(report.ok, false); assert.equal(report.cases[0].acceptance.code, 'CLEANUP_FAILED')
     assert.equal(report.cases[0].acceptance.cleanup.status, 'failed'); assert.ok(report.cases[0].job?.result)
-  } finally { clearTimeout(timer) }
+  } finally { abort.abort() }
 })
 test('Live CLI explains prerequisites and preserves a diagnostic run without starting Minecraft', async () => {
   const directory = await scope(), project = await inputProject(directory)

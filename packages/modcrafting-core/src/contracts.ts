@@ -96,11 +96,25 @@ export type CoreRuntimeState = {
   jobs: JobSnapshot[]
   instances: GameInstance[]
 }
+/** Authoritative game control mode reported by the Observer input guard. */
+export type GameControlMode = 'ai' | 'manual' | 'off'
+export type GameControlState = {
+  mode: GameControlMode
+  /** False when the bridge could not be reached; the rest is the cached value. */
+  reachable: boolean
+  since?: number
+  lastAction?: { label: string; at: number }
+  /** Present while a running game test is paused by manual takeover. */
+  pausedTest?: { jobId: string; pauses: number; since: number }
+  hint?: string
+}
 export type GameRuntimeStatus = GameInstance & {
   ok: true
   job: JobSnapshot | CoreFailure
   bridgeReady: boolean
   canRunTests: boolean
+  /** AI/manual/off ownership of game input, with the last AI action while AI controls. */
+  control: GameControlState
   /** The resolved catalog target and whether it can run the bundled Observer at all. */
   target?: { id: string; runtimeTest: { state: 'available' | 'blocked'; reason?: string; requirement?: string } }
   preparation: { phase: string; blockedReason?: string; screen?: Record<string, unknown>; job?: JobSnapshot | CoreFailure }
