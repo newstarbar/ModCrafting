@@ -122,15 +122,34 @@ public final class StudioManager {
     }
 
     public Map<String, Object> open(ServerPlayerEntity player, String id, boolean force, StudioSource.Mode mode) {
+        return open(player, id, force, mode, null);
+    }
+
+    /**
+     * Open a plot from a structure file, or a blank plot of {@code blankSize} when it is set.
+     * A blank plot is what makes the studio usable from zero: without it the only entry point
+     * required a structure NBT that did not exist yet.
+     */
+    public Map<String, Object> open(ServerPlayerEntity player, String id, boolean force, StudioSource.Mode mode, StudioSize.Plot blankSize) {
         synchronized (lock) {
             requireReady();
             try {
                 StudioFiles.validateId(id);
-                StudioSource.Selection selected = selectSource(id, mode);
-                verifyManifest(selected.file());
-                StructureTemplate template = loadTemplate(selected.file());
-                Vec3i nextSize = template.getSize();
-                validateSize(nextSize);
+                StructureTemplate template = null;
+                String source;
+                Vec3i nextSize;
+                if (blankSize != null) {
+                    nextSize = new Vec3i(blankSize.x(), blankSize.y(), blankSize.z());
+                    validateSize(nextSize);
+                    source = "blank";
+                } else {
+                    StudioSource.Selection selected = selectSource(id, mode);
+                    verifyManifest(selected.file());
+                    template = loadTemplate(selected.file());
+                    nextSize = template.getSize();
+                    validateSize(nextSize);
+                    source = selected.source();
+                }
                 if (this.buildId != null && this.size.getX() > 0) {
                     String current = hashPlot();
                     if (!current.equals(baselineHash) && !force) {
@@ -144,9 +163,11 @@ public final class StudioManager {
                     clearBox(studioWorld, origin, size);
                 }
                 clearBox(studioWorld, PLOT_ORIGIN, nextSize);
-                StructurePlacementData placement = placement(false);
-                if (!template.place(studioWorld, PLOT_ORIGIN, PLOT_ORIGIN, placement, Random.create(0L), FLAGS)) {
-                    throw fail("PLACE_FAILED", "结构放置返回失败。");
+                if (template != null) {
+                    StructurePlacementData placement = placement(false);
+                    if (!template.place(studioWorld, PLOT_ORIGIN, PLOT_ORIGIN, placement, Random.create(0L), FLAGS)) {
+                        throw fail("PLACE_FAILED", "结构放置返回失败。");
+                    }
                 }
                 this.buildId = id;
                 this.size = nextSize;
@@ -159,7 +180,7 @@ public final class StudioManager {
                 teleportToViewInternal(player);
                 sendStudioMessage(player);
                 Map<String, Object> out = statusLocked();
-                out.put("source", selected.source());
+                out.put("source", source);
                 return out;
             } catch (StudioException error) {
                 throw error;

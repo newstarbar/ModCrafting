@@ -72,6 +72,46 @@ function compactStatus(value: Record<string, unknown>) {
   }
   return next
 }
+/** Small status for wait loops: no widgets, container slots or job output. */
+function briefStatus(value: Record<string, unknown>) {
+  const preparation = value.preparation && typeof value.preparation === 'object' ? value.preparation as Record<string, unknown> : undefined
+  const screen = preparation?.screen && typeof preparation.screen === 'object' ? preparation.screen as Record<string, unknown> : undefined
+  const job = value.job && typeof value.job === 'object' ? value.job as Record<string, unknown> : undefined
+  const control = value.control && typeof value.control === 'object' ? value.control as Record<string, unknown> : undefined
+  return {
+    ok: value.ok !== false,
+    sessionId: value.sessionId,
+    instanceId: value.instanceId,
+    jobId: value.jobId,
+    bridgeReady: value.bridgeReady === true,
+    canRunTests: value.canRunTests === true,
+    preparation: {
+      phase: preparation?.phase ?? 'unknown',
+      ...(typeof preparation?.blockedReason === 'string' ? { blockedReason: preparation.blockedReason } : {}),
+      ...(screen ? {
+        screen: {
+          ...(typeof screen.simpleName === 'string' ? { simpleName: screen.simpleName } : {}),
+          ...(typeof screen.className === 'string' ? { className: screen.className } : {}),
+          ...(typeof screen.kind === 'string' ? { kind: screen.kind } : {}),
+          ...(typeof screen.title === 'string' ? { title: screen.title } : {}),
+          ...(typeof screen.inWorld === 'boolean' ? { inWorld: screen.inWorld } : {})
+        }
+      } : {})
+    },
+    control: {
+      mode: control?.mode ?? 'off',
+      reachable: control?.reachable === true,
+      ...(control?.pausedTest && typeof control.pausedTest === 'object' ? { pausedTest: control.pausedTest } : {})
+    },
+    job: {
+      status: job?.status ?? 'unknown',
+      ...(typeof job?.error === 'string' ? { error: job.error } : {}),
+      ...(typeof job?.code === 'string' ? { code: job.code } : {})
+    },
+    ...(typeof value.code === 'string' ? { code: value.code } : {}),
+    ...(typeof value.message === 'string' ? { message: value.message } : {})
+  }
+}
 function conditionResult(command: string, value: Record<string, unknown>) {
   const data = value.data && typeof value.data === 'object' ? value.data as Record<string, unknown> : {}
   if (/^\s*execute\s+if\s/i.test(command) && value.ok === false && data.accepted === true && data.executed === false && data.error === '测试失败') {
@@ -138,7 +178,7 @@ function buildServer(): McpServer {
   registerTool('modcrafting_quest_workspace', { ...metaFor('modcrafting_quest_workspace'), description: 'Read and edit an FTB Quests book under config/ftbquests/quests. Workflow: list to see chapters plus the current revision, read to get the graph the workbench renders, then preview with operations and save using the returned previewRevision together with the expectedRevision. Text lives in lang/<locale>.snbt while positions and dependencies live in chapters/*.snbt, so one edit can span two files; save commits all touched files or none. Fields this tool does not model are preserved verbatim. If the pack has no book yet, install FTB Quests and open it once in game, then retry.', inputSchema: questRequestSchema }, async (request) => {
     try { return result(questWorkspace(request.workspacePath, request)) } catch (cause) { return failure(cause) }
   })
-  registerTool('modcrafting_pack_discover', { ...metaFor('modcrafting_pack_discover'), description: 'Search Modrinth and CurseForge for mods that match a pack idea. Pass a structured intent (goal, features, mustHave, niceToHave, keywords) and a targetId such as fabric@1.21.4. Returns ranked candidates with evidence, coverage and a gap report; nearMiss entries are the concrete inputs for bridge or transform work. CurseForge needs MODCRAFTING_CURSEFORGE_API_KEY; without it the call still returns Modrinth results (and replays cached CurseForge results) plus a warning. Set MODCRAFTING_MODRINTH_API or MODCRAFTING_CURSEFORGE_API to use a mirror. Results are cached, and offline mode replays the cache instead of failing.', inputSchema: packDiscoverRequestSchema }, async (request) => {
+  registerTool('modcrafting_pack_discover', { ...metaFor('modcrafting_pack_discover'), description: 'Search Modrinth and CurseForge for mods that match a pack idea. Write intent.features/mustHave/niceToHave as English capability names (e.g. "extraction shooter", "persistent stash"); Chinese text matches almost nothing because registry descriptions are English. Put known project slugs in intent.keywords. targetId is a TOP-LEVEL field such as fabric@1.21.4, not inside intent. Returns ranked candidates with evidence, coverage and a gap report; nearMiss entries are the concrete inputs for bridge or transform work. An empty result is usually a query-language problem: retry with 2-3 English phrasing variants before concluding that no existing mod fits. CurseForge needs MODCRAFTING_CURSEFORGE_API_KEY; without it the call still returns Modrinth results (and replays cached CurseForge results) plus a warning. Set MODCRAFTING_MODRINTH_API or MODCRAFTING_CURSEFORGE_API to use a mirror. Results are cached, and offline mode replays the cache instead of failing.', inputSchema: packDiscoverRequestSchema }, async (request) => {
     try {
       const reader = discoveryReaderFor(paths.dataRoot)
       return result({ ...await discoverPack(reader, request) })
@@ -191,8 +231,8 @@ function buildServer(): McpServer {
   registerTool('fabric_project_inspect', { ...metaFor('fabric_project_inspect'), description: 'Inspect a Fabric, NeoForge or Forge project without modifying it. The loader is read from the platform metadata (fabric.mod.json, neoforge.mods.toml or mods.toml) and reported with the declared Minecraft version.', inputSchema: z.object({ projectPath: z.string().min(1) }) }, async ({ projectPath: value }) => { try { return result({ ok: true, project: inspectFabricProject(resolveProjectPath(value)) }) } catch (cause) { return failure(cause) } })
   registerTool('fabric_project_scaffold', { ...metaFor('fabric_project_scaffold'), description: 'Create an empty project for any supported target: pass loader (fabric default, neoforge, forge) and minecraft (e.g. 1.20.1, 1.21.4); both default to the pinned Fabric target. Check modcrafting_targets first — the target decides metadata file, resource layout, Java level and build toolchain, and a target whose platform is not implemented is refused with the reason instead of producing a project that cannot build. NeoForge projects get neoforge.mods.toml + ModDevGradle; Forge projects get mods.toml + ForgeGradle. The destination must not already contain files; the first build may download Gradle and dependencies.', inputSchema: z.object({ projectPath: z.string().min(1), modId: z.string().min(2), modName: z.string().min(1), loader: z.enum(['fabric', 'neoforge', 'forge']).optional(), minecraft: z.string().min(1).optional() }) }, async ({ projectPath: value, modId, modName, loader, minecraft }) => { try { return result({ ok: true, project: await materializeProject({ projectPath: value, modId, modName, target: resolveTarget(loader ?? 'fabric', minecraft?.trim() || FABRIC_TARGET.minecraft), wrapper: __PROJECT_WRAPPER__ }) }) } catch (cause) { return failure(cause) } })
   registerTool('fabric_validate', { ...metaFor('fabric_validate'), description: 'Validate the declared platform metadata (fabric.mod.json, neoforge.mods.toml or mods.toml), the Gradle Wrapper, the project Minecraft version and its resources. Checks item model definitions in assets/<modid>/items (missing definitions render purple-black), model parents, textures, blockstates, lang JSON, recipe directory and Fabric mixin configs. Returns diagnostics with file paths and error/warning levels.', inputSchema: z.object({ projectPath: z.string().min(1) }) }, async ({ projectPath: value }) => { try { return result(validateFabricProject(resolveProjectPath(value))) } catch (cause) { return failure(cause) } })
-  registerTool('fabric_build_start', { ...metaFor('fabric_build_start'), description: 'Start one project build asynchronously. Builds for the same project run in order. The JDK level the project target requires (17, 21 or 25, or newer) and gradlew.bat are checked before a job is created, so an unusable toolchain returns ENVIRONMENT_UNAVAILABLE immediately instead of a job that fails later. A local BUILD SUCCESS on a declared target is not publishing evidence; run probe:target to record the verified Gradle/plugin tuple. Required: task sessionId.', inputSchema: z.object({ sessionId: z.string().uuid(), projectPath: z.string().min(1), task: z.string().regex(/^[A-Za-z][A-Za-z0-9:.-]*$/).default('build') }) }, async ({ sessionId, projectPath: value, task }) => { try { return result(runtime.startBuild(value, task, sessionId)) } catch (cause) { return failure(cause) } })
-  registerTool('fabric_job_status', { ...metaFor('fabric_job_status'), description: 'Read a job owned by this task session. Output is tailed; use minecraft_log_read for the full log.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1) }) }, async ({ sessionId, jobId }) => result(compactJob(runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>))
+  registerTool('fabric_build_start', { ...metaFor('fabric_build_start'), description: 'Start one project build asynchronously. Builds for the same project run in order. The JDK level the project target requires (17, 21 or 25, or newer) and gradlew.bat are checked before a job is created, so an unusable toolchain returns ENVIRONMENT_UNAVAILABLE immediately instead of a job that fails later. For the in-game iteration loop prefer task="classes" (compiles sources and resources that runClient uses); task="build" also remaps the release jar and is required before release or export. Pass waitMs (for example 20000) to wait server-side for the job to settle instead of polling in separate turns; a local BUILD SUCCESS on a declared target is not publishing evidence. Required: task sessionId.', inputSchema: z.object({ sessionId: z.string().uuid(), projectPath: z.string().min(1), task: z.string().regex(/^[A-Za-z][A-Za-z0-9:.-]*$/).default('build'), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, projectPath: value, task, waitMs }) => { try { const started = runtime.startBuild(value, task, sessionId); if (!waitMs) return result(started); const job = await runtime.waitForJob(started.jobId, sessionId, waitMs); return result({ ...started, job: compactJob(job) }) } catch (cause) { return failure(cause) } })
+  registerTool('fabric_job_status', { ...metaFor('fabric_job_status'), description: 'Read a job owned by this task session, or wait for it. Pass waitMs (for example 20000) to block server-side until the job settles or the deadline passes; this avoids a model turn per poll. Output is tailed; use minecraft_log_read for the full log.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, jobId, waitMs }) => result(compactJob(waitMs ? await runtime.waitForJob(jobId, sessionId, waitMs) : runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>))
   registerTool('minecraft_log_read', { ...metaFor('minecraft_log_read'), description: 'Read a page of a job-owned log without returning the whole crash report or Gradle output.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(500).optional() }).strict() }, async ({ sessionId, jobId, offset, limit }) => {
     const value = runtime.jobStatus(jobId, sessionId) as Record<string, unknown>
     const output = Array.isArray(value.output) ? value.output as unknown[] : []
@@ -201,7 +241,7 @@ function buildServer(): McpServer {
   })
   registerTool('fabric_job_stop', { ...metaFor('fabric_job_stop'), description: 'Stop only a long-running job owned by this task session.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1) }) }, async ({ sessionId, jobId }) => result(runtime.stopJob(jobId, sessionId)))
   registerTool('minecraft_run_client', { ...metaFor('minecraft_run_client'), description: 'Start Minecraft in this task session and return a preparation job. Wait for canRunTests=true before testing. The project target must have an Observer runtime (currently fabric@1.21.4); the target JDK, gradlew.bat and the bundled Observer are checked before launch, and an unsupported target or missing toolchain returns TARGET_RUNTIME_UNAVAILABLE, CAPABILITY_UNAVAILABLE or ENVIRONMENT_UNAVAILABLE immediately. The profile is snapshotted at launch.', inputSchema: z.object({ sessionId: z.string().uuid(), projectPath: z.string().min(1), gameDirectory: z.string().optional(), profile: testProfileSchema.optional() }) }, async ({ sessionId, projectPath: value, gameDirectory, profile }) => { try { return result(runtime.runClient(value, gameDirectory, sessionId, profile)) } catch (cause) { return failure(cause) } })
-  registerTool('minecraft_runtime_status', { ...metaFor('minecraft_runtime_status'), description: 'Read this session’s Minecraft preparation stage, blockers, bridge readiness, and canRunTests flag. Job output is tailed; use minecraft_log_read for the full log.', inputSchema: z.object({ sessionId: z.string().uuid(), instanceId: z.string().optional() }) }, async ({ sessionId, instanceId }) => { try { return result(compactStatus(await runtime.runtimeStatus(instanceId, sessionId))) } catch (cause) { return failure(cause) } })
+  registerTool('minecraft_runtime_status', { ...metaFor('minecraft_runtime_status'), description: 'Read this session’s Minecraft preparation stage, blockers, bridge readiness, and canRunTests flag. Pass waitMs (for example 20000) to block until canRunTests, preparation fails, or the game exits; use brief=true while waiting to return only phase, readiness, screen name and message. Job output is tailed; use minecraft_log_read for the full log.', inputSchema: z.object({ sessionId: z.string().uuid(), instanceId: z.string().optional(), waitMs: z.number().int().min(0).max(120_000).optional(), brief: z.boolean().optional() }) }, async ({ sessionId, instanceId, waitMs, brief }) => { try { const value = waitMs ? await runtime.waitForRuntime(instanceId, sessionId, waitMs) : await runtime.runtimeStatus(instanceId, sessionId); const shaped = compactStatus(value as unknown as Record<string, unknown>); return result(brief ? briefStatus(shaped) : shaped) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_stop_client', { ...metaFor('minecraft_stop_client'), description: 'Stop the selected client only if it belongs to this task session.', inputSchema: z.object({ sessionId: z.string().uuid(), instanceId: z.string().optional() }) }, async ({ sessionId, instanceId }) => { try { return result(runtime.stopClient(instanceId, sessionId)) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_control', { ...metaFor('minecraft_control'), description: 'Read or change who controls game input. status reports ai/manual/off with the last AI action and any paused test; take hands control to the user (AI input and commands are refused, and a running test pauses before its next action or snapshot); release returns control to the AI. Works whenever this session’s bridge is running, even if world preparation failed. The user can also press F9 in-game.', inputSchema: z.object({ sessionId: z.string().uuid(), action: z.enum(['status', 'take', 'release']), instanceId: z.string().optional() }).strict() }, async ({ sessionId, action: value, instanceId }) => { try { return result(await runtime.control(value, instanceId, sessionId)) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_snapshot', { ...metaFor('minecraft_snapshot'), description: 'Collect a compact Observer V2 snapshot from this session’s ready Minecraft client. By default it returns nearby entities, player/container state and no recipe list or traces. Set full=true only when the full diagnostic dump is needed; prefer minecraft_entity_query or minecraft_widgets for focused reads.', inputSchema: z.object({ sessionId: z.string().uuid(), instanceId: z.string().optional(), radius: z.number().int().min(1).max(64).optional(), includeRecipes: z.boolean().optional(), includeTraces: z.boolean().optional(), traceLimit: z.number().int().min(0).max(256).optional(), includeBlocks: z.boolean().optional(), entityLimit: z.number().int().min(1).max(64).optional(), recipeLimit: z.number().int().min(0).max(500).optional(), full: z.boolean().optional() }).strict() }, async ({ sessionId, instanceId, radius, includeRecipes, includeTraces, traceLimit, includeBlocks, entityLimit, recipeLimit, full }) => {
@@ -223,11 +263,18 @@ function buildServer(): McpServer {
   })
   registerTool('minecraft_command', { ...metaFor('minecraft_command'), description: 'Run a Minecraft command through the Observer in this task session. A false execute-if condition is returned as ok:true with condition:false, not as a command error. AI writes are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.', inputSchema: z.object({ sessionId: z.string().uuid(), command: z.string().min(1), instanceId: z.string().optional() }) }, async ({ sessionId, command, instanceId }) => { try { return result(conditionResult(command, await runtime.command(command, instanceId, sessionId))) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_input', { ...metaFor('minecraft_input'), description: 'Send controlled client input. Actions: key_down/key_up/key_press (args: key), press_key (alias for key_press), mouse_click (x,y,button), mouse_move (x,y), scroll (delta), click_at (scaled GUI x,y), click_widget (index or label), click_slot (slot, button?, shift?), set_text (text), and movement presets. Read minecraft_widgets first for GUI coordinates. Input is refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.', inputSchema: z.object({ sessionId: z.string().uuid(), action: z.enum(inputActions), args: z.record(z.string(), z.unknown()).optional(), instanceId: z.string().optional() }).strict() }, async ({ sessionId, action, args, instanceId }) => { try { return result(await runtime.input(action, args, instanceId, sessionId)) } catch (cause) { return failure(cause) } })
-  registerTool('minecraft_test_start', { ...metaFor('minecraft_test_start'), description: 'Run a typed V2 deterministic game test after canRunTests=true. HUD text, command results, trace sources, live entity tags and visualOnly specs are rejected before launch with CAPABILITY_UNAVAILABLE or MANUAL_ACCEPTANCE_REQUIRED; use minecraft_screenshot for visual review instead of treating INCONCLUSIVE as a pass.', inputSchema: z.object({ sessionId: z.string().uuid(), spec: gameTestSpecSchema, instanceId: z.string().optional() }) }, async ({ sessionId, spec, instanceId }) => {
+  registerTool('minecraft_test_start', { ...metaFor('minecraft_test_start'), description: 'Run a typed V2 deterministic game test after canRunTests=true. By default this waits up to 10 seconds for the test to settle, so a normal case returns its verdict in this one call; pass waitMs=0 to return immediately or a larger value for slow setups. HUD text, command results, trace sources, live entity tags and visualOnly specs are rejected before launch with CAPABILITY_UNAVAILABLE or MANUAL_ACCEPTANCE_REQUIRED; use minecraft_screenshot for visual review instead of treating INCONCLUSIVE as a pass.', inputSchema: z.object({ sessionId: z.string().uuid(), spec: gameTestSpecSchema, instanceId: z.string().optional(), waitMs: z.number().int().min(0).max(120_000).default(10_000) }) }, async ({ sessionId, spec, instanceId, waitMs }) => {
     const unsupported = unsupportedGameTestEvidence(spec)
     if (unsupported.length) return error(`这个测试包含插件无法自动证明的断言，未启动游戏任务：${unsupported.join('；')}。请改用受支持的断言，或用 minecraft_screenshot 截图后人工验收。`, { code: 'CAPABILITY_UNAVAILABLE', verdict: 'INCONCLUSIVE', remediation: 'Remove unsupported assertions, or use minecraft_screenshot for manual visual acceptance.' })
     if (spec.visualOnly) return error('visualOnly 场景需要人工验收，插件不会把截图观感当作 PASS。请调用 minecraft_screenshot 保存画面并请你确认；需要自动结论时，请移除 visualOnly 并改用受支持的方块/物品/背包断言。', { code: 'MANUAL_ACCEPTANCE_REQUIRED', verdict: 'INCONCLUSIVE', remediation: 'Use minecraft_screenshot and record the user-visible result; do not mark the feature as automatically passed.' })
-    try { await runtime.assertNoManualTakeover(instanceId, sessionId); return result(runtime.startTest(spec, instanceId, sessionId)) }
+    try {
+      await runtime.assertNoManualTakeover(instanceId, sessionId)
+      const started = runtime.startTest(spec, instanceId, sessionId)
+      if (!waitMs) return result(started)
+      const job = await runtime.waitForJob(started.jobId, sessionId, waitMs)
+      const settled = 'result' in job && job.result && typeof job.result === 'object' ? job.result as Record<string, unknown> : undefined
+      return result({ ...started, job: compactJob(job), ...(settled ? { verdict: settled.verdict, code: settled.code, reportPath: settled.reportPath } : {}) })
+    }
     catch (cause) {
       if (cause instanceof CoreError) {
         if (cause.code === 'MANUAL_TAKEOVER_ACTIVE') {
@@ -245,9 +292,9 @@ function buildServer(): McpServer {
       return error('Minecraft instance or Observer is unavailable', { code: 'ENVIRONMENT_UNAVAILABLE', verdict: 'INCONCLUSIVE' })
     }
   })
-  registerTool('minecraft_test_status', { ...metaFor('minecraft_test_status'), description: 'Read a deterministic Minecraft test job and report owned by this session.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1) }) }, async ({ sessionId, jobId }) => result(runtime.jobStatus(jobId, sessionId)))
+  registerTool('minecraft_test_status', { ...metaFor('minecraft_test_status'), description: 'Read a deterministic Minecraft test job and report owned by this session. Pass waitMs (for example 20000) to wait server-side for the verdict instead of polling from the model.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, jobId, waitMs }) => result(compactJob(waitMs ? await runtime.waitForJob(jobId, sessionId, waitMs) : runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>))
   registerTool('minecraft_build_studio', { ...metaFor('minecraft_build_studio'),
-    description: 'Open a saved structure NBT in the in-game void studio, read back in-game edits, and apply a build to the session test world. open requires an absolute structurePath; commit writes the edited structure to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. Requires the bundled builder component and a ready test world (canRunTests=true). There is no browser building editor; spatial preview happens in Minecraft. Mutating actions are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.',
+    description: 'Open a plot in the in-game void studio, read back in-game edits, and apply a build to the session test world. open takes EITHER an absolute structurePath (edit an existing structure) OR size:{x,y,z} (1-192 per axis) to start a blank plot from scratch — use size for any new building, scene, map or extraction layout instead of laying blocks with setblock/fill. commit writes the edited plot to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. Requires the bundled builder component and a ready test world (canRunTests=true). There is no browser building editor; spatial preview happens in Minecraft. Mutating actions are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.',
     inputSchema: z.object({
       action: z.enum(['status', 'open', 'commit', 'apply', 'undo', 'exit', 'clear']),
       sessionId: z.string().uuid(),
@@ -255,6 +302,7 @@ function buildServer(): McpServer {
       projectPath: z.string().optional(),
       buildId: z.string().regex(/^[a-z0-9_]{1,64}$/).optional(),
       structurePath: z.string().min(1).optional(),
+      size: z.object({ x: z.number().int().min(1).max(192), y: z.number().int().min(1).max(192), z: z.number().int().min(1).max(192) }).optional(),
       x: z.number().int().optional(),
       y: z.number().int().optional(),
       z: z.number().int().optional(),
@@ -268,7 +316,12 @@ function buildServer(): McpServer {
       switch (request.action) {
         case 'status': return result(await runtime.studioStatus(request.instanceId, request.sessionId))
         case 'open': {
-          if (!request.buildId || !request.structurePath) throw new CoreError('INVALID_ARGUMENT', 'open 需要 buildId 和 structurePath。')
+          if (!request.buildId) throw new CoreError('INVALID_ARGUMENT', 'open 需要 buildId。')
+          if (request.size) {
+            if (request.structurePath) throw new CoreError('INVALID_ARGUMENT', 'open 的 structurePath 与 size 只能二选一：size 新建空白工位，structurePath 导入现有结构。')
+            return result(await runtime.studioOpen({ buildId: request.buildId, size: request.size, force: request.force }, request.instanceId, request.sessionId))
+          }
+          if (!request.structurePath) throw new CoreError('INVALID_ARGUMENT', 'open 需要 structurePath（导入现有结构）或 size（新建空白工位）。')
           if (!path.isAbsolute(request.structurePath)) throw new CoreError('INVALID_ARGUMENT', 'structurePath 必须是绝对路径。')
           return result(await runtime.studioOpen({ buildId: request.buildId, structurePath: request.structurePath, force: request.force }, request.instanceId, request.sessionId))
         }

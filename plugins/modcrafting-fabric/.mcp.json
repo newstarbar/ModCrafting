@@ -2,7 +2,7 @@
   "mcpServers": {
     "modcrafting-fabric": {
       "command": "node",
-      "args": ["./dist/mcp-server.js"],
+      "args": ["./dist/mcp-server.js", "--web"],
       "cwd": ".",
       "env": {}
     }

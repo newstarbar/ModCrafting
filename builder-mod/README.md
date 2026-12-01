@@ -19,6 +19,7 @@ The runtime jar is `build/libs/modcrafting-builder-0.1.0.jar`.
 
 ```
 /modcrafting studio open <buildId> [force]
+/modcrafting studio open <buildId> blank <x> <y> <z>
 /modcrafting studio commit [buildId]
 /modcrafting studio apply <buildId> <pos> [force]
 /modcrafting studio undo
@@ -31,6 +32,8 @@ The runtime jar is `build/libs/modcrafting-builder-0.1.0.jar`.
 Commands require permission level 2. In singleplayer the integrated server loads the mod automatically; on a dedicated server install it on the server only. A vanilla client can join and use the dimension because the dimension is data-driven.
 
 `open` and `apply` prefer the latest commit in `outbox/<buildId>` when its `manifest.json` exists and its `createdAt` is not older than the imported `inbox/<buildId>` structure; a newer import therefore survives an older commit, and a structure-only outbox left by an interrupted commit is ignored. The HTTP API accepts `"source": "inbox"` to force the imported structure; omitting `source` keeps the inbox behavior for older clients.
+
+`open <buildId> blank <x> <y> <z>` starts an empty plot of that size (1–192 per axis, volume ≤ 4,000,000) so a build can start from nothing instead of requiring an existing structure file. The HTTP API takes `"blank": true` with `"x"/"y"/"z"`; the result reports `"source": "blank"`. A blank plot still needs a `commit` before `apply` can use it.
 
 ## Boundaries
 

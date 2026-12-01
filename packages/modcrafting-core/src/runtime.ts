@@ -8,7 +8,7 @@ import { capabilitiesFor } from './version/capabilities.ts'
 import type { LoaderId } from './version/schema.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
-import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
+import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
 import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
@@ -19,6 +19,9 @@ export class CoreError extends Error {
   readonly code: string
   constructor(code: string, message: string) { super(message); this.name = 'CoreError'; this.code = code }
 }
+const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'stopped', 'interrupted'])
+/** Upper bound shared by the MCP wait helpers; hosts can always stop waiting earlier. */
+const MAX_WAIT_MS = 120_000
 export const CORE_CAPABILITIES: CoreCapabilities = {
   contractVersion: 1, supportedAssertions: SUPPORTED_GAME_ASSERTIONS,
   unsupportedAssertions: ['hud_text', 'command_result', 'entity_exists:tag', 'trace_source'],
@@ -697,13 +700,21 @@ export class FabricRuntime {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
     return studioRequest(this.studioDiscovery(current), 'GET', '/v1/studio/status', undefined, 15_000)
   }
-  async studioOpen(input: { buildId: string; structurePath: string; force?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult> {
+  async studioOpen(input: { buildId: string; structurePath?: string; size?: { x: number; y: number; z: number }; force?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
     await this.assertAiControl(current)
     await this.requireGameReady(current, sessionId)
     return this.withStudio(async () => {
       assertBuildId(input.buildId)
       const discovery = this.studioDiscovery(current)
+      // A blank plot is opened from a size; an existing structure is imported into the inbox first.
+      // Exactly one of them is required, so a call that supplies neither fails loudly instead of
+      // opening whatever stale inbox file happens to be there.
+      if (input.size) {
+        const { x, y, z } = validateStudioSize(input.size)
+        return studioRequest(discovery, 'POST', '/v1/studio/open', { buildId: input.buildId, force: Boolean(input.force), blank: true, x, y, z })
+      }
+      if (!input.structurePath) throw new CoreError('INVALID_ARGUMENT', 'open 需要 structurePath（导入现有结构）或 size（新建空白工位）。')
       prepareStudioInbox(current.gameDirectory, input.buildId, input.structurePath)
       return studioRequest(discovery, 'POST', '/v1/studio/open', { buildId: input.buildId, force: Boolean(input.force), source: 'inbox' })
     })
@@ -1047,6 +1058,44 @@ export class FabricRuntime {
     if (value.code === 'JOB_NOT_OWNED') return { ok: false, code: 'JOB_NOT_OWNED', error: '这个任务属于其他会话。' }
     const saved = this.sessions.read(sessionId).jobs.find((row) => row.id === id)
     return saved || value as CoreFailure
+  }
+  /**
+   * Block server-side until a job settles or the caller's deadline passes.
+   *
+   * Model hosts otherwise poll this through many separate tool turns; each poll
+   * is an inference round trip and repeatedly copies the same status into context.
+   * The loop reads the live manager directly, so a wait does not persist a session
+   * file every few hundred milliseconds.
+   */
+  async waitForJob(id: string, requestedSessionId?: string, timeoutMs = 0): Promise<JobSnapshot | CoreFailure> {
+    const sessionId = this.sessionId(requestedSessionId)
+    const initial = this.jobStatus(id, sessionId)
+    if (!('status' in initial) || TERMINAL_JOB_STATUSES.has(initial.status)) return initial
+    const deadline = Date.now() + Math.max(0, Math.min(timeoutMs, MAX_WAIT_MS))
+    while (Date.now() < deadline) {
+      await delay(Math.min(250, Math.max(25, deadline - Date.now())))
+      const live = this.jobs.status(id, sessionId)
+      if (!('status' in live)) return this.jobStatus(id, sessionId)
+      if (TERMINAL_JOB_STATUSES.has(String(live.status))) return this.jobStatus(id, sessionId)
+    }
+    return this.jobStatus(id, sessionId)
+  }
+  /**
+   * Block until the instance can run tests, fails preparation, or the game job
+   * exits. Returns the same status shape as runtimeStatus, including the full
+   * preparation detail when the caller wants a diagnosis.
+   */
+  async waitForRuntime(id?: string, requestedSessionId?: string, timeoutMs = 0): Promise<GameRuntimeStatus> {
+    const sessionId = this.sessionId(requestedSessionId)
+    const current = this.instance(id, sessionId)
+    const deadline = Date.now() + Math.max(0, Math.min(timeoutMs, MAX_WAIT_MS))
+    let status = await this.runtimeStatus(current.instanceId, sessionId)
+    const stopped = (value: GameRuntimeStatus) => value.canRunTests || value.preparation.phase === 'failed' || !('status' in value.job) || value.job.status !== 'running'
+    while (!stopped(status) && Date.now() < deadline) {
+      await delay(Math.min(250, Math.max(25, deadline - Date.now())))
+      status = await this.runtimeStatus(current.instanceId, sessionId)
+    }
+    return status
   }
   state(requestedSessionId?: string): CoreRuntimeState {
     const stored = requestedSessionId ? this.sessions.read(requestedSessionId) : undefined

@@ -4,6 +4,30 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.2.8] - 2026-12-01
+
+按真实实测反馈修复引导链路：先开工作台、逐条翻译 MC 机制、先查现成模组、建筑走建筑工作室。
+
+### 新增
+
+- **建筑工作室空白工位** — `minecraft_build_studio` 的 `open` 接受 `size`（单轴 1–192，体积 ≤ 4,000,000）新建空白工位，`/modcrafting studio open <id> blank <x> <y> <z>` 与 HTTP `blank` 字段同步；此前只能导入已存在的结构文件，无法从零开始建造。
+- **中文检索提示** — `modcrafting_pack_discover` 在 intent 以中文为主且 0 候选时，提示改用英文规范能力名重试。
+
+### 变更
+
+- **工作台默认启用** — 打包插件、Claude 插件、安装器 `claude` 分支、agent-pack 启动片段与 npm README 都带上 `--web`；此前除 Qoder/WorkBuddy 外，`modcrafting_open_workbench` 一律返回 `WORKBENCH_DISABLED`。
+- **`modcrafting-plan`** — 接到制作需求先开工作台；§2 改为逐条翻译表（需求 / MC 现成机制 / 是否写 Java / 默认做法）并逐条确认；§3 写死英文检索词、`targetId` 顶层字段与 0 候选换词重试；新增 §3.5 建筑与地图走 `minecraft_build_studio`。
+- **`modcrafting-start` / `fabric-mod-development` / 宿主规则** — 同步工作台优先、建筑路由与"先查原版机制再写 Java"。
+- **`pack_discover` 参数** — `targetId` 同时接受顶层与 `intent` 内（弃用别名），`domain` 上限 60 → 120，缺少 `targetId` 时返回中文说明。
+
+## [0.2.7] - 2026-12-01
+
+首个发布 v0.2.6 功能集的构建：`v0.2.6` 的 tag 在插件回归阶段失败，未生成 GitHub Release；本版修复该回归后重新发布。
+
+### 修复
+
+- 修正“AI 控制先于世界准备”回归测试的时序竞态：先等待准备请求出现，再断言守卫激活早于准备，避免在激活与准备之间观察到半完成状态。
+
 ## [0.2.6] - 2026-12-01
 
 AI 实测窗口后台运行：不抢焦点、不捕获系统鼠标，支持手动接管与交还。
@@ -152,7 +176,9 @@ tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Win
 
 `v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
 
-[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.6...release
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.8...release
+[0.2.8]: https://github.com/newstarbar/ModCrafting/compare/v0.2.7...v0.2.8
+[0.2.7]: https://github.com/newstarbar/ModCrafting/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/newstarbar/ModCrafting/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/newstarbar/ModCrafting/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/newstarbar/ModCrafting/compare/v0.2.3...v0.2.4

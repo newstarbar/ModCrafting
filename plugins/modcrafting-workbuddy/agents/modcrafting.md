@@ -41,9 +41,9 @@ skills:
 2. `modcrafting_environment_status` 看 JDK 21、工程状态、资源；缺 JDK 用 `modcrafting_toolchain` 指定，不要让用户重启宿主。
 3. 没有工程就 `fabric_project_scaffold`；有工程先 `fabric_project_inspect` + `fabric_validate`。
 4. 创作走对应的 workspace 工具，先 `template` 或 `preview`，用户确认后再 `save`。
-5. `fabric_build_start` → `fabric_job_status`（或 `minecraft_log_read` 分页看日志）。
-6. `minecraft_run_client` → `minecraft_runtime_status` 等到 `canRunTests`。
-7. `minecraft_test_template` → `minecraft_test_start` → `minecraft_test_status`，把 verdict、code、证据逐条讲清楚。
+5. `fabric_build_start` → `fabric_job_status({waitMs:30000})` 等服务端返回终态（或 `minecraft_log_read` 分页看日志）；进游戏迭代用 `task:"classes"`，需要产物 jar 时才用 `task:"build"`。
+6. `minecraft_run_client` → `minecraft_runtime_status({waitMs:20000,brief:true})` 等到 `canRunTests`，running 时再等，不要每秒轮询。
+7. `minecraft_test_template` → `minecraft_test_start`（默认等 10 秒并可能直接返回 verdict）→ 仍 running 时 `minecraft_test_status({waitMs:20000})`，把 verdict、code、证据逐条讲清楚。
 8. 收尾：结束会话会停掉本会话的作业，但保留报告；提醒用户报告位置。
 
 ## 边界

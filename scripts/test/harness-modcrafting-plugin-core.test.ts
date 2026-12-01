@@ -185,15 +185,31 @@ test('Windows Gradle wrapper launcher runs a fixture batch through cmd without a
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'modcrafting-wrapper-'))
   try {
     const project = await scaffoldFabricProject(path.join(root, 'project with spaces'), 'fixture_mod', 'Fixture')
-    await fs.writeFile(path.join(project.path, 'gradlew.bat'), '@echo off\r\necho FIXTURE_TASK=%1\r\nexit /b 0\r\n')
+    await fs.mkdir(path.join(project.path, 'gradle/wrapper'), { recursive: true })
+    const wrapper = path.join(project.path, 'gradle/wrapper/gradle-wrapper.properties')
+    await fs.writeFile(wrapper, 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-bin.zip\n')
+    await fs.writeFile(path.join(project.path, 'gradlew.bat'), '@echo off\r\necho FIXTURE_TASK=%1\r\necho FIXTURE_ARGS=%*\r\nexit /b 0\r\n')
     class FixtureProvider extends SystemToolchainProvider {
       async status() { return { ok: true, platform: process.platform, node: process.version, java: { ok: true }, gradleWrapper: true, target: FABRIC_TARGET, remediation: [] } }
     }
-    let output = ''
-    const child = await new FixtureProvider().startGradle(project.path, 'build', { onLog: (_, text) => { output += text } })
-    const code = await new Promise<number>((resolve, reject) => { const timer = setTimeout(() => { child.kill(); reject(new Error('Fixture batch timed out')) }, 3000); child.once('error', (error) => { clearTimeout(timer); reject(error) }); child.once('close', (code) => { clearTimeout(timer); resolve(code ?? -1) }) })
-    assert.equal(code, 0)
-    assert.match(output, /FIXTURE_TASK=build/)
+    const run = async () => {
+      let output = ''
+      const child = await new FixtureProvider().startGradle(project.path, 'build', { onLog: (_, text) => { output += text } })
+      const code = await new Promise<number>((resolve, reject) => { const timer = setTimeout(() => { child.kill(); reject(new Error('Fixture batch timed out')) }, 3000); child.once('error', (error) => { clearTimeout(timer); reject(error) }); child.once('close', (code) => { clearTimeout(timer); resolve(code ?? -1) }) })
+      return { code, output }
+    }
+    const current = await run()
+    assert.equal(current.code, 0)
+    assert.match(current.output, /FIXTURE_TASK=build/)
+    // Gradle 8+ gets the configuration cache, while --no-daemon keeps the
+    // launcher's process-tree ownership over runClient.
+    assert.match(current.output, /FIXTURE_ARGS=build --no-daemon --configuration-cache --configuration-cache-problems=warn/)
+
+    await fs.writeFile(wrapper, (await fs.readFile(wrapper, 'utf8')).replace(/gradle-\d+\.\d+[^/]*/, 'gradle-7.6.4'))
+    const older = await run()
+    assert.equal(older.code, 0)
+    assert.match(older.output, /FIXTURE_ARGS=build --no-daemon/)
+    assert.doesNotMatch(older.output, /configuration-cache/)
     await assert.rejects(new FixtureProvider().startGradle(project.path, 'build&echo'), /Unsafe/)
   } finally { await fs.rm(root, { recursive: true, force: true }) }
 })

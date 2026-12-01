@@ -7,7 +7,7 @@ import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError } from '../../packages/modcrafting-core/src/building-studio.ts'
+import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize } from '../../packages/modcrafting-core/src/building-studio.ts'
 
 test('Studio inbox copies a structure with a sha manifest and rejects unsafe ids/paths', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'modcrafting-studio-'))
@@ -195,6 +195,33 @@ test('Studio Java resolver prefers the latest commit only when it is current', a
 
   unlinkSync(outbox)
   assert.equal(run('latest').stdout.trim(), 'inbox|inbox.nbt')
+})
+
+test('Blank studio plots accept only sizes the builder will also accept', async (t) => {
+  assert.deepEqual(validateStudioSize({ x: 16, y: 8, z: 16 }), { x: 16, y: 8, z: 16 })
+  assert.throws(() => validateStudioSize({ x: 0, y: 8, z: 16 }), /1–192/)
+  assert.throws(() => validateStudioSize({ x: 193, y: 8, z: 16 }), /1–192/)
+  assert.throws(() => validateStudioSize({ x: 1.5, y: 8, z: 16 }), /1–192/)
+  assert.throws(() => validateStudioSize({ x: 192, y: 192, z: 192 }), /体积/)
+
+  const javac = spawnSync('javac', ['-version'], { encoding: 'utf8', windowsHide: true })
+  if (javac.error) {
+    t.skip('javac is not available')
+    return
+  }
+  const root = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-studio-size-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const classes = path.join(root, 'classes')
+  const source = path.resolve('builder-mod/src/main/java/com/modcrafting/builder/StudioSize.java')
+  const probe = path.resolve('scripts/test/fixtures/java/com/modcrafting/builder/StudioSizeProbe.java')
+  const compile = spawnSync('javac', ['-d', classes, source, probe], { encoding: 'utf8', windowsHide: true })
+  assert.equal(compile.status, 0, compile.stderr)
+  const run = (x: string, y: string, z: string) => spawnSync('java', ['-cp', classes, 'com.modcrafting.builder.StudioSizeProbe', x, y, z], { encoding: 'utf8', windowsHide: true })
+
+  assert.equal(run('16', '8', '16').stdout.trim(), 'ok|16x8x16')
+  assert.equal(run('0', '8', '16').stdout.trim().startsWith('reject|'), true)
+  assert.equal(run('193', '8', '16').stdout.trim().startsWith('reject|'), true)
+  assert.equal(run('192', '192', '192').stdout.trim().startsWith('reject|'), true)
 })
 
 test('Studio outbox is read only from the session game directory', async (t) => {

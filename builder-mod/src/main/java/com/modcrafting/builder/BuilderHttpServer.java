@@ -123,7 +123,15 @@ public final class BuilderHttpServer {
             case "/v1/studio/open" -> execute(120_000, () -> {
                 ServerPlayerEntity player = StudioManager.INSTANCE.activePlayerOrThrow();
                 StudioSource.Mode mode = StudioSource.parse(StudioFiles.text(body, "source"));
-                return StudioManager.INSTANCE.open(player, requireId(buildId), force, mode);
+                StudioSize.Plot blank = null;
+                if (StudioFiles.bool(body, "blank", false)) {
+                    try {
+                        blank = StudioSize.parse(StudioFiles.integer(body, "x"), StudioFiles.integer(body, "y"), StudioFiles.integer(body, "z"));
+                    } catch (IllegalArgumentException error) {
+                        throw new StudioManager.StudioException("INVALID_SIZE", error.getMessage());
+                    }
+                }
+                return StudioManager.INSTANCE.open(player, requireId(buildId), force, mode, blank);
             });
             case "/v1/studio/commit" -> execute(120_000, () -> StudioManager.INSTANCE.commit(buildId));
             case "/v1/studio/apply" -> execute(120_000, () -> {

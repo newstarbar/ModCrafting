@@ -20,6 +20,7 @@ const configOf = (host) => capabilitiesOf(host).mcp
 /** GUI hosts are launched without a login shell, so `node` alone often is not on PATH. */
 const ABSOLUTE_NODE = new Set(['cursor', 'trae', 'devin-desktop', 'workbuddy', 'codebuddy', 'qoder', 'pi'])
 const EXTRA_FLAGS = new Map([
+  ['claude', ['--web']],
   ['workbuddy', ['--web', '--text=digest']],
   ['codebuddy', ['--web', '--text=digest']],
   ['qoder', ['--web']]

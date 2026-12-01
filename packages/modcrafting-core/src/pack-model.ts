@@ -170,13 +170,19 @@ export interface ResolveFinding {
 export const packIntentSchema = z.object({
   /** What the pack is for, in the user's own words. */
   goal: z.string().trim().min(1).max(2000),
-  /** Concrete capabilities the pack must provide. Each becomes a coverage unit. */
+  /** Concrete capabilities the pack must provide. Each becomes a coverage unit. Use English capability names. */
   features: z.array(z.string().trim().min(1).max(120)).max(40),
-  domain: z.string().trim().max(60).optional(),
+  domain: z.string().trim().max(120).optional(),
   mustHave: z.array(z.string().trim().min(1).max(120)).max(20),
   niceToHave: z.array(z.string().trim().min(1).max(120)).max(30),
   /** Search hints that are not literal feature names (e.g. 中文关键词). */
-  keywords: z.array(z.string().trim().min(1).max(60)).max(20).optional()
+  keywords: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  /**
+   * Deprecated alias. `targetId` belongs to the request, but Agents keep putting it
+   * inside the intent; accepting it here and hoisting it is friendlier than a raw
+   * "Unrecognized key" validation failure.
+   */
+  targetId: z.string().trim().min(1).max(64).optional()
 }).strict()
 export type PackIntent = z.infer<typeof packIntentSchema>
 

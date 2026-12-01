@@ -33,11 +33,12 @@ async function render() {
     license: manifest.license,
     keywords: manifest.keywords
   }
+  // `--web` starts the browser workbench; without it modcrafting_open_workbench returns WORKBENCH_DISABLED.
   const mcp = {
     mcpServers: {
       'modcrafting-fabric': {
         command: 'npx',
-        args: ['-y', `modcrafting-mcp@${version}`]
+        args: ['-y', `modcrafting-mcp@${version}`, '--web']
       }
     }
   }
@@ -64,7 +65,7 @@ export async function stageClaude({ check = false } = {}) {
   const outputs = new Map([
     [path.join(plugin, '.claude-plugin/plugin.json'), `${JSON.stringify(pluginManifest, null, 2)}\n`],
     [path.join(plugin, '.mcp.json'), `${JSON.stringify(mcp, null, 2)}\n`],
-    [path.join(plugin, 'README.md'), `# ModCrafting Fabric for Claude Code\n\n安装：\n\n\`\`\`\n/plugin marketplace add newstarbar/ModCrafting\n/plugin install modcrafting-fabric@modcrafting\n\`\`\`\n\n首次启动时 Claude Code 通过 \`npx -y modcrafting-mcp@${version}\` 拉起 MCP，技能随插件加载。\n需要绝对 node 路径、离线安装或多宿主管理时改用安装器：\n\n\`\`\`\nnpx -y github:newstarbar/ModCrafting#release install --host claude\n\`\`\`\n`],
+    [path.join(plugin, 'README.md'), `# ModCrafting Fabric for Claude Code\n\n安装：\n\n\`\`\`\n/plugin marketplace add newstarbar/ModCrafting\n/plugin install modcrafting-fabric@modcrafting\n\`\`\`\n\n首次启动时 Claude Code 通过 \`npx -y modcrafting-mcp@${version} --web\` 拉起 MCP，技能随插件加载；\`--web\` 会启动可视化工作台。\n需要绝对 node 路径、离线安装或多宿主管理时改用安装器：\n\n\`\`\`\nnpx -y github:newstarbar/ModCrafting#release install --host claude\n\`\`\`\n`],
     [marketplace, `${JSON.stringify(index, null, 2)}\n`]
   ])
   const copies = new Map()
