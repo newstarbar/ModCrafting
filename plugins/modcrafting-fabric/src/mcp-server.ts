@@ -9,6 +9,7 @@ import {
   FabricRuntime, CoreError, guiWorkspace, guiRequestSchema, createRuntimePaths, ensureRuntimePaths, resolveProjectPath,
   FABRIC_TARGET, inspectFabricProject, lookupMinecraftData, materializeProject, searchFabricDocs, contentWorkspace, contentRequestSchema,
   searchWiki, projectRuntimePaths, validateFabricProject, recipeWorkspace, recipeRequestSchema, gameTestSpecSchema, gameTestTemplate, unsupportedGameTestEvidence,
+  MAX_BATCH_TESTS,
   textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema,
   testProfileSchema, type GameFeatureType, type ProjectWrapper, voxelWorkspace, voxelRequestSchema,
   resolveTarget, targetSummary, matrix, getRegistry, summarize, capabilitiesFor,
@@ -298,6 +299,31 @@ function buildServer(): McpServer {
     }
   })
   registerTool('minecraft_test_status', { ...metaFor('minecraft_test_status'), description: 'Read a deterministic Minecraft test job and report owned by this session. Pass waitMs (for example 20000) to wait server-side for the verdict instead of polling from the model.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, jobId, waitMs }) => result(compactJob(waitMs ? await runtime.waitForJob(jobId, sessionId, waitMs) : runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>))
+  registerTool('minecraft_test_batch', { ...metaFor('minecraft_test_batch'), description: `Run 1-${MAX_BATCH_TESTS} independent deterministic game tests in one call and return one compact verdict table. mode="auto" (default) uses the session’s running client, or the headless GameTest lane when every spec is server-verifiable. Live tests run sequentially in the same test world; headless tests all run in one Gradle runGameTest JVM, so only the first run pays the compile/remap cost. Every spec must pass the same evidence precheck as minecraft_test_start. Default waits are 60s live and 120s headless; pass waitMs=0 to return immediately, or continue with minecraft_test_status when the job is still running. Full per-spec acceptance reports are written to reportPath.`, inputSchema: z.object({ sessionId: z.string().uuid(), specs: z.array(gameTestSpecSchema).min(1).max(MAX_BATCH_TESTS), instanceId: z.string().optional(), mode: z.enum(['auto', 'live', 'headless']).default('auto'), projectPath: z.string().min(1).optional(), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, specs, instanceId, mode, projectPath, waitMs }) => {
+    const headlessLane = mode === 'headless' || (mode === 'auto' && !runtime.hasLiveInstance(instanceId, sessionId))
+    for (const [index, spec] of specs.entries()) {
+      const unsupported = unsupportedGameTestEvidence(spec, { allowServerTags: headlessLane })
+      if (unsupported.length) return error(`批量中的第 ${index + 1} 个场景（${spec.id}）包含插件无法自动证明的断言，未启动任何游戏任务：${unsupported.join('；')}。请改用受支持的断言，或单独用 minecraft_screenshot 人工验收。`, { code: 'CAPABILITY_UNAVAILABLE', verdict: 'INCONCLUSIVE', remediation: 'Remove unsupported assertions from every spec, or use minecraft_screenshot for manual visual acceptance.' })
+      if (spec.visualOnly) return error(`批量中的第 ${index + 1} 个场景（${spec.id}）标记了 visualOnly；批量通道不会把截图观感当作 PASS。请移除 visualOnly 并改用受支持的断言，或单独人工验收。`, { code: 'MANUAL_ACCEPTANCE_REQUIRED', verdict: 'INCONCLUSIVE', remediation: 'Use minecraft_screenshot and record the user-visible result; do not mark the feature as automatically passed.' })
+    }
+    try {
+      if (mode !== 'headless') await runtime.assertNoManualTakeover(instanceId, sessionId)
+      const started = runtime.startTestBatch(specs, instanceId, sessionId, { mode, projectPath })
+      const budget = waitMs ?? (started.mode === 'headless' ? 120_000 : 60_000)
+      if (!budget) return result(started)
+      const job = await runtime.waitForJob(String(started.jobId), sessionId, budget)
+      const settled = 'result' in job && job.result && typeof job.result === 'object' ? job.result as Record<string, unknown> : undefined
+      return result({ ...started, job: compactJob(job), ...(settled ? { verdict: settled.verdict, code: settled.code, passed: settled.passed, failed: settled.failed, inconclusive: settled.inconclusive, skipped: settled.skipped, results: settled.results, reportPath: settled.reportPath, mode: settled.mode ?? started.mode } : {}) })
+    } catch (cause) {
+      if (cause instanceof CoreError) {
+        if (cause.code === 'MANUAL_TAKEOVER_ACTIVE') return error(String(cause), { code: cause.code, verdict: 'INCONCLUSIVE', remediation: 'Call minecraft_control action=release, or press F9 in the game to return control to the AI.' })
+        if (cause.code === 'CAPABILITY_UNAVAILABLE') return error(String(cause), { code: cause.code, verdict: 'INCONCLUSIVE', remediation: 'Start Minecraft and use mode="live", or remove client-only assertions and inputs from every spec.' })
+        if (cause.code === 'INVALID_SPEC') return error(String(cause), { code: cause.code, verdict: 'INCONCLUSIVE' })
+        return error(String(cause), { code: 'ENVIRONMENT_UNAVAILABLE', causeCode: cause.code, verdict: 'INCONCLUSIVE' })
+      }
+      return error('Minecraft instance or Observer is unavailable', { code: 'ENVIRONMENT_UNAVAILABLE', verdict: 'INCONCLUSIVE' })
+    }
+  })
   registerTool('minecraft_build_studio', { ...metaFor('minecraft_build_studio'),
     description: 'Open a plot in the in-game void studio, read back in-game edits, and apply a build to the session test world. open takes EITHER an absolute structurePath (edit an existing structure) OR size:{x,y,z} (1-192 per axis) to start a blank plot from scratch — use size for any new building, scene, map or extraction layout instead of laying blocks with setblock/fill. commit writes the edited plot to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. Requires the bundled builder component and a ready test world (canRunTests=true). There is no browser building editor; spatial preview happens in Minecraft. Mutating actions are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.',
     inputSchema: z.object({

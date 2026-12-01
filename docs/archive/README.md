@@ -1,5 +1,7 @@
 # 归档索引
 
+- [2026-12-01] [批量游戏测试：一次调用多个用例与单 JVM 无头执行](./2026-12-01-test-batch-speed.md) — 新增 `minecraft_test_batch`（1–20 个场景）：live 在同一测试世界顺序执行，无头把全部场景交给同一个 `runGameTest` JVM 并逐场景重置/采集/判定；返回紧凑结论表、完整报告写 `reportPath`，缺失场景仍为 INCONCLUSIVE；typecheck、529 项回归、46 工具冒烟、宿主/WorkBuddy 检查通过，真实 Gradle 双场景探针 PASS，真实图形客户端 live 批量未验收。触发：主流程与测试链路调整自动归档。
+
 - [2026-12-01] [无头 GameTest、Quick Play 与安全资源重载](./2026-12-01-headless-gametest-and-reload.md) — 已有测试世界用 Quick Play 跳过标题；测试世界内 `/v2/reload` 同时刷新服务端数据包与客户端资源；`minecraft_test_start` 增加 `mode` auto/live/headless，服务端可验证用例走 `runGameTest`，真实 Gradle 探针报告 PASS；typecheck、525 项回归、45 工具冒烟、宿主/版本/Claude 检查通过，真实客户端 Quick Play 与完整 MCP 无头链路未验收。触发：主流程与测试链路调整自动归档。
 
 - [2026-12-01] [Multi-Host 包 Claude / Qoder 入口补 `--web`](./2026-12-01-multi-host-web-flag.md) — v0.2.8 改了六条宿主入口却漏掉 `stage-hosts.mjs` 的 `hostMcpConfig`，从 Multi-Host 包安装的 Claude/Qoder 用户工作台仍返回 `WORKBENCH_DISABLED`；补参数、收紧断言、更正文档说法；525 项回归与重新 stage 核对通过，真实安装未验收。触发：主流程修复自动归档。

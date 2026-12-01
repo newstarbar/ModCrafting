@@ -101,7 +101,7 @@ await session({ MODCRAFTING_DATA: data, PATH: fixtures, JAVA_HOME: path.join(sco
   assert.equal((serverSource.match(/\bregisterTool\('/g) || []).length, EXPECTED_TOOL_COUNT, 'EXPECTED_TOOL_COUNT is stale; update scripts/plugin/tool-count.mjs')
   const names = tools.map((tool) => tool.name)
   assert.equal(new Set(names).size, names.length)
-  for (const name of ['modcrafting_session', 'modcrafting_test_profile', 'minecraft_test_template', 'modcrafting_environment_status', 'modcrafting_toolchain', 'fabric_project_inspect', 'fabric_validate', 'fabric_recipe_workspace', 'fabric_content_workspace', 'fabric_texture_workspace', 'fabric_gui_workspace', 'fabric_voxel_workspace', 'minecraft_test_start', 'minecraft_test_status', 'minecraft_build_studio', 'minecraft_reload_assets', 'minecraft_snapshot', 'minecraft_screenshot', 'minecraft_entity_query', 'minecraft_widgets', 'minecraft_entity_nbt', 'minecraft_log_read']) assert.ok(names.includes(name), `Missing ${name}`)
+  for (const name of ['modcrafting_session', 'modcrafting_test_profile', 'minecraft_test_template', 'modcrafting_environment_status', 'modcrafting_toolchain', 'fabric_project_inspect', 'fabric_validate', 'fabric_recipe_workspace', 'fabric_content_workspace', 'fabric_texture_workspace', 'fabric_gui_workspace', 'fabric_voxel_workspace', 'minecraft_test_start', 'minecraft_test_status', 'minecraft_test_batch', 'minecraft_build_studio', 'minecraft_reload_assets', 'minecraft_snapshot', 'minecraft_screenshot', 'minecraft_entity_query', 'minecraft_widgets', 'minecraft_entity_nbt', 'minecraft_log_read']) assert.ok(names.includes(name), `Missing ${name}`)
   const ajv = new Ajv({ strict: false, validateFormats: false })
   for (const tool of tools) assert.equal(ajv.validateSchema(tool.inputSchema), true, `Invalid schema: ${tool.name}`)
   // Every tool must carry a host-facing title and full hint set; hosts use these for approval,
@@ -112,7 +112,7 @@ await session({ MODCRAFTING_DATA: data, PATH: fixtures, JAVA_HOME: path.join(sco
     for (const hint of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) assert.equal(typeof tool.annotations[hint], 'boolean', `annotations.${hint} must be boolean: ${tool.name}`)
   }
   assert.equal(tools.filter((tool) => tool.annotations.readOnlyHint).length, 18, 'read-only tool count changed; update src/output.ts deliberately')
-  assert.deepEqual(tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name).sort(), ['fabric_job_stop', 'minecraft_build_studio', 'minecraft_command', 'minecraft_stop_client', 'minecraft_test_start', 'modcrafting_transform'])
+  assert.deepEqual(tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name).sort(), ['fabric_job_stop', 'minecraft_build_studio', 'minecraft_command', 'minecraft_stop_client', 'minecraft_test_batch', 'minecraft_test_start', 'modcrafting_transform'])
   // Inline cards: exactly the tools that render well as a read-only card declare a ui:// resource.
   assert.deepEqual(tools.filter((tool) => tool._meta?.ui?.resourceUri).map((tool) => tool.name).sort(), [
     'fabric_gui_texture_workspace', 'fabric_job_status', 'fabric_project_inspect', 'fabric_texture_workspace',
@@ -192,6 +192,9 @@ await session({ MODCRAFTING_DATA: data, PATH: fixtures, JAVA_HOME: path.join(sco
   const noGame = await call(client, 'minecraft_test_start', { sessionId, spec: gameSpec })
   assert.equal(noGame.code, 'ENVIRONMENT_UNAVAILABLE')
   assert.equal(noGame.verdict, 'INCONCLUSIVE')
+  const noBatch = await call(client, 'minecraft_test_batch', { sessionId, specs: [gameSpec, { ...gameSpec, id: 'smoke_game_2' }] })
+  assert.equal(noBatch.code, 'ENVIRONMENT_UNAVAILABLE')
+  assert.equal(noBatch.verdict, 'INCONCLUSIVE')
   const unsupported = await call(client, 'minecraft_test_start', { sessionId, spec: { ...gameSpec, id: 'unsupported_game', assertions: [{ type: 'hud_text', text: 'old' }] } })
   assert.equal(unsupported.code, 'CAPABILITY_UNAVAILABLE')
   assert.equal(unsupported.verdict, 'INCONCLUSIVE')

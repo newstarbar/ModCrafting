@@ -1212,11 +1212,11 @@ function stopOwnedChild(child: ChildProcess): void {
 export class JobManager {
   private jobs = new Map<string, Job>()
   private sequence = 0
-  start(kind: string, work: (job: { output: string[]; setChild: (child: ChildProcess) => void; cancelled: () => boolean }) => Promise<Record<string, unknown>>, sessionId?: string): string {
+  start(kind: string, work: (job: { id: string; output: string[]; setChild: (child: ChildProcess) => void; cancelled: () => boolean }) => Promise<Record<string, unknown>>, sessionId?: string): string {
     const id = `mc_${kind}_${Date.now().toString(36)}_${++this.sequence}`
     const job: Job = { id, kind, sessionId, status: 'running', startedAt: new Date().toISOString(), output: [] }
     this.jobs.set(id, job)
-    void work({ output: job.output, setChild: (child) => { job.child = child; if (job.status === 'stopped') stopOwnedChild(child) }, cancelled: () => job.status === 'stopped' })
+    void work({ id, output: job.output, setChild: (child) => { job.child = child; if (job.status === 'stopped') stopOwnedChild(child) }, cancelled: () => job.status === 'stopped' })
       .then((result) => { job.result = result; if (job.status !== 'stopped') job.status = 'completed'; job.finishedAt = new Date().toISOString() })
       .catch((error) => { if (job.status !== 'stopped') job.status = 'failed'; job.error = String(error); Object.assign(job, { code: typeof error?.code === 'string' ? error.code : 'JOB_FAILED' }); job.finishedAt = new Date().toISOString() })
     return id

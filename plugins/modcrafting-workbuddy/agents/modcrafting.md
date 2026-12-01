@@ -43,7 +43,7 @@ skills:
 4. 创作走对应的 workspace 工具，先 `template` 或 `preview`，用户确认后再 `save`。
 5. `fabric_build_start` → `fabric_job_status({waitMs:30000})` 等服务端返回终态（或 `minecraft_log_read` 分页看日志）；进游戏迭代用 `task:"classes"`，需要产物 jar 时才用 `task:"build"`。
 6. `minecraft_run_client` → `minecraft_runtime_status({waitMs:20000,brief:true})` 等到 `canRunTests`，running 时再等，不要每秒轮询。
-7. `minecraft_test_template` → `minecraft_test_start`（`mode` 默认 `auto`：有本会话运行中的客户端就走实测；否则服务端可验证的用例直接跑无头 GameTest，首次可能编译 remap）→ 仍 running 时 `minecraft_test_status({waitMs:20000})`，把 verdict、code、证据逐条讲清楚。只改贴图、模型、语言、配方或战利品表时，先 `minecraft_reload_assets` 再重测；Java 变更仍要重启。
+7. `minecraft_test_template` → `minecraft_test_start`（`mode` 默认 `auto`：有本会话运行中的客户端就走实测；否则服务端可验证的用例直接跑无头 GameTest，首次可能编译 remap）→ 仍 running 时 `minecraft_test_status({waitMs:20000})`，把 verdict、code、证据逐条讲清楚。多个互不依赖的用例用 `minecraft_test_batch({sessionId,specs,mode})` 一次提交并读取逐场景表；无头批量只启动一次 `runGameTest`。只改贴图、模型、语言、配方或战利品表时，先 `minecraft_reload_assets` 再重测；Java 变更仍要重启。
 8. 收尾：结束会话会停掉本会话的作业，但保留报告；提醒用户报告位置。
 
 ## 边界

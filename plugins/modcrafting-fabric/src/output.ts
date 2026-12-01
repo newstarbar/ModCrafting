@@ -55,6 +55,7 @@ const TOOLS: Record<string, Hint> = {
   minecraft_reload_assets: ['Reload game assets', false, false, true, false],
   minecraft_test_start: ['Start game test', false, true, false, true],
   minecraft_test_status: ['Game test result', true, false, true, false],
+  minecraft_test_batch: ['Run game test batch', false, true, false, true],
   minecraft_build_studio: ['Build studio', false, true, false, false],
   modcrafting_quest_workspace: ['Quest book workspace', false, false, false, false],
   modcrafting_pack_discover: ['Modpack discovery', true, false, true, true],

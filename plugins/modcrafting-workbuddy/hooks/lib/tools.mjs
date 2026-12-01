@@ -7,7 +7,7 @@ export const NEEDS_SESSION = new Set([
   'fabric_build_start', 'fabric_job_status', 'minecraft_log_read', 'fabric_job_stop',
   'minecraft_run_client', 'minecraft_runtime_status', 'minecraft_stop_client', 'minecraft_snapshot',
   'minecraft_entity_query', 'minecraft_widgets', 'minecraft_entity_nbt', 'minecraft_screenshot',
-  'minecraft_command', 'minecraft_input', 'minecraft_test_start', 'minecraft_test_status', 'minecraft_build_studio',
+  'minecraft_command', 'minecraft_input', 'minecraft_test_start', 'minecraft_test_status', 'minecraft_test_batch', 'minecraft_build_studio',
   'minecraft_control', 'minecraft_reload_assets'
 ])
 
@@ -19,6 +19,7 @@ export const HIGH_RISK = {
   fabric_job_stop: '将立即终止本次构建或测试任务；已生成的文件和报告会保留，但结果可能不完整。',
   minecraft_stop_client: '将关闭本任务的 Minecraft 客户端；未保存的游戏内状态会丢失。',
   minecraft_test_start: '将在测试世界的预留区域执行动作并清理方块；请确认目标世界正确。',
+  minecraft_test_batch: '将连续执行多个游戏测试用例，并在测试世界预留区域放置、清理方块；请确认目标世界正确。',
   minecraft_command: '将向当前游戏世界执行原版命令，可能改变或破坏方块与实体。',
   minecraft_build_studio: '将在测试世界中放置或清除建筑结构，并可能把你传送过去。',
   fabric_project_scaffold: '将在目标空目录写入新的 Gradle 工程与 Wrapper。',

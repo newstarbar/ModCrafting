@@ -39,7 +39,7 @@
 
 matcher：`^mcp__modcrafting-fabric__`。
 
-职责一：补会话。17 个需要 `sessionId` 的工具在缺少该字段时，从 `<dataRoot>/workbuddy/current-session.json` 读取并补上：
+职责一：补会话。20 个需要 `sessionId` 的工具在缺少该字段时，从 `<dataRoot>/workbuddy/current-session.json` 读取并补上：
 
 ```json
 { "hookSpecificOutput": { "hookEventName": "PreToolUse", "modifiedInput": { "sessionId": "<uuid>" } } }
@@ -53,7 +53,7 @@ matcher：`^mcp__modcrafting-fabric__`。
 
 职责二：高危确认。以下工具返回 `permissionDecision: "ask"` 和中文理由（理由会显示在宿主确认框里，写"会发生什么"而不是内部错误码）：
 
-`fabric_job_stop`、`minecraft_stop_client`、`minecraft_test_start`、`minecraft_command`、`minecraft_build_studio`、`fabric_project_scaffold`、`modcrafting_prepare_assets`、`minecraft_run_client`。
+`fabric_job_stop`、`minecraft_stop_client`、`minecraft_test_start`、`minecraft_test_batch`、`minecraft_command`、`minecraft_build_studio`、`fabric_project_scaffold`、`modcrafting_prepare_assets`、`minecraft_run_client`。
 
 ## PostToolUse
 
