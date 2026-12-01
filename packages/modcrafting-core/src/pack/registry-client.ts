@@ -168,6 +168,10 @@ function clampOffset(value: number | undefined): number {
   return Math.max(0, Math.trunc(value ?? 0))
 }
 
+function finiteOr(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
 function backoffDelay(attempt: number, baseDelayMs: number, maxDelayMs: number): number {
   return Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1))
 }
@@ -192,9 +196,9 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
   const apiKey = options.curseforgeApiKey?.trim() ?? ''
   const lastCall = new Map<RegistryId, number>()
   const sleepImpl = options.sleep ?? sleep
-  const retryAttempts = Math.max(1, Math.trunc(options.retry?.attempts ?? DEFAULT_RETRY_ATTEMPTS))
-  const retryBaseDelayMs = Math.max(0, Math.trunc(options.retry?.baseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS))
-  const retryMaxDelayMs = Math.max(retryBaseDelayMs, Math.trunc(options.retry?.maxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS))
+  const retryAttempts = Math.max(1, Math.trunc(finiteOr(options.retry?.attempts, DEFAULT_RETRY_ATTEMPTS)))
+  const retryBaseDelayMs = Math.max(0, Math.trunc(finiteOr(options.retry?.baseDelayMs, DEFAULT_RETRY_BASE_DELAY_MS)))
+  const retryMaxDelayMs = Math.max(retryBaseDelayMs, Math.trunc(finiteOr(options.retry?.maxDelayMs, DEFAULT_RETRY_MAX_DELAY_MS)))
   const queues = new Map<RegistryId, Promise<unknown>>()
   const inFlight = new Map<string, Promise<unknown>>()
   const endpoints: Record<RegistryId, NormalizedEndpoint> = {
@@ -247,11 +251,14 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
     return run
   }
 
-  async function requestWithRetry(registry: RegistryId, url: string): Promise<Response> {
+  async function requestWithRetry(registry: RegistryId, url: string, attempts = retryAttempts): Promise<Response> {
     const headers: Record<string, string> = { 'user-agent': userAgent, accept: 'application/json' }
     if (registry === 'curseforge') headers['x-api-key'] = apiKey
     let lastError: RegistryError | undefined
-    for (let attempt = 1; attempt <= retryAttempts; attempt++) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      // Throttle every attempt, not just the first, so a retry cannot race the
+      // next queued query against the registry's minimum interval.
+      await waitForSlot(registry)
       let response: Response
       try {
         response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
@@ -261,7 +268,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
           `无法连接 ${registry}：${cause instanceof Error ? cause.message : String(cause)}`,
           '检查网络或代理后重试；已经缓存过的检索仍可离线使用。'
         )
-        if (attempt < retryAttempts) {
+        if (attempt < attempts) {
           await sleepImpl(backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
           continue
         }
@@ -289,31 +296,22 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
             : '等待一分钟再试，或减少检索关键词；限流不是“没有结果”。',
           429
         )
-        if (waitMs > retryMaxDelayMs || attempt >= retryAttempts) throw lastError
-        await sleepImpl(waitMs > 0 ? waitMs : backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
+        // Without a server-provided Retry-After, retrying after a guessed delay
+        // would contradict the "wait a minute" guidance, so fail now.
+        if (waitMs <= 0 || waitMs > retryMaxDelayMs || attempt >= attempts) throw lastError
+        await sleepImpl(waitMs)
         continue
       }
 
-      if (response.status >= 500) {
-        lastError = new RegistryError(
-          'REGISTRY_HTTP',
-          `${registry} 返回 HTTP ${response.status}。`,
-          '稍后重试；如果持续失败，查看插件日志中的响应摘要。',
-          response.status
-        )
-        if (attempt < retryAttempts) {
-          await sleepImpl(backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
-          continue
-        }
-        throw lastError
-      }
-
-      throw new RegistryError(
+      lastError = new RegistryError(
         'REGISTRY_HTTP',
         `${registry} 返回 HTTP ${response.status}。`,
         '稍后重试；如果持续失败，查看插件日志中的响应摘要。',
         response.status
       )
+      // Only 5xx is transient; other 4xx statuses fail straight away.
+      if (response.status < 500 || attempt >= attempts) throw lastError
+      await sleepImpl(backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
     }
     throw lastError ?? new RegistryError('REGISTRY_HTTP', `${registry} 请求失败。`, '稍后重试。')
   }
@@ -346,10 +344,9 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
     const pending = (async () => {
       try {
         return await enqueue(registry, async () => {
-          await waitForSlot(registry)
-
           try {
-            const response = await requestWithRetry(registry, `${baseUrl}${route}`)
+            // A replayable cache makes retries pointless: one attempt, then replay.
+            const response = await requestWithRetry(registry, `${baseUrl}${route}`, cached ? 1 : retryAttempts)
             let value: unknown
             try {
               value = await response.json()

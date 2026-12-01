@@ -123,17 +123,32 @@ test('CurseForge without a key fails with an actionable error', async () => {
 test('a 429 from a registry becomes a rate-limit error, not a silent empty result', async () => {
   const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
   try {
-    const client = createRegistryClient({
+    const now = 1_700_000_000_000
+    const warm = createRegistryClient({
       cacheRoot,
       minIntervalMs: 0,
       curseforgeApiKey: 'test-key',
+      now: () => now,
+      fetchImpl: (async () => new Response(JSON.stringify(fixture('curseforge-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch
+    })
+    const initial = await warm.search({ registry: 'curseforge', query: 'jei' })
+    assert.ok(initial.length > 0, 'the cache must be seeded before the failing request')
+
+    let calls = 0
+    const client = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      ttlMs: 0,
+      curseforgeApiKey: 'test-key',
       retry: { attempts: 1 },
-      fetchImpl: (async () => new Response(JSON.stringify({ error: 'slow down' }), { status: 429 })) as typeof fetch
+      now: () => now,
+      fetchImpl: (async () => { calls++; return new Response(JSON.stringify({ error: 'slow down' }), { status: 429 }) }) as typeof fetch
     })
     await assert.rejects(
       client.search({ registry: 'curseforge', query: 'jei' }),
       (error: unknown) => error instanceof RegistryError && error.code === 'REGISTRY_RATE_LIMITED'
     )
+    assert.equal(calls, 1, 'a 429 must not replay the cache')
   } finally {
     rmSync(cacheRoot, { recursive: true, force: true })
   }
@@ -516,11 +531,23 @@ test('a 5xx is retried before succeeding', async () => {
 test('a 401 is not retried and does not fall back to cache', async () => {
   const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
   try {
+    const now = 1_700_000_000_000
+    const warm = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      now: () => now,
+      fetchImpl: (async () => new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch
+    })
+    const initial = await warm.search({ registry: 'modrinth', query: 'jei' })
+    assert.ok(initial.length > 0, 'the cache must be seeded before the failing request')
+
     let calls = 0
     const client = createRegistryClient({
       cacheRoot,
       minIntervalMs: 0,
+      ttlMs: 0,
       retry: { attempts: 3 },
+      now: () => now,
       fetchImpl: (async () => { calls++; return new Response('{}', { status: 401 }) }) as typeof fetch
     })
     await assert.rejects(
@@ -614,6 +641,88 @@ test('an exhausted network error without cache raises REGISTRY_OFFLINE', async (
       client.search({ registry: 'modrinth', query: 'jei' }),
       (error: unknown) => error instanceof RegistryError && error.code === 'REGISTRY_OFFLINE'
     )
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
+test('a cached response is replayed on the first network failure without retrying', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    const now = 1_700_000_000_000
+    const warm = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      now: () => now,
+      fetchImpl: (async () => new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch
+    })
+    const initial = await warm.search({ registry: 'modrinth', query: 'optimization' })
+
+    let calls = 0
+    const failing = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      ttlMs: 0,
+      now: () => now,
+      fetchImpl: (async () => { calls++; throw new Error('connection reset') }) as typeof fetch
+    })
+    const replay = await failing.search({ registry: 'modrinth', query: 'optimization' })
+    assert.deepEqual(replay, initial)
+    assert.equal(calls, 1, 'a replayable cache must short-circuit the retry budget')
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
+test('a retry still respects the minimum interval', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    let current = 1_700_000_000_000
+    const times: number[] = []
+    let calls = 0
+    const fetchImpl = (async () => {
+      calls++
+      times.push(current)
+      if (calls === 1) return new Response('{}', { status: 500 })
+      return new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+    const client = createRegistryClient({
+      cacheRoot,
+      fetchImpl,
+      minIntervalMs: 250,
+      // No backoff, so only the per-registry throttle can create spacing.
+      retry: { baseDelayMs: 0 },
+      now: () => current,
+      sleep: async (ms) => { current += ms }
+    })
+    await client.search({ registry: 'modrinth', query: 'optimization' })
+    assert.equal(calls, 2)
+    assert.ok(times[1] - times[0] >= 250, `expected retry spacing >= 250ms, got ${times[1] - times[0]}`)
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
+test('a 429 without Retry-After fails immediately', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    let current = 1_700_000_000_000
+    const sleeps: number[] = []
+    let calls = 0
+    const client = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      retry: { attempts: 3 },
+      now: () => current,
+      sleep: async (ms) => { sleeps.push(ms); current += ms },
+      fetchImpl: (async () => { calls++; return new Response('{}', { status: 429 }) }) as typeof fetch
+    })
+    await assert.rejects(
+      client.search({ registry: 'modrinth', query: 'jei' }),
+      (error: unknown) => error instanceof RegistryError && error.code === 'REGISTRY_RATE_LIMITED'
+    )
+    assert.equal(calls, 1, 'an unguided 429 must not retry after a guessed delay')
+    assert.deepEqual(sleeps, [])
   } finally {
     rmSync(cacheRoot, { recursive: true, force: true })
   }
