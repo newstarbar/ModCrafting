@@ -32,6 +32,7 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('snapshot'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('screenshot'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('test'), instanceId: instanceId.optional(), spec: gameTestSpecSchema }).strict(),
+  z.object({ operation: z.literal('takeover'), action: z.enum(['status', 'take', 'release']), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('gui-texture'), request: guiTextureRequestSchema }).strict(),
   z.object({ operation: z.literal('quest'), request: questRequestSchema }).strict(),
   z.object({ operation: z.literal('pack_discover'), request: packDiscoverRequestSchema }).strict(),
@@ -56,6 +57,7 @@ const BROWSER_WRITES: Record<string, readonly string[] | true> = {
   run: true,
   stop: true,
   test: true,
+  takeover: ['take', 'release'],
   bridge_scaffold: true,
   gui: ['save'],
   content: ['save', 'migrate'],
@@ -75,6 +77,8 @@ const BROWSER_LABELS: Record<string, string> = {
   run: '浏览器启动了 Minecraft',
   stop: '浏览器停止了任务',
   test: '浏览器启动了游戏测试',
+  'takeover.take': '浏览器手动接管了游戏控制',
+  'takeover.release': '浏览器交还了 AI 控制',
   bridge_scaffold: '浏览器生成了桥接工程',
   'gui.save': '浏览器应用了界面变更',
   'content.save': '浏览器保存了内容',
@@ -107,8 +111,14 @@ function nestedAction(action: BrowserAction): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
+/** Some actions (takeover) carry their sub-action at the top level, not under request. */
+function topLevelAction(action: BrowserAction): string | undefined {
+  const value = (action as unknown as { action?: unknown }).action
+  return typeof value === 'string' ? value : undefined
+}
+
 function browserEvent(action: BrowserAction): { kind: string; summary: string; operation: string } | undefined {
-  const operation = nestedAction(action) ?? action.operation
+  const operation = nestedAction(action) ?? topLevelAction(action) ?? action.operation
   const allowed = BROWSER_WRITES[action.operation]
   if (allowed !== true && (!allowed || !allowed.includes(operation))) return undefined
   const label = BROWSER_LABELS[action.operation] ?? BROWSER_LABELS[`${action.operation}.${operation}`]
@@ -277,7 +287,8 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
         case 'bridge_scaffold': value = await bridgeScaffold(action.request); break
         case 'transform': value = await transformAction(action.request); break
         case 'snapshot': value = await runtime.snapshot(action.instanceId, undefined, sessionId); break
-        case 'test': value = runtime.startTest(action.spec, action.instanceId, sessionId); break
+        case 'test': await runtime.assertNoManualTakeover(action.instanceId, sessionId); value = runtime.startTest(action.spec, action.instanceId, sessionId); break
+        case 'takeover': value = await runtime.control(action.action, action.instanceId, sessionId); break
         case 'screenshot': {
           const result = await runtime.screenshot(action.instanceId, sessionId)
           const base64 = result.data.base64

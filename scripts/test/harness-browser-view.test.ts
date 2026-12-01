@@ -175,18 +175,45 @@ test('Browser exposes real Core verdicts/reports and bridge images; no arbitrary
   const client = f.runtime.runClient(f.project, undefined, f.sessionId)
   const gameDir = client.gameDirectory
   let sequence = 0
+  let guardMode: 'off' | 'ai' | 'manual' = 'off'
   const observer = createServer((req, res) => {
-    req.resume(); res.setHeader('content-type', 'application/json')
-    res.end(JSON.stringify(req.url === '/v2/capabilities' ? { ok: true, protocolVersion: 2 }
-      : req.url === '/v2/test-preparation' ? { ok: true, phase: 'test_ready', ready: true, failed: false, screen: { simpleName: 'TitleScreen' } }
-      : req.url === '/v1/screenshot' ? { ok: true, base64: 'aGVsbG8=', path: 'do-not-read-this-file' }
-      : { ok: true, worldName: GAME_TEST_WORLD, requestId: `fixture_${++sequence}`, observedAt: Date.now(), player: { health: 20 } }))
+    let text = ''
+    req.on('data', (part) => { text += String(part) })
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json')
+      const body = text ? JSON.parse(text) as Record<string, unknown> : {}
+      if (req.url === '/v1/input-guard') {
+        const next = body.mode
+        if (next === 'ai' || next === 'manual' || next === 'off') guardMode = next
+        res.end(JSON.stringify({ ok: true, mode: guardMode, active: guardMode !== 'off', locked: guardMode === 'ai', since: Date.now() }))
+        return
+      }
+      res.end(JSON.stringify(req.url === '/v2/capabilities' ? { ok: true, protocolVersion: 2 }
+        : req.url === '/v2/test-preparation' ? { ok: true, phase: 'test_ready', ready: true, failed: false, screen: { simpleName: 'TitleScreen' } }
+        : req.url === '/v1/screenshot' ? { ok: true, base64: 'aGVsbG8=', path: 'do-not-read-this-file' }
+        : { ok: true, worldName: GAME_TEST_WORLD, requestId: `fixture_${++sequence}`, observedAt: Date.now(), player: { health: 20 } }))
+    })
   })
   await new Promise<void>((resolve) => observer.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise<void>((resolve) => observer.close(() => resolve())))
   await writeFile(path.join(gameDir, 'modcrafting-bridge.json'), JSON.stringify({ port: (observer.address() as { port: number }).port, token: 'fixture-token' }))
   const instanceId = client.instanceId
   assert.equal((await f.call({ operation: 'runtime', instanceId })).bridgeReady, true)
+  // Preparation activates AI control; wait for that before exercising takeover.
+  let controlMode = ''
+  for (let attempt = 0; attempt < 100; attempt++) {
+    controlMode = (await f.call({ operation: 'runtime', instanceId })).control?.mode
+    if (controlMode === 'ai') break
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  assert.equal(controlMode, 'ai')
+  const takeoverSpec: GameTestSpec = { version: 2, id: 'takeover-fixture', featureType: 'player_interaction', subject: {}, setup: [], actions: [{ type: 'wait', ms: 10 }], assertions: [{ type: 'snapshot_value', source: 'player', pointer: '/health', equals: 20 }], cleanup: [] }
+  assert.equal((await f.call({ operation: 'takeover', action: 'status', instanceId })).control.mode, 'ai')
+  assert.equal((await f.call({ operation: 'takeover', action: 'take', instanceId })).control.mode, 'manual')
+  assert.equal((await f.call({ operation: 'test', instanceId, spec: takeoverSpec })).code, 'MANUAL_TAKEOVER_ACTIVE')
+  assert.equal((await f.call({ operation: 'takeover', action: 'release', instanceId })).control.mode, 'ai')
+  const takeoverEvents = (await f.state()).events.filter((event: { kind: string }) => event.kind === 'takeover')
+  assert.deepEqual(takeoverEvents.map((event: { operation: string }) => event.operation), ['take', 'release'], 'status reads stay out of the collaboration feed')
   assert.equal((await f.call({ operation: 'snapshot', instanceId })).data.worldName, GAME_TEST_WORLD)
   assert.equal((await f.call({ operation: 'screenshot', instanceId })).image, 'data:image/png;base64,aGVsbG8=')
   let successfulJobId = ''

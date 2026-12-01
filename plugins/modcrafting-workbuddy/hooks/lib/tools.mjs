@@ -7,7 +7,8 @@ export const NEEDS_SESSION = new Set([
   'fabric_build_start', 'fabric_job_status', 'minecraft_log_read', 'fabric_job_stop',
   'minecraft_run_client', 'minecraft_runtime_status', 'minecraft_stop_client', 'minecraft_snapshot',
   'minecraft_entity_query', 'minecraft_widgets', 'minecraft_entity_nbt', 'minecraft_screenshot',
-  'minecraft_command', 'minecraft_input', 'minecraft_test_start', 'minecraft_test_status', 'minecraft_build_studio'
+  'minecraft_command', 'minecraft_input', 'minecraft_test_start', 'minecraft_test_status', 'minecraft_build_studio',
+  'minecraft_control'
 ])
 
 /**

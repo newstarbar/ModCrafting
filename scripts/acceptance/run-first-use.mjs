@@ -77,6 +77,14 @@ try {
   const owner = JSON.parse(await readFile(path.join(game, 'saves', 'ModCrafting Test World', '.modcrafting-owner.json'), 'utf8'))
   assert.equal(owner.sessionId, sessionId); summary.emptyStartOptionsApplied = true; summary.sessionWorldOwner = owner.sessionId
   const first = await settled(firstTest.jobId); assert.equal(first.result?.verdict, 'PASS', JSON.stringify(first)); assert.equal(first.result?.cleanup.failed, false); summary.cases.push({ id: 'cold_start_waits_for_world', verdict: first.result.verdict, reportPath: first.result.reportPath })
+  const controlStatus = await call('minecraft_control', { sessionId, instanceId: instance.instanceId, action: 'status' })
+  assert.equal(controlStatus.control.mode, 'ai'); assert.equal(controlStatus.control.reachable, true)
+  const taken = await call('minecraft_control', { sessionId, instanceId: instance.instanceId, action: 'take' }); assert.equal(taken.control.mode, 'manual')
+  const blockedInput = await call('minecraft_input', { sessionId, instanceId: instance.instanceId, action: 'key_press', args: { key: 'key.jump' } }); assert.equal(blockedInput.code, 'MANUAL_TAKEOVER_ACTIVE')
+  const blockedCommand = await call('minecraft_command', { sessionId, instanceId: instance.instanceId, command: 'say manual_takeover_probe' }); assert.equal(blockedCommand.code, 'MANUAL_TAKEOVER_ACTIVE')
+  const blockedTest = await call('minecraft_test_start', { sessionId, instanceId: instance.instanceId, spec: { ...spec, id: 'manual_takeover_should_refuse' } }); assert.equal(blockedTest.code, 'MANUAL_TAKEOVER_ACTIVE'); assert.equal(blockedTest.verdict, 'INCONCLUSIVE')
+  const released = await call('minecraft_control', { sessionId, instanceId: instance.instanceId, action: 'release' }); assert.equal(released.control.mode, 'ai')
+  summary.control = { initial: controlStatus.control, taken: taken.control, blockedInput: blockedInput.code, blockedCommand: blockedCommand.code, blockedTest: blockedTest.code, released: released.control }
   for (const [id, modify, verdict] of [
     ['no_use_control', value => { value.actions = [{ type: 'wait', ms: 500 }]; value.assertions = [value.assertions[0]] }, 'FAIL'],
     ['use_once', () => {}, 'PASS'],

@@ -27,7 +27,8 @@ const AGENT_WRITES: Record<string, readonly string[] | true> = {
   fabric_build_start: true,
   minecraft_run_client: true,
   minecraft_stop_client: true,
-  minecraft_test_start: true
+  minecraft_test_start: true,
+  minecraft_control: ['take', 'release']
 }
 const AGENT_LABELS: Record<string, string> = {
   modcrafting_session: 'Agent 更新了任务会话',
@@ -46,7 +47,8 @@ const AGENT_LABELS: Record<string, string> = {
   fabric_build_start: 'Agent 启动了构建',
   minecraft_run_client: 'Agent 启动了 Minecraft',
   minecraft_stop_client: 'Agent 停止了游戏',
-  minecraft_test_start: 'Agent 启动了游戏测试'
+  minecraft_test_start: 'Agent 启动了游戏测试',
+  minecraft_control: 'Agent 切换了游戏控制权'
 }
 
 function agentAction(request: unknown): string | undefined {
