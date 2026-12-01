@@ -4,6 +4,24 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.2.9] - 2026-12-01
+
+修复 v0.2.8 发布包里的工作台入口缺口，并发布上一版之后完成的实测提速 P2/P3。
+
+### 修复
+
+- **Multi-Host 包的 Claude / Qoder 入口缺少 `--web`** — `stage-hosts.mjs` 的 `hostMcpConfig` 自己拼启动参数，没有跟随其他五个入口一起更新，导致从 `ModCrafting-Multi-Host-<tag>.zip` 安装的 Claude Code 与 Qoder 用户工作台仍然打不开（`modcrafting_open_workbench` 返回 `WORKBENCH_DISABLED`）。这是 v0.2.8 未覆盖的最后一条路径。
+
+### 新增
+
+- **Quick Play 进测试世界** — `minecraft_run_client` 在 `saves/ModCrafting Test World/level.dat` 已存在时追加 `--quickPlaySingleplayer`，跳过标题界面与世界列表；首次启动仍走创建流程，实例状态记录 `quickPlay`。
+- **安全资源重载** — 新增 `minecraft_reload_assets` 与 Observer `POST /v2/reload`，只改贴图、模型、语言、配方或战利品表时无需重启客户端；仅在会话测试世界、AI 控制中且无运行中测试时允许，手动接管或测试中途一律拒绝。
+- **无头 GameTest 通道** — 纯服务端可验证的用例改走 `gradlew runGameTest`，不占用图形客户端；`minecraft_test_start` 增加 `mode: "auto" | "live" | "headless"`，报告标记 `execution: "headless"`，不伪造客户端证据。工具总数 44 → 45。
+
+### 变更
+
+- 版本号 0.2.8 → 0.2.9 — 根 `package.json`、Fabric Codex 插件、Claude 插件与 marketplace 同步；README 与文档的 MCP 工具数改为 45。
+
 ## [0.2.8] - 2026-12-01
 
 按真实实测反馈修复引导链路：先开工作台、逐条翻译 MC 机制、先查现成模组、建筑走建筑工作室。
@@ -176,7 +194,8 @@ tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Win
 
 `v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
 
-[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.8...release
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.9...release
+[0.2.9]: https://github.com/newstarbar/ModCrafting/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/newstarbar/ModCrafting/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/newstarbar/ModCrafting/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/newstarbar/ModCrafting/compare/v0.2.5...v0.2.6

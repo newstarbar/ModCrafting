@@ -13,7 +13,7 @@
 
 简体中文 | [English](README.en.md)
 
-> **English** — ModCrafting gives AI coding agents (Claude Code, Codex, Cursor, Qoder and 20+ others) 44 MCP tools and a local browser workbench for Minecraft mod development across Fabric, NeoForge and Forge, with 10 target milestones from 1.20.1 to 26.3. It does **not** ship the game, a launcher, or an account system.
+> **English** — ModCrafting gives AI coding agents (Claude Code, Codex, Cursor, Qoder and 20+ others) 45 MCP tools and a local browser workbench for Minecraft mod development across Fabric, NeoForge and Forge, with 10 target milestones from 1.20.1 to 26.3. It does **not** ship the game, a launcher, or an account system.
 >
 > Install: `npx -y github:newstarbar/ModCrafting#release install --auto --json`
 
@@ -41,14 +41,14 @@
 | 你用的是 | 你需要做什么 |
 |---|---|
 | **Claude Code**、Codex、Cursor、Copilot | 不用下载文件，复制一行命令到终端运行：[一行命令安装](#一行命令安装) |
-| **不想碰命令行** | 下载 [离线安装包（4.8 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.8/ModCrafting-Offline-v0.2.8.zip)，解压后双击 `install.cmd` |
-| **Qoder 桌面版** | 下载 [Qoder 插件包（1.7 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.8/ModCrafting-Qoder-Plugin-v0.2.8.zip)，在 Qoder 里「插件 → 上传插件」选中它 |
-| **WorkBuddy / CodeBuddy** | 下载 [多宿主插件包（7.0 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.8/ModCrafting-Multi-Host-v0.2.8.zip)，按压缩包内 README 复制到插件目录 |
-| **Gemini CLI / Kiro / Cline / Zed 等** | 下载 [Agent Packs（50.0 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.8/ModCrafting-Agent-Packs-v0.2.8.zip)，内含各宿主的安装包 |
-| **只想接 MCP，或只要技能** | [MCP 包（4.5 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.8/ModCrafting-MCP-v0.2.8.zip) / [技能包（57 KB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.8/ModCrafting-Skills-v0.2.8.zip) |
-| **想核对文件没下坏** | [SHA-256 校验值](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.8/ModCrafting-SHA256SUMS-v0.2.8.txt)，一般用不上 |
+| **不想碰命令行** | 下载 [离线安装包（4.8 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.9/ModCrafting-Offline-v0.2.9.zip)，解压后双击 `install.cmd` |
+| **Qoder 桌面版** | 下载 [Qoder 插件包（1.7 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.9/ModCrafting-Qoder-Plugin-v0.2.9.zip)，在 Qoder 里「插件 → 上传插件」选中它 |
+| **WorkBuddy / CodeBuddy** | 下载 [多宿主插件包（7.0 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.9/ModCrafting-Multi-Host-v0.2.9.zip)，按压缩包内 README 复制到插件目录 |
+| **Gemini CLI / Kiro / Cline / Zed 等** | 下载 [Agent Packs（50.0 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.9/ModCrafting-Agent-Packs-v0.2.9.zip)，内含各宿主的安装包 |
+| **只想接 MCP，或只要技能** | [MCP 包（4.5 MB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.9/ModCrafting-MCP-v0.2.9.zip) / [技能包（57 KB）](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.9/ModCrafting-Skills-v0.2.9.zip) |
+| **想核对文件没下坏** | [SHA-256 校验值](https://github.com/newstarbar/ModCrafting/releases/download/v0.2.9/ModCrafting-SHA256SUMS-v0.2.9.txt)，一般用不上 |
 
-> 以上链接指向 `v0.2.8`。想换版本或看全部文件，去 [Releases 页面](https://github.com/newstarbar/ModCrafting/releases)。
+> 以上链接指向 `v0.2.9`。想换版本或看全部文件，去 [Releases 页面](https://github.com/newstarbar/ModCrafting/releases)。
 
 ### 一行命令安装
 

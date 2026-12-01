@@ -3,14 +3,22 @@ import { acceptanceVerdict, createAcceptanceReport, type AcceptanceReport } from
 
 export const SUPPORTED_GAME_ASSERTIONS = ['inventory_contains', 'block_equals', 'entity_exists', 'entity_attribute', 'entity_name', 'entity_team', 'snapshot_value', 'snapshot_changed'] as const
 export type GameTestCode = 'INVALID_SPEC' | 'CAPABILITY_UNAVAILABLE' | 'EVIDENCE_MISSING' | 'ENVIRONMENT_UNAVAILABLE' | 'CLEANUP_FAILED' | 'ASSERTION_FAILED' | 'MANUAL_TAKEOVER_TIMEOUT' | 'OK'
-/** Explains why a live test cannot produce trustworthy evidence, before any job or game action starts. */
-export function unsupportedGameTestEvidence(spec: { assertions: Array<{ type: string; source?: string; tag?: string }> }): string[] {
+/**
+ * Explains why a test cannot produce trustworthy evidence, before any job or
+ * game action starts. The headless lane reads server-side entity tags, so the
+ * caller may allow tag filters there; HUD, command-result and trace evidence
+ * are unavailable in both lanes.
+ */
+export function unsupportedGameTestEvidence(
+  spec: { assertions: Array<{ type: string; source?: string; tag?: string }> },
+  options: { allowServerTags?: boolean } = {}
+): string[] {
   const reasons: string[] = []
   spec.assertions.forEach((assertion, index) => {
     if (assertion.type === 'hud_text') reasons.push(`assertions[${index}]: hud_text 需要 HUD 文本快照，当前测试组件无法提供`)
     if (assertion.type === 'command_result') reasons.push(`assertions[${index}]: command_result 需要服务器命令返回值，当前测试组件无法提供`)
     if (assertion.source && /Trace$/.test(assertion.source)) reasons.push(`assertions[${index}]: ${assertion.source} 是历史/渲染轨迹，不是当前操作后的新鲜证据`)
-    if (assertion.type === 'entity_exists' && assertion.tag) reasons.push(`assertions[${index}]: entity_exists 的 tag 过滤需要服务端实体标签，客户端快照无法证明`)
+    if (assertion.type === 'entity_exists' && assertion.tag && !options.allowServerTags) reasons.push(`assertions[${index}]: entity_exists 的 tag 过滤需要服务端实体标签，客户端快照无法证明`)
   })
   return reasons
 }

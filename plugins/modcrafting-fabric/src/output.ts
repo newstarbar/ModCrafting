@@ -52,6 +52,7 @@ const TOOLS: Record<string, Hint> = {
   minecraft_command: ['Run game command', false, true, false, true],
   minecraft_input: ['Controlled input', false, false, false, false],
   minecraft_control: ['Game control mode', false, false, false, false],
+  minecraft_reload_assets: ['Reload game assets', false, false, true, false],
   minecraft_test_start: ['Start game test', false, true, false, true],
   minecraft_test_status: ['Game test result', true, false, true, false],
   minecraft_build_studio: ['Build studio', false, true, false, false],

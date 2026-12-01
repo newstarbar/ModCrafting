@@ -14,7 +14,8 @@ export function hostManifest(source) {
 export function hostMcpConfig(host) {
   if (!['claude', 'qoder'].includes(host)) throw Error('Use the original Codex configuration for codex')
   const prefix = host.toUpperCase()
-  return { mcpServers: { 'modcrafting-fabric': { command: 'node', args: [`\${${prefix}_PLUGIN_ROOT}/dist/mcp-server.js`], env: { MODCRAFTING_DATA: `\${${prefix}_PLUGIN_DATA}` } } } }
+  // `--web` starts the browser workbench; without it modcrafting_open_workbench returns WORKBENCH_DISABLED.
+  return { mcpServers: { 'modcrafting-fabric': { command: 'node', args: [`\${${prefix}_PLUGIN_ROOT}/dist/mcp-server.js`, '--web'], env: { MODCRAFTING_DATA: `\${${prefix}_PLUGIN_DATA}` } } } }
 }
 async function ordinaryFiles(directory) {
   const files = []

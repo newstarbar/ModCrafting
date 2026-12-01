@@ -28,6 +28,7 @@ const AGENT_WRITES: Record<string, readonly string[] | true> = {
   minecraft_run_client: true,
   minecraft_stop_client: true,
   minecraft_test_start: true,
+  minecraft_reload_assets: true,
   minecraft_control: ['take', 'release']
 }
 const AGENT_LABELS: Record<string, string> = {
@@ -48,6 +49,7 @@ const AGENT_LABELS: Record<string, string> = {
   minecraft_run_client: 'Agent 启动了 Minecraft',
   minecraft_stop_client: 'Agent 停止了游戏',
   minecraft_test_start: 'Agent 启动了游戏测试',
+  minecraft_reload_assets: 'Agent 重载了游戏资源',
   minecraft_control: 'Agent 切换了游戏控制权'
 }
 

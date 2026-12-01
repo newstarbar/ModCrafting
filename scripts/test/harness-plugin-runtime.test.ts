@@ -67,6 +67,7 @@ async function observer(t: { after: (work: () => Promise<void>) => void }, direc
     const data = request.url === '/v2/capabilities' ? { ok: true, protocolVersion: 2 }
       : request.url === '/v2/test-preparation' ? { ok: true, phase: 'test_ready', ready: true, failed: false, screen: { simpleName: 'TitleScreen' } }
       : request.url === '/v1/screenshot' ? { ok: true, path: path.join(directory, 'fixture-shot.png') }
+      : request.url === '/v2/reload' ? { ok: true, reloaded: true, server: true, client: true, recipeCount: 1 }
       : request.url === '/v2/snapshot' ? { ok: true, worldName: GAME_TEST_WORLD, requestId: `${label}_${++sequence}`, observedAt: Date.now(), inventory: { ok: true, hotbar: [], main: [{ id: 'minecraft:stone', count: 1 }], armor: [], offhand: [] }, player: { health: 20 } }
       : { ok: true, executed: true }
     response.end(JSON.stringify(data))
@@ -318,6 +319,51 @@ test('Session profile snapshots apply to a copied save without changing its sour
   assert.equal(await readFile(path.join(source, 'region', 'r.0.0.mca'), 'utf8'), 'source chunks')
 })
 
+test('Quick Play launches directly into an existing session test world', async (t) => {
+  const f = await fixture(t, true)
+  const session = f.runtime.createSession({ name: 'quick play', projectPath: f.project })
+  const gameDir = path.join(f.project, 'run', 'modcrafting-fabric', 'sessions', session.sessionId)
+  const world = path.join(gameDir, 'saves', GAME_TEST_WORLD)
+  await mkdir(world, { recursive: true })
+  await writeFile(path.join(world, 'level.dat'), 'fixture level')
+  await writeFile(path.join(world, '.modcrafting-owner.json'), JSON.stringify({ sessionId: session.sessionId, worldName: GAME_TEST_WORLD }))
+  const launched = f.runtime.runClient(f.project, gameDir, session.sessionId)
+  assert.equal((launched as { quickPlay?: boolean }).quickPlay, true)
+  const call = f.calls.find((row) => row.task === 'runClient')
+  assert.ok(call?.args[0].includes('--quickPlaySingleplayer "ModCrafting Test World"'))
+  const instance = f.runtime.state(session.sessionId).instances.find((row) => row.instanceId === launched.instanceId)
+  assert.equal(instance?.quickPlay, true)
+  f.runtime.stopClient(launched.instanceId, session.sessionId)
+  await finished(f.runtime, launched.jobId, session.sessionId)
+})
+test('First launch keeps the world-creation flow without Quick Play', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project)
+  assert.equal((launched as { quickPlay?: boolean }).quickPlay, undefined)
+  assert.equal(f.calls.find((row) => row.task === 'runClient')?.args[0].includes('--quickPlaySingleplayer'), false)
+  f.runtime.stopClient(launched.instanceId)
+  await finished(f.runtime, launched.jobId)
+})
+test('Safe reload runs in the test world and is refused during a test or manual control', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'reload game'))
+  const bridge = await observer(t, launched.gameDirectory, 'reload')
+  await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).canRunTests, 'test world readiness')
+  const reloaded = await f.runtime.reloadAssets(launched.instanceId, launched.sessionId)
+  assert.equal(reloaded.ok, true)
+  assert.equal(reloaded.data.reloaded, true)
+  assert.ok(bridge.requests.some((row) => row.api === '/v2/reload'))
+
+  const slow: GameTestSpec = { version: 2, id: 'reload-running', featureType: 'new_item', subject: {}, setup: [], actions: [{ type: 'wait', ms: 300 }], assertions: [{ type: 'inventory_contains', itemId: 'minecraft:stone' }], cleanup: [] }
+  const job = f.runtime.startTest(slow, launched.instanceId, launched.sessionId)
+  await assert.rejects(f.runtime.reloadAssets(launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'TEST_IN_PROGRESS')
+  await finished(f.runtime, job.jobId, launched.sessionId)
+
+  await f.runtime.control('take', launched.instanceId, launched.sessionId)
+  await assert.rejects(f.runtime.reloadAssets(launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'MANUAL_TAKEOVER_ACTIVE')
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
 test('A queued game test keeps its session-owned instance while another project runs in another session', async (t) => {
   const f = await fixture(t, true)
   const a = f.runtime.runClient(f.project, path.join(f.root, 'game A')); const observerA = await observer(t, a.gameDirectory, 'a')
@@ -351,6 +397,34 @@ test('Runtime readiness, controlled input and screenshot share state without exp
   assert.throws(() => f.runtime.runClient(f.project, a.gameDirectory), (error) => error instanceof CoreError && error.code === 'INSTANCE_CONFLICT')
   assert.equal((await f.runtime.runtimeStatus(a.instanceId)).bridgeReady, false)
   await assert.rejects(f.runtime.command('fixture', a.instanceId), (error) => error instanceof CoreError && error.code === 'OBSERVER_UNAVAILABLE')
+})
+test('Headless tests use runGameTest without launching a client and keep the headless acceptance marker', async (t) => {
+  const f = await fixture(t)
+  await writeFile(path.join(f.project, 'build.gradle'), "plugins { id 'fabric-loom' version '1.17.12' }\n")
+  const session = f.runtime.createSession({ name: 'headless task', projectPath: f.project })
+  const started = f.runtime.startTest(spec, undefined, session.sessionId, { mode: 'headless' })
+  assert.equal(started.mode, 'headless')
+  assert.equal(f.calls.filter((call) => call.task === 'runClient').length, 0)
+  assert.ok(f.calls.some((call) => call.task === 'runGameTest'))
+  const result = await finished(f.runtime, started.jobId, session.sessionId)
+  assert.equal(result.status, 'completed')
+  assert.equal(result.result?.mode, 'headless')
+  // The fixture Gradle command writes no harness report, so the honest result
+  // is INCONCLUSIVE, never a fabricated PASS.
+  assert.equal(result.result?.verdict, 'INCONCLUSIVE')
+  assert.equal(result.result?.code, 'ENVIRONMENT_UNAVAILABLE')
+  assert.ok(existsSync(path.join(f.project, 'src/gametest/java/com/modcrafting/gametest/ModCraftingGameTest.java')))
+  assert.ok(existsSync(path.join(f.project, 'build/modcrafting/headless/plan.json')))
+  const report = JSON.parse(await readFile(String(result.result?.reportPath), 'utf8'))
+  assert.equal(report.acceptance.execution, 'headless')
+  assert.equal(report.projectPath, f.project)
+})
+test('Headless mode rejects client-only specs before scheduling Gradle or starting a client', async (t) => {
+  const f = await fixture(t)
+  await writeFile(path.join(f.project, 'build.gradle'), "plugins { id 'fabric-loom' version '1.17.12' }\n")
+  const session = f.runtime.createSession({ name: 'ineligible headless', projectPath: f.project })
+  assert.throws(() => f.runtime.startTest({ ...spec, actions: [{ type: 'input', action: 'use' }] }, undefined, session.sessionId, { mode: 'headless' }), (error: unknown) => error instanceof CoreError && error.code === 'CAPABILITY_UNAVAILABLE' && /客户端输入/.test(error.message))
+  assert.equal(f.calls.length, 0)
 })
 test('Invalid scenarios fail before scheduling jobs or selecting a game instance', async (t) => {
   const f = await fixture(t)

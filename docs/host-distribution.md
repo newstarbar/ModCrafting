@@ -54,7 +54,7 @@ pnpm run workbuddy:smoke      # 钩子真实执行 + 打包配置启动
 codebuddy --plugin-dir temp/plugin-artifacts/modcrafting-workbuddy
 ```
 
-同一份目录既是插件（commands/agents/skills/hooks）也是专家包（`expertType: agent`）。钩子只在 WorkBuddy 生效；`.mcp.json` 的 `--web --workbench=builtin --text=digest` 也只出现在这个包里，三宿主行为不变。详见 [WorkBuddy 使用指南](workbuddy-integration.md) 与 [WorkBuddy 钩子契约](workbuddy-hooks.md)。
+同一份目录既是插件（commands/agents/skills/hooks）也是专家包（`expertType: agent`）。钩子只在 WorkBuddy 生效；`.mcp.json` 的 `--workbench=builtin --text=digest` 只出现在这个包里。`--web` 不是 WorkBuddy 专属：Multi-Host 包里 Codex、Claude、Qoder 三个 `.mcp.json` 都带它，否则 `modcrafting_open_workbench` 会返回 `WORKBENCH_DISABLED`。详见 [WorkBuddy 使用指南](workbuddy-integration.md) 与 [WorkBuddy 钩子契约](workbuddy-hooks.md)。
 
 ## Qoder 桌面 Plugin ZIP
 
