@@ -4,6 +4,8 @@ import { GAP_COVERAGE_THRESHOLD, packIntentSchema } from '../../packages/modcraf
 import {
   buildGapReport,
   buildSearchQueries,
+  discoverPack,
+  packDiscoverRequestSchema,
   rankCandidates,
   runDiscovery
 } from '../../packages/modcrafting-core/src/pack/pack-discover.ts'
@@ -135,6 +137,59 @@ test('runDiscovery merges both registries, dedupes queries and degrades per regi
   assert.match(result.warnings[0], /curseforge/i)
   assert.ok(result.queries.length > 1)
   assert.ok(searches > result.queries.length, 'each query is sent to each selected registry')
+})
+
+test('a mostly-Chinese intent with no candidates warns that the query language is the problem', async () => {
+  const chinese = packIntentSchema.parse({
+    goal: '做一个以《三角洲行动》为灵感的撤离射击整合包',
+    features: ['搜打撤闭环', '带入装备与仓库结算', '敌对 AI 交战'],
+    mustHave: ['撤离点倒计时'],
+    niceToHave: ['任务书']
+  })
+  const reader: RegistryReader = {
+    search: async () => [],
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  }
+  const result = await runDiscovery(reader, { intent: chinese, target, registries: ['modrinth'] })
+  assert.equal(result.candidates.length, 0)
+  assert.match(result.warnings.join('\n'), /英文规范能力名/)
+})
+
+test('an English intent with no candidates stays silent about query language', async () => {
+  const english = packIntentSchema.parse({
+    goal: 'an extraction shooter modpack',
+    features: ['extraction shooter', 'persistent stash'],
+    mustHave: ['guns'],
+    niceToHave: []
+  })
+  const reader: RegistryReader = {
+    search: async () => [],
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  }
+  const result = await runDiscovery(reader, { intent: english, target, registries: ['modrinth'] })
+  assert.equal(result.candidates.length, 0)
+  assert.doesNotMatch(result.warnings.join('\n'), /英文规范能力名/)
+})
+
+test('a targetId nested in the intent is hoisted instead of failing validation', async () => {
+  const nested = packIntentSchema.parse({
+    goal: 'an extraction shooter modpack',
+    features: ['extraction shooter'],
+    mustHave: [],
+    niceToHave: [],
+    targetId: 'fabric@1.21.4'
+  })
+  const request = packDiscoverRequestSchema.parse({ intent: nested })
+  const reader: RegistryReader = {
+    search: async () => [],
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  }
+  const result = await discoverPack(reader, request)
+  assert.equal(result.targetId, 'fabric@1.21.4')
+  assert.throws(() => packDiscoverRequestSchema.parse({ intent: packIntentSchema.parse({ goal: 'x', features: [], mustHave: [], niceToHave: [] }) }), /targetId/)
 })
 
 test('an empty intent still produces a usable report instead of dividing by zero', () => {

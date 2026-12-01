@@ -28,7 +28,12 @@ public final class StudioCommands {
                         .then(CommandManager.literal("open")
                                 .then(CommandManager.argument("id", com.mojang.brigadier.arguments.StringArgumentType.word())
                                         .executes(context -> open(context, false))
-                                        .then(CommandManager.literal("force").executes(context -> open(context, true)))))
+                                        .then(CommandManager.literal("force").executes(context -> open(context, true)))
+                                        .then(CommandManager.literal("blank")
+                                                .then(CommandManager.argument("x", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 192))
+                                                        .then(CommandManager.argument("y", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 192))
+                                                                .then(CommandManager.argument("z", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 192))
+                                                                        .executes(StudioCommands::openBlank)))))))
                         .then(CommandManager.literal("commit")
                                 .executes(context -> commit(context, null))
                                 .then(CommandManager.argument("id", com.mojang.brigadier.arguments.StringArgumentType.word())
@@ -59,6 +64,26 @@ public final class StudioCommands {
             return 1;
         } catch (StudioManager.StudioException error) {
             context.getSource().sendError(Text.literal("[" + error.code + "] " + error.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int openBlank(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
+        ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+        String id = com.mojang.brigadier.arguments.StringArgumentType.getString(context, "id");
+        int x = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(context, "x");
+        int y = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(context, "y");
+        int z = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(context, "z");
+        try {
+            StudioSize.Plot blank = StudioSize.validate(x, y, z);
+            StudioManager.INSTANCE.open(player, id, false, StudioSource.Mode.LATEST, blank);
+            context.getSource().sendFeedback(() -> Text.literal("已在虚空工作室打开空白工位 " + id + "（" + x + "×" + y + "×" + z + "）。搭好后执行 /modcrafting studio commit。").formatted(Formatting.GREEN), false);
+            return 1;
+        } catch (StudioManager.StudioException error) {
+            context.getSource().sendError(Text.literal("[" + error.code + "] " + error.getMessage()));
+            return 0;
+        } catch (IllegalArgumentException error) {
+            context.getSource().sendError(Text.literal("[INVALID_SIZE] " + error.getMessage()));
             return 0;
         }
     }

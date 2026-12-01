@@ -218,20 +218,20 @@ test('starter snippets use each host’s native MCP shape', async () => {
     mcpServers: {
       'modcrafting-fabric': {
         command: 'npx',
-        args: ['-y', 'modcrafting-mcp@0.2.2'],
+        args: ['-y', 'modcrafting-mcp@0.2.2', '--web'],
         env: { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
       }
     }
   })
   const goose = await readFile(path.join(f.output, 'goose', 'config-snippet.yaml'), 'utf8')
-  assert.match(goose, /^extensions:\n  modcrafting-fabric:\n    type: stdio\n    cmd: "npx"\n    args:\n      - "-y"\n      - "modcrafting-mcp@0\.2\.2"\n    envs:\n      MODCRAFTING_DATA: "<absolute path to a writable data directory>"\n    enabled: true\n$/)
+  assert.match(goose, /^extensions:\n  modcrafting-fabric:\n    type: stdio\n    cmd: "npx"\n    args:\n      - "-y"\n      - "modcrafting-mcp@0\.2\.2"\n      - "--web"\n    envs:\n      MODCRAFTING_DATA: "<absolute path to a writable data directory>"\n    enabled: true\n$/)
   const crush = await readJson(path.join(f.output, 'crush', 'config-snippet.json'))
   assert.deepEqual(crush, {
     mcp: {
       'modcrafting-fabric': {
         type: 'stdio',
         command: 'npx',
-        args: ['-y', 'modcrafting-mcp@0.2.2'],
+        args: ['-y', 'modcrafting-mcp@0.2.2', '--web'],
         env: { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
       }
     }
@@ -242,7 +242,7 @@ test('starter snippets use each host’s native MCP shape', async () => {
       'modcrafting-fabric': {
         source: 'custom',
         command: 'npx',
-        args: ['-y', 'modcrafting-mcp@0.2.2'],
+        args: ['-y', 'modcrafting-mcp@0.2.2', '--web'],
         env: { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
       }
     }
@@ -251,7 +251,7 @@ test('starter snippets use each host’s native MCP shape', async () => {
     mcpServers: {
       'modcrafting-fabric': {
         command: 'npx',
-        args: ['-y', 'modcrafting-mcp@0.2.2'],
+        args: ['-y', 'modcrafting-mcp@0.2.2', '--web'],
         env: { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
       }
     }

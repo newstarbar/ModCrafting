@@ -178,7 +178,7 @@ function buildServer(): McpServer {
   registerTool('modcrafting_quest_workspace', { ...metaFor('modcrafting_quest_workspace'), description: 'Read and edit an FTB Quests book under config/ftbquests/quests. Workflow: list to see chapters plus the current revision, read to get the graph the workbench renders, then preview with operations and save using the returned previewRevision together with the expectedRevision. Text lives in lang/<locale>.snbt while positions and dependencies live in chapters/*.snbt, so one edit can span two files; save commits all touched files or none. Fields this tool does not model are preserved verbatim. If the pack has no book yet, install FTB Quests and open it once in game, then retry.', inputSchema: questRequestSchema }, async (request) => {
     try { return result(questWorkspace(request.workspacePath, request)) } catch (cause) { return failure(cause) }
   })
-  registerTool('modcrafting_pack_discover', { ...metaFor('modcrafting_pack_discover'), description: 'Search Modrinth and CurseForge for mods that match a pack idea. Pass a structured intent (goal, features, mustHave, niceToHave, keywords) and a targetId such as fabric@1.21.4. Returns ranked candidates with evidence, coverage and a gap report; nearMiss entries are the concrete inputs for bridge or transform work. CurseForge needs MODCRAFTING_CURSEFORGE_API_KEY; without it the call still returns Modrinth results (and replays cached CurseForge results) plus a warning. Set MODCRAFTING_MODRINTH_API or MODCRAFTING_CURSEFORGE_API to use a mirror. Results are cached, and offline mode replays the cache instead of failing.', inputSchema: packDiscoverRequestSchema }, async (request) => {
+  registerTool('modcrafting_pack_discover', { ...metaFor('modcrafting_pack_discover'), description: 'Search Modrinth and CurseForge for mods that match a pack idea. Write intent.features/mustHave/niceToHave as English capability names (e.g. "extraction shooter", "persistent stash"); Chinese text matches almost nothing because registry descriptions are English. Put known project slugs in intent.keywords. targetId is a TOP-LEVEL field such as fabric@1.21.4, not inside intent. Returns ranked candidates with evidence, coverage and a gap report; nearMiss entries are the concrete inputs for bridge or transform work. An empty result is usually a query-language problem: retry with 2-3 English phrasing variants before concluding that no existing mod fits. CurseForge needs MODCRAFTING_CURSEFORGE_API_KEY; without it the call still returns Modrinth results (and replays cached CurseForge results) plus a warning. Set MODCRAFTING_MODRINTH_API or MODCRAFTING_CURSEFORGE_API to use a mirror. Results are cached, and offline mode replays the cache instead of failing.', inputSchema: packDiscoverRequestSchema }, async (request) => {
     try {
       const reader = discoveryReaderFor(paths.dataRoot)
       return result({ ...await discoverPack(reader, request) })
@@ -294,7 +294,7 @@ function buildServer(): McpServer {
   })
   registerTool('minecraft_test_status', { ...metaFor('minecraft_test_status'), description: 'Read a deterministic Minecraft test job and report owned by this session. Pass waitMs (for example 20000) to wait server-side for the verdict instead of polling from the model.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, jobId, waitMs }) => result(compactJob(waitMs ? await runtime.waitForJob(jobId, sessionId, waitMs) : runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>))
   registerTool('minecraft_build_studio', { ...metaFor('minecraft_build_studio'),
-    description: 'Open a saved structure NBT in the in-game void studio, read back in-game edits, and apply a build to the session test world. open requires an absolute structurePath; commit writes the edited structure to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. Requires the bundled builder component and a ready test world (canRunTests=true). There is no browser building editor; spatial preview happens in Minecraft. Mutating actions are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.',
+    description: 'Open a plot in the in-game void studio, read back in-game edits, and apply a build to the session test world. open takes EITHER an absolute structurePath (edit an existing structure) OR size:{x,y,z} (1-192 per axis) to start a blank plot from scratch — use size for any new building, scene, map or extraction layout instead of laying blocks with setblock/fill. commit writes the edited plot to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. Requires the bundled builder component and a ready test world (canRunTests=true). There is no browser building editor; spatial preview happens in Minecraft. Mutating actions are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.',
     inputSchema: z.object({
       action: z.enum(['status', 'open', 'commit', 'apply', 'undo', 'exit', 'clear']),
       sessionId: z.string().uuid(),
@@ -302,6 +302,7 @@ function buildServer(): McpServer {
       projectPath: z.string().optional(),
       buildId: z.string().regex(/^[a-z0-9_]{1,64}$/).optional(),
       structurePath: z.string().min(1).optional(),
+      size: z.object({ x: z.number().int().min(1).max(192), y: z.number().int().min(1).max(192), z: z.number().int().min(1).max(192) }).optional(),
       x: z.number().int().optional(),
       y: z.number().int().optional(),
       z: z.number().int().optional(),
@@ -315,7 +316,12 @@ function buildServer(): McpServer {
       switch (request.action) {
         case 'status': return result(await runtime.studioStatus(request.instanceId, request.sessionId))
         case 'open': {
-          if (!request.buildId || !request.structurePath) throw new CoreError('INVALID_ARGUMENT', 'open 需要 buildId 和 structurePath。')
+          if (!request.buildId) throw new CoreError('INVALID_ARGUMENT', 'open 需要 buildId。')
+          if (request.size) {
+            if (request.structurePath) throw new CoreError('INVALID_ARGUMENT', 'open 的 structurePath 与 size 只能二选一：size 新建空白工位，structurePath 导入现有结构。')
+            return result(await runtime.studioOpen({ buildId: request.buildId, size: request.size, force: request.force }, request.instanceId, request.sessionId))
+          }
+          if (!request.structurePath) throw new CoreError('INVALID_ARGUMENT', 'open 需要 structurePath（导入现有结构）或 size（新建空白工位）。')
           if (!path.isAbsolute(request.structurePath)) throw new CoreError('INVALID_ARGUMENT', 'structurePath 必须是绝对路径。')
           return result(await runtime.studioOpen({ buildId: request.buildId, structurePath: request.structurePath, force: request.force }, request.instanceId, request.sessionId))
         }

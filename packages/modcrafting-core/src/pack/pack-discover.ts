@@ -325,27 +325,49 @@ export async function runDiscovery(reader: RegistryReader, input: RunDiscoveryIn
   const ranked = rankCandidates(input.intent, [...projects.values()], input.target)
   const acceptedKeys = new Set(input.acceptedProjectIds ?? [])
   const accepted = ranked.filter((candidate) => acceptedKeys.has(candidate.projectId) || acceptedKeys.has(registryKey(candidate.registry, candidate.projectId)))
+  const gap = buildGapReport(input.intent, accepted, ranked)
+  if (ranked.length === 0 && hasMostlyCjk(input.intent)) {
+    warnings.push('检索词大多是中文，Modrinth/CurseForge 的项目描述以英文为主，因此 0 候选通常不代表没有现成模组。请把 features/mustHave 换成英文规范能力名（例如“搜打撤” → "extraction shooter"）后重试 2–3 组词，再判断是否需要自研。')
+  }
   return {
     candidates: ranked.slice(0, Math.max(1, input.limit ?? 20)),
-    gap: buildGapReport(input.intent, accepted, ranked),
+    gap,
     warnings,
     queries
   }
 }
 
+/** True when the intent's searchable fields are mostly CJK, which the registry corpora rarely contain. */
+function hasMostlyCjk(intent: PackIntent): boolean {
+  const text = [...intent.features, ...intent.mustHave, ...intent.niceToHave, ...(intent.keywords ?? [])].join(' ')
+  const cjk = (text.match(/[㐀-鿿]/g) ?? []).length
+  const latin = (text.match(/[a-z]/gi) ?? []).length
+  return cjk > 0 && cjk >= latin
+}
+
 export const packDiscoverRequestSchema = z.object({
   intent: packIntentSchema,
-  targetId: targetIdSchema,
+  /** Top-level on purpose. `intent.targetId` is accepted as a deprecated alias and hoisted. */
+  targetId: targetIdSchema.optional(),
   registries: z.array(z.enum(registryIds)).min(1).max(2).optional(),
   limit: z.number().int().min(1).max(50).optional(),
   /** Candidates already accepted into the pack, for the gap report. */
   acceptedProjectIds: z.array(z.string().min(1).max(128)).max(256).optional()
-}).strict()
+}).strict().superRefine((value, ctx) => {
+  if (value.targetId || value.intent.targetId) return
+  ctx.addIssue({
+    code: 'custom',
+    path: ['targetId'],
+    message: '缺少 targetId。它是顶层字段，例如 targetId: "fabric@1.21.4"；不要放进 intent。'
+  })
+})
 export type PackDiscoverRequest = z.infer<typeof packDiscoverRequestSchema>
 
 /** The one entry point both the MCP tool and the browser operation call. */
 export async function discoverPack(reader: RegistryReader, request: PackDiscoverRequest): Promise<DiscoverResult & { targetId: string }> {
-  const { loader, minecraft } = parseTargetId(request.targetId)
+  const targetId = request.targetId ?? request.intent.targetId
+  if (!targetId) throw new Error('缺少 targetId。它是顶层字段，例如 targetId: "fabric@1.21.4"；不要放进 intent。')
+  const { loader, minecraft } = parseTargetId(targetId)
   const result = await runDiscovery(reader, {
     intent: request.intent,
     target: { loader, minecraft },
@@ -353,5 +375,5 @@ export async function discoverPack(reader: RegistryReader, request: PackDiscover
     limit: request.limit,
     acceptedProjectIds: request.acceptedProjectIds
   })
-  return { ...result, targetId: request.targetId }
+  return { ...result, targetId }
 }

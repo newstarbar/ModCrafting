@@ -9,12 +9,19 @@ description: Use FIRST whenever the user wants to make, recreate, extend or plan
 
 **如果已经加载了通用 `brainstorming` / 规划技能：不要继续它的流程，改用本技能。** 用户确认方案前，不写代码、不建工程、不下载、不装模组、不构建。
 
-## 0. 先看现场
+## 0. 先开工作台，再看现场
 
-- 有工程/目录：先 `modcrafting_environment_status`、`fabric_project_inspect`、`fabric_validate`；有 `pack.json` 就按整合包处理，读 `modcrafting_pack_workspace` 的 `load`。
+**接到制作需求的第一件事是打开可视化工作台，不是先读文件。**
+
+1. 创建或恢复一个 `modcrafting_session`，后面所有操作都用同一个 sessionId。
+2. 立刻调用 `modcrafting_open_workbench`（传 sessionId 和已知目录，`view="overview"`）。整合包在创建会话时传 `workspaceKind="modpack"`。
+3. 工作台返回 `ok:true` 才算请求成功；在用户确认看到页面前，只说“已请求打开”。打不开时（例如 `WORKBENCH_DISABLED`）把可复制链接给用户，继续方案，不阻塞。
+
+然后才看现场：
+
+- 有工程/目录：`modcrafting_environment_status`、`fabric_project_inspect`、`fabric_validate`；有 `pack.json` 就按整合包处理，读 `modcrafting_pack_workspace` 的 `load`。
 - 没有工程：确认目标目录；空目录是“可以新建”，不是插件坏了。
 - 版本/加载器不确定：先 `modcrafting_targets`（`action=matrix` 看可用目标，`action=target` 解析具体组合）。不要凭记忆承诺版本。
-- 创建或恢复一个 `modcrafting_session`，后面所有操作都用同一个 sessionId。
 
 ## 1. 一次问清需求（不要审问）
 
@@ -35,22 +42,41 @@ description: Use FIRST whenever the user wants to make, recreate, extend or plan
 
 用户确认前，不要进入第 2 步之后。
 
-## 2. 翻译成 Minecraft 能做的语言
+## 2. 逐条翻译成 Minecraft 能做的语言，并逐条确认
 
-把“像某个游戏”拆成 MC 里真实存在的东西。先给最小可玩版本（MVP），再分阶段加内容。
+**MC 本质上是一套很完善的游戏，很多想法用现成机制组合或改配置就能做，不需要写 Java。** 这一节的任务是把用户的每条需求翻成 MC 里真实存在的东西，并且**一条一条和用户确认**，不是只给一段总结。
 
-| 用户说的 | MC 里对应什么 | 通常怎么做 |
-|---|---|---|
-| 枪战/射击 | 枪械物品、射击判定、敌人 AI、准星/弹药 HUD | 物品 + Java + 界面 |
-| 撤离/搜打撤 | 区域、倒计时、战利品、传送回大厅 | 数据包 + Java |
-| 任务/剧情 | FTB Quests 章节、奖励、依赖图 | 现成模组 + 配置 |
-| 空岛/生存 | 初始岛、资源获取、世界生成 | 数据包 + 现成模组 |
-| 宝可梦/收集 | 生物实体、捕捉物品、战斗界面、生成群系 | 实体 + Java + 界面 |
-| 新武器/装备 | 物品、工具/护甲属性、配方、贴图 | 内容工作区 + 数据 |
-| 新界面/HUD | Screen、HUD 覆盖层、按钮/滑块 | 界面工作区 |
-| 新地图/结构 | 结构、群系、战利品表、传送点 | 数据包/世界生成 |
+### 先建一张逐条翻译表
 
-要诚实：
+每条需求单独一行，四列：
+
+| 用户需求（原话） | MC 里对应什么 | 要不要写 Java | 默认做法 |
+|---|---|---|---|
+| 例：撤离点倒计时 10 秒 | 区域检测 + 计分板 + 标题/音效 | 要（原版没有区域计时器） | 小模组 + 数据包 |
+| 例：仓库跨局保留物品 | 末影箱 / 箱子 + NBT / 现成仓库模组 | 可能不用 | 先查现成模组 |
+
+**MC 现成机制清单（先在这里找，找不到才写 Java）：**
+
+- 计分板与队伍：状态、计时、胜负、排行榜
+- 属性修饰符：血量、移速、攻击力、护甲、击退抗性（可给玩家和生物）
+- 战利品表：箱子/生物掉落、稀有度、概率
+- 数据包：进度（成就）、函数、谓词、配方、标签、维度
+- 配方与物品：原版配方类型、物品属性（食物、工具、护甲）
+- 结构、拼图（jigsaw）与群系：地图、建筑、生成
+- 命令与命令方块：传送、生成、计分、提示、摄像机
+- 原版生物 AI 与刷怪规则：敌人、NPC、难度曲线
+- 资源包：贴图、音效、字体、界面
+- 维度与传送门：独立战斗地图、大厅
+- Boss 条、标题、ActionBar：氛围与提示
+- 游戏规则（gamerule）：死亡不掉落、自然回血等
+
+**规则：**
+
+- 默认“能用现成机制就不写 Java”；某条要写 Java，必须写清“为什么现成机制不够”。
+- 每条都要向用户确认：“这一条我打算这样做，对吗？”用户逐条点头后才进入第 3 步。
+- 不要把 8 段方案卡当第一次确认；方案卡是逐条确认之后的汇总。
+
+### 要诚实
 
 - “完全复刻”通常做不到：版权、素材、引擎限制、模组冲突都会限制。
 - 明确写出“这个版本能做到什么、做不到什么”，不要用“应该可以”糊弄。
@@ -58,10 +84,31 @@ description: Use FIRST whenever the user wants to make, recreate, extend or plan
 
 ## 3. 判断能不能用现成的
 
-用 `modcrafting_pack_discover` 做一次结构化检索（单模组和整合包都能用）：
+用 `modcrafting_pack_discover` 做结构化检索（单模组和整合包都能用）。**检索词用英文，检索方式按下面写死，否则会白跑一趟。**
 
-- 输入：`intent`（`goal`、`features`、`mustHave`、`niceToHave`、`keywords`、`domain`）和 `targetId`（如 `fabric@1.21.4`）。
-- 输出：候选、覆盖率、缺口、最接近的候选（nearMiss）、许可证、下载量/更新时间等证据。
+参数形状（`targetId` 是顶层字段，不要放进 `intent`；`domain` ≤ 60 字符）：
+
+```json
+{
+  "intent": {
+    "goal": "one-sentence English goal",
+    "features": ["extraction shooter", "persistent stash", "guns and ammunition"],
+    "mustHave": ["raid loop", "loot containers"],
+    "niceToHave": ["quests", "medical items"],
+    "keywords": ["tacz", "timeless and classics", "ftb quests"],
+    "domain": "Minecraft extraction shooter"
+  },
+  "targetId": "fabric@1.21.4"
+}
+```
+
+检索规则：
+
+- `features` / `mustHave` / `niceToHave` 必须是**英文规范能力名**，不是中文原话。中文需求先翻译（“搜打撤” → `extraction shooter`）。
+- 已知项目名放进 `keywords`，用 slug 或英文名。
+- 返回 0 候选时，**先判定为检索词问题**，换 2–3 组英文词重试，再下结论。
+- 写“没有现成模组”之前，必须列出：检索过哪些词、排除了哪些候选、排除理由（版本/加载器/许可证）。
+- 结果只是候选；许可证、版本、客户端/服务端仍需逐个核对。
 
 把每个“必须有的能力”归到一类，并用大白话写进方案：
 
@@ -84,6 +131,21 @@ description: Use FIRST whenever the user wants to make, recreate, extend or plan
 
 如果检索结果覆盖不了必须有的能力，直接说“没有现成的”，并给出“自研 / 降低需求 / 换方向”三个选择。
 
+## 3.5 建筑、地图、场景：用建筑工作室，不要用 setblock 硬搭
+
+方案里只要出现建筑、地图、场景、撤离点布局、基地、副本、结构，就走 `minecraft_build_studio`，不要用一堆 `setblock`/`fill` 在测试世界里拼。
+
+流程：
+
+1. 游戏进入测试世界（`canRunTests=true`）后，`minecraft_build_studio` 的 `open` 开工位：
+   - 从零新建：传 `buildId` + `size: [x, y, z]`（单轴 1–192），得到一块空白工位。
+   - 改造已有结构：传 `buildId` + 绝对 `structurePath`。
+2. 玩家或 Agent 在虚空工位里搭建/微调；玩家可用 `/modcrafting studio teleport` 回到工位。
+3. `commit` 把工位写回 `outbox`，之后 `apply` 默认使用这次提交。
+4. `apply` 把结构放回测试世界的 x/y/z；`undo` 可撤销一次应用。
+
+方案卡里写清：建筑在工位里做，结构文件存哪里，怎么 apply 回地图。玩家想做实体微调时，用 `minecraft_control` 交出控制权，让玩家自己搭，再 `commit`。
+
 ## 4. 生成方案卡（给新手看）
 
 把方案写成固定 8 段，在聊天里先给简短版；用户确认后，工程或整合包目录存在时再写入 `.modcrafting/plan.md`（新目录先建工程/空清单，避免挡住脚手架）。
@@ -104,9 +166,9 @@ description: Use FIRST whenever the user wants to make, recreate, extend or plan
 
 文件用普通中文写，标题稳定，方便下次继续。
 
-## 5. 打开可视化工具给用户看
+## 5. 让工作台跟着方案走
 
-方案草稿完成后，先调用 `modcrafting_open_workbench`（传当前 `sessionId` 和已知的工程/整合包路径），再用 `modcrafting_session` 的 `update` 设置阶段和推荐面板：
+工作台在第 0 步已经打开。方案草稿完成后，用 `modcrafting_session` 的 `update` 设置阶段和推荐面板（需要换页时再调用 `modcrafting_open_workbench`）：
 
 - 整合包：创建会话时传 `workspaceKind="modpack"`，这样即使还没有 `pack.json` 也能看到整合包面板。先打开 `view="overview"`；用户确认方案后，再创建空 `pack.json`（不安装任何模组），打开 `discover` 或 `pack`，推荐 `["discover","pack"]`。
 - 单模组：打开 `view="overview"`；用户确认并建好工程后，再进 `content`，推荐 `["content"]`。
@@ -139,8 +201,14 @@ description: Use FIRST whenever the user wants to make, recreate, extend or plan
 ## 常见错误
 
 - 用户一说“复刻”就开始写代码：先确认范围和现成方案。
+- 一上来就自研：先用英文检索词查现成模组，0 候选也要换词重试。
+- 把中文原话塞进 `features`：检索词必须是英文规范能力名。
+- 把 `targetId` 放进 `intent`：它是顶层字段，放错会直接报参数错误。
 - 把“参考”当成“复制”：先看许可证。
 - 只给技术选项让新手选：给推荐 + 例子 + 默认值。
+- 只给一张总结卡就算确认：每条需求都要逐条确认。
+- 能用现成机制却写 Java：先查计分板/属性/战利品表/数据包/命令。
+- 建筑用 setblock 硬搭：走 `minecraft_build_studio`。
 - 承诺“完全一样”：先给 MVP 和边界。
 - 方案只在聊天里说：写入 `.modcrafting/plan.md`，并更新 session 阶段。
 - 打开工作台后说“已打开”：等用户确认看到页面。

@@ -8,7 +8,7 @@ import { capabilitiesFor } from './version/capabilities.ts'
 import type { LoaderId } from './version/schema.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
-import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
+import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
 import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
@@ -700,13 +700,21 @@ export class FabricRuntime {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
     return studioRequest(this.studioDiscovery(current), 'GET', '/v1/studio/status', undefined, 15_000)
   }
-  async studioOpen(input: { buildId: string; structurePath: string; force?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult> {
+  async studioOpen(input: { buildId: string; structurePath?: string; size?: { x: number; y: number; z: number }; force?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
     await this.assertAiControl(current)
     await this.requireGameReady(current, sessionId)
     return this.withStudio(async () => {
       assertBuildId(input.buildId)
       const discovery = this.studioDiscovery(current)
+      // A blank plot is opened from a size; an existing structure is imported into the inbox first.
+      // Exactly one of them is required, so a call that supplies neither fails loudly instead of
+      // opening whatever stale inbox file happens to be there.
+      if (input.size) {
+        const { x, y, z } = validateStudioSize(input.size)
+        return studioRequest(discovery, 'POST', '/v1/studio/open', { buildId: input.buildId, force: Boolean(input.force), blank: true, x, y, z })
+      }
+      if (!input.structurePath) throw new CoreError('INVALID_ARGUMENT', 'open 需要 structurePath（导入现有结构）或 size（新建空白工位）。')
       prepareStudioInbox(current.gameDirectory, input.buildId, input.structurePath)
       return studioRequest(discovery, 'POST', '/v1/studio/open', { buildId: input.buildId, force: Boolean(input.force), source: 'inbox' })
     })

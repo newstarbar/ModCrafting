@@ -74,6 +74,22 @@ export function studioRoot(gameDirectory: string): string {
   return path.join(gameDirectory, 'modcrafting-studio')
 }
 
+export const STUDIO_MAX_AXIS = 192
+export const STUDIO_MAX_VOLUME = 4_000_000
+
+/**
+ * Size rules for a blank studio plot. Kept here so the MCP layer, the runtime and
+ * the tests share one definition; the builder mod validates the same limits again.
+ */
+export function validateStudioSize(size: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  const { x, y, z } = size
+  for (const value of [x, y, z]) {
+    if (!Number.isInteger(value) || value < 1 || value > STUDIO_MAX_AXIS) throw new StudioError('INVALID_SIZE', `空白工位每个方向必须是 1–${STUDIO_MAX_AXIS} 的整数。`)
+  }
+  if (x * y * z > STUDIO_MAX_VOLUME) throw new StudioError('INVALID_SIZE', `空白工位体积不能超过 ${STUDIO_MAX_VOLUME.toLocaleString('en-US')}。`)
+  return { x, y, z }
+}
+
 export function assertBuildId(value: string): string {
   if (!ID.test(value)) throw new StudioError('INVALID_BUILD_ID', 'buildId 必须是小写字母、数字或下划线（1-64 位）。')
   return value

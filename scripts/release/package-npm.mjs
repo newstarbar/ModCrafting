@@ -95,9 +95,10 @@ export async function packageNpm({ output = outputRoot } = {}) {
   await writeFile(path.join(mcpDir, 'README.md'), [
     '# modcrafting-mcp', '',
     'ModCrafting Fabric 的自包含 MCP 服务器（stdio）。', '',
-    '```', 'npx -y modcrafting-mcp@' + version, '```', '',
+    '```', 'npx -y modcrafting-mcp@' + version + ' --web', '```', '',
+    '`--web` 启动可视化工作台；不加时 `modcrafting_open_workbench` 会返回 `WORKBENCH_DISABLED`。', '',
     '宿主配置示例：', '', '```json',
-    JSON.stringify({ mcpServers: { 'modcrafting-fabric': { command: 'npx', args: ['-y', `modcrafting-mcp@${version}`], env: { MODCRAFTING_DATA: '<绝对路径>' } } } }, null, 2),
+    JSON.stringify({ mcpServers: { 'modcrafting-fabric': { command: 'npx', args: ['-y', `modcrafting-mcp@${version}`, '--web'], env: { MODCRAFTING_DATA: '<绝对路径>' } } } }, null, 2),
     '```', '',
     '推荐直接用安装器，它会写绝对 node 路径、装技能并记账：', '',
     '```', 'npx -y github:newstarbar/ModCrafting#release install --auto', '```', ''

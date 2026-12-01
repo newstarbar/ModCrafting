@@ -160,7 +160,8 @@ function starterSnippetProblem(snippet) {
 }
 
 function starterSnippet(pack, version) {
-  const args = ['-y', `modcrafting-mcp@${version}`]
+  // `--web` starts the browser workbench; without it modcrafting_open_workbench returns WORKBENCH_DISABLED.
+  const args = ['-y', `modcrafting-mcp@${version}`, '--web']
   const env = { MODCRAFTING_DATA: '<absolute path to a writable data directory>' }
   if (pack.snippet.kind === 'goose') {
     return `${renderGooseExtension({ node: 'npx', args, dataDir: env.MODCRAFTING_DATA })}\n`

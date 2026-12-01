@@ -16,7 +16,8 @@ export function validatePlugin(pluginRoot, staged = false) {
   }
   const server = config.mcpServers?.['modcrafting-fabric']
   if (Object.keys(server?.env || {}).length) throw new Error('Packaged MCP config must not contain local environment overrides')
-  if (server?.command !== 'node' || server.cwd !== '.' || JSON.stringify(server.args) !== JSON.stringify(['./dist/mcp-server.js'])) throw new Error('MCP entry must refer to the packaged JS through plugin-relative cwd')
+  // `--web` keeps the visual workbench available in every host that loads this plugin.
+  if (server?.command !== 'node' || server.cwd !== '.' || JSON.stringify(server.args) !== JSON.stringify(['./dist/mcp-server.js', '--web'])) throw new Error('MCP entry must refer to the packaged JS through plugin-relative cwd and enable the workbench')
   for (const entry of readdirSync(path.join(pluginRoot, 'skills'), { withFileTypes: true })) {
     if (!entry.isDirectory()) throw new Error('Unexpected skill entry')
     const file = `skills/${entry.name}/SKILL.md`
