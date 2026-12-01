@@ -4,6 +4,14 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.2.7] - 2026-12-01
+
+首个发布 v0.2.6 功能集的构建：`v0.2.6` 的 tag 在插件回归阶段失败，未生成 GitHub Release；本版修复该回归后重新发布。
+
+### 修复
+
+- 修正“AI 控制先于世界准备”回归测试的时序竞态：先等待准备请求出现，再断言守卫激活早于准备，避免在激活与准备之间观察到半完成状态。
+
 ## [0.2.6] - 2026-12-01
 
 AI 实测窗口后台运行：不抢焦点、不捕获系统鼠标，支持手动接管与交还。
@@ -152,7 +160,8 @@ tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Win
 
 `v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
 
-[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.6...release
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.7...release
+[0.2.7]: https://github.com/newstarbar/ModCrafting/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/newstarbar/ModCrafting/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/newstarbar/ModCrafting/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/newstarbar/ModCrafting/compare/v0.2.3...v0.2.4
