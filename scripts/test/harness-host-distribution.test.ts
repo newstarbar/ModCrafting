@@ -66,7 +66,7 @@ test('Host staging preserves one bundle/skills/licenses, uses distinct manifests
     if (host !== 'codex') {
       assert.equal(existsSync(path.join(plugin, '.codex-plugin')), false)
       const config = JSON.parse(await readFile(path.join(plugin, '.mcp.json'), 'utf8')).mcpServers['modcrafting-fabric']
-      assert.deepEqual(config.args, [`\${${host.toUpperCase()}_PLUGIN_ROOT}/dist/mcp-server.js`])
+      assert.deepEqual(config.args, [`\${${host.toUpperCase()}_PLUGIN_ROOT}/dist/mcp-server.js`, '--web'])
     }
     assert.equal(manifest.files[`${relative}/dist/mcp-server.js`], first.coreBundleSha256)
   }
