@@ -31,6 +31,9 @@ const MISSING_KEY_MESSAGE = 'CurseForge 检索需要 API Key。'
 const MISSING_KEY_REMEDIATION = '设置环境变量 MODCRAFTING_CURSEFORGE_API_KEY（或 CURSEFORGE_API_KEY）后重启插件；也可以先把 registries 设为 ["modrinth"]。'
 // WHATWG URL.hostname always brackets IPv6, so plain '::1' never appears here.
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+const DEFAULT_RETRY_ATTEMPTS = 3
+const DEFAULT_RETRY_BASE_DELAY_MS = 500
+const DEFAULT_RETRY_MAX_DELAY_MS = 30_000
 
 export interface RegistrySearchInput {
   registry: RegistryId
@@ -81,16 +84,19 @@ export interface RegistryClientOptions {
   offline?: boolean
   /** 覆盖 API 基址；只允许 https，回环地址（localhost/127.0.0.1/[::1]）可用 http。 */
   endpoints?: { modrinth?: string; curseforge?: string }
+  retry?: { attempts?: number; baseDelayMs?: number; maxDelayMs?: number }
 }
 
 export class RegistryError extends Error {
   readonly code: string
   readonly remediation: string
-  constructor(code: string, message: string, remediation: string) {
+  readonly status?: number
+  constructor(code: string, message: string, remediation: string, status?: number) {
     super(message)
     this.name = 'RegistryError'
     this.code = code
     this.remediation = remediation
+    this.status = status
   }
 }
 
@@ -162,6 +168,18 @@ function clampOffset(value: number | undefined): number {
   return Math.max(0, Math.trunc(value ?? 0))
 }
 
+function backoffDelay(attempt: number, baseDelayMs: number, maxDelayMs: number): number {
+  return Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1))
+}
+
+function retryAfterMs(value: string | null, nowMs: number): number {
+  if (!value) return 0
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) return Math.max(0, Math.trunc(seconds * 1000))
+  const stamp = Date.parse(value)
+  return Number.isFinite(stamp) ? Math.max(0, stamp - nowMs) : 0
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 export function createRegistryClient(options: RegistryClientOptions): RegistryReader {
@@ -174,6 +192,9 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
   const apiKey = options.curseforgeApiKey?.trim() ?? ''
   const lastCall = new Map<RegistryId, number>()
   const sleepImpl = options.sleep ?? sleep
+  const retryAttempts = Math.max(1, Math.trunc(options.retry?.attempts ?? DEFAULT_RETRY_ATTEMPTS))
+  const retryBaseDelayMs = Math.max(0, Math.trunc(options.retry?.baseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS))
+  const retryMaxDelayMs = Math.max(retryBaseDelayMs, Math.trunc(options.retry?.maxDelayMs ?? DEFAULT_RETRY_MAX_DELAY_MS))
   const queues = new Map<RegistryId, Promise<unknown>>()
   const inFlight = new Map<string, Promise<unknown>>()
   const endpoints: Record<RegistryId, NormalizedEndpoint> = {
@@ -226,6 +247,82 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
     return run
   }
 
+  async function requestWithRetry(registry: RegistryId, url: string): Promise<Response> {
+    const headers: Record<string, string> = { 'user-agent': userAgent, accept: 'application/json' }
+    if (registry === 'curseforge') headers['x-api-key'] = apiKey
+    let lastError: RegistryError | undefined
+    for (let attempt = 1; attempt <= retryAttempts; attempt++) {
+      let response: Response
+      try {
+        response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      } catch (cause) {
+        lastError = new RegistryError(
+          'REGISTRY_OFFLINE',
+          `无法连接 ${registry}：${cause instanceof Error ? cause.message : String(cause)}`,
+          '检查网络或代理后重试；已经缓存过的检索仍可离线使用。'
+        )
+        if (attempt < retryAttempts) {
+          await sleepImpl(backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
+          continue
+        }
+        throw lastError
+      }
+
+      if (response.ok) return response
+
+      if (response.status === 401 || response.status === 403) {
+        throw new RegistryError(
+          'REGISTRY_UNAUTHORIZED',
+          `${registry} 拒绝了请求（HTTP ${response.status}）。`,
+          registry === 'curseforge' ? '检查 CurseForge API Key 是否有效，或先只用 Modrinth。' : '稍后重试。',
+          response.status
+        )
+      }
+
+      if (response.status === 429) {
+        const waitMs = retryAfterMs(response.headers.get('retry-after'), now())
+        lastError = new RegistryError(
+          'REGISTRY_RATE_LIMITED',
+          `${registry} 触发限流（HTTP 429）。`,
+          waitMs > 0
+            ? `等待约 ${Math.ceil(waitMs / 1000)} 秒再试，或减少检索关键词；限流不是“没有结果”。`
+            : '等待一分钟再试，或减少检索关键词；限流不是“没有结果”。',
+          429
+        )
+        if (waitMs > retryMaxDelayMs || attempt >= retryAttempts) throw lastError
+        await sleepImpl(waitMs > 0 ? waitMs : backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
+        continue
+      }
+
+      if (response.status >= 500) {
+        lastError = new RegistryError(
+          'REGISTRY_HTTP',
+          `${registry} 返回 HTTP ${response.status}。`,
+          '稍后重试；如果持续失败，查看插件日志中的响应摘要。',
+          response.status
+        )
+        if (attempt < retryAttempts) {
+          await sleepImpl(backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
+          continue
+        }
+        throw lastError
+      }
+
+      throw new RegistryError(
+        'REGISTRY_HTTP',
+        `${registry} 返回 HTTP ${response.status}。`,
+        '稍后重试；如果持续失败，查看插件日志中的响应摘要。',
+        response.status
+      )
+    }
+    throw lastError ?? new RegistryError('REGISTRY_HTTP', `${registry} 请求失败。`, '稍后重试。')
+  }
+
+  function canReplay(error: unknown): boolean {
+    return error instanceof RegistryError &&
+      (error.code === 'REGISTRY_OFFLINE' || (error.code === 'REGISTRY_HTTP' && (error.status ?? 0) >= 500))
+  }
+
   async function fetchJson(registry: RegistryId, route: string, keyParts: readonly unknown[]): Promise<unknown> {
     const endpoint = endpoints[registry]
     if (!endpoint.baseUrl) {
@@ -251,52 +348,25 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
         return await enqueue(registry, async () => {
           await waitForSlot(registry)
 
-          let response: Response
           try {
-            response = await fetchImpl(`${baseUrl}${route}`, {
-              headers: {
-                'user-agent': userAgent,
-                accept: 'application/json',
-                ...(registry === 'curseforge' ? { 'x-api-key': apiKey } : {})
-              },
-              signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-            })
+            const response = await requestWithRetry(registry, `${baseUrl}${route}`)
+            let value: unknown
+            try {
+              value = await response.json()
+            } catch {
+              throw new RegistryError(
+                'REGISTRY_INVALID_RESPONSE',
+                `${registry} 返回的不是 JSON。`,
+                '稍后重试；如果持续失败，可能是接口变更。',
+                response.status
+              )
+            }
+            writeCache(file, { fetchedAt: now(), value, endpoint: baseUrl })
+            return value
           } catch (cause) {
-            if (cached) return cached.value
-            throw new RegistryError(
-              'REGISTRY_OFFLINE',
-              `无法连接 ${registry}：${cause instanceof Error ? cause.message : String(cause)}`,
-              '检查网络或代理后重试；已经缓存过的检索仍可离线使用。'
-            )
+            if (cached && canReplay(cause)) return cached.value
+            throw cause
           }
-
-          if (!response.ok) {
-            if (response.status === 401 || response.status === 403) {
-              throw new RegistryError(
-                'REGISTRY_UNAUTHORIZED',
-                `${registry} 拒绝了请求（HTTP ${response.status}）。`,
-                registry === 'curseforge' ? '检查 CurseForge API Key 是否有效，或先只用 Modrinth。' : '稍后重试。'
-              )
-            }
-            if (response.status === 429) {
-              throw new RegistryError(
-                'REGISTRY_RATE_LIMITED',
-                `${registry} 触发限流（HTTP 429）。`,
-                '等待一分钟再试，或减少检索关键词；限流不是“没有结果”。'
-              )
-            }
-            if (cached && response.status >= 500) return cached.value
-            throw new RegistryError('REGISTRY_HTTP', `${registry} 返回 HTTP ${response.status}。`, '稍后重试；如果持续失败，查看插件日志中的响应摘要。')
-          }
-
-          let value: unknown
-          try {
-            value = await response.json()
-          } catch {
-            throw new RegistryError('REGISTRY_INVALID_RESPONSE', `${registry} 返回的不是 JSON。`, '稍后重试；如果持续失败，可能是接口变更。')
-          }
-          writeCache(file, { fetchedAt: now(), value, endpoint: baseUrl })
-          return value
         })
       } finally {
         inFlight.delete(file)
