@@ -1,6 +1,6 @@
 {
   "name": "modcrafting-fabric",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Develop Minecraft mods across Fabric, NeoForge and Forge (Fabric 1.21.4 default), and author modpacks from Codex.",
   "author": {
     "name": "newstarbar",

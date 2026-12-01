@@ -4,6 +4,27 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.2.6] - 2026-12-01
+
+AI 实测窗口后台运行：不抢焦点、不捕获系统鼠标，支持手动接管与交还。
+
+### 新增
+
+- **后台测试窗口** — Observer 创建窗口时关闭 `GLFW_FOCUSED` / `GLFW_FOCUS_ON_SHOW`，从浏览器前台启动时游戏窗口出现在后台。
+- **三档游戏控制** — `/v1/input-guard` 提供 `ai` / `manual` / `off`；AI 模式下屏蔽人类键鼠、滚动与输入法并取消 `lockCursor`，窗口切到后台仍可继续测试。
+- **手动接管** — 游戏内 F9、工作台控制卡、MCP `minecraft_control`（工具数 43→44）三处入口；manual 下 AI 输入/命令/studio 变更被 `MANUAL_TAKEOVER_ACTIVE` 拒绝，测试在下一个动作或快照前暂停，交还后继续。
+- **控制状态与提示** — `GameRuntimeStatus.control` 暴露模式、最近 AI 操作与暂停中的测试；游戏内横幅与窗口标题显示“AI 控制中 / 手动接管”，工作台游戏与测试模块显示控制卡。
+
+### 变更
+
+- 准备流程在 V2 握手后、首次 `/v2/test-preparation` 之前启用 AI 控制模式，失败即终止准备，避免无保护运行测试。
+- 手动接管暂停默认上限 15 分钟（`manualTakeoverLimitMs`）；超时以 `MANUAL_TAKEOVER_TIMEOUT` 结束并跳过 cleanup，报告顶层注明 `manualTakeover` 暂停统计。
+- `minecraft_test_start` 在 manual 下预检拒绝；浏览器 takeover 的 take/release 与 Agent `minecraft_control` 记录到协作事件流。
+
+### 修复
+
+- 旧测试组件握手失败时仍只收到 `/v2/capabilities` 探测，不会在版本不匹配前访问 `/v1/input-guard`。
+
 ## [0.2.5] - 2026-11-30
 
 方案先行入口技能：新制作、复刻或整合包请求先确认需求与方案，再决定直接用、改配置、桥接或自研现成模组。
@@ -131,7 +152,8 @@ tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Win
 
 `v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
 
-[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.5...release
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.6...release
+[0.2.6]: https://github.com/newstarbar/ModCrafting/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/newstarbar/ModCrafting/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/newstarbar/ModCrafting/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/newstarbar/ModCrafting/compare/v0.2.1...v0.2.3
