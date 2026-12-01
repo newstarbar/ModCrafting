@@ -26,8 +26,9 @@
 
 - Observer `gradlew build`（JDK 21）通过，Mixin 映射在构建期校验。
 - `pnpm run typecheck` 通过；`pnpm test` 509/509 通过。
-- 待执行：`plugin:build` / `plugin:smoke`、`candidate:build`、`plugin:qoder`、`versions:check`、`hosts:check`、`claude:check` 与真实游戏 `acceptance:first-use`。
-- 未执行实机手动清单：后台出现、点窗口不锁鼠标、Alt+Tab 后测试继续、F9 两种模式、工作台与 MCP 接管、暂停/恢复与报告注记。
+- `plugin:build` / `plugin:stage` / `plugin:smoke`（44 工具）通过；`candidate:build`、`plugin:qoder`、`versions:check`、`hosts:check`、`claude:check` 通过。
+- 真实游戏 `acceptance:first-use` 通过：示例模组构建、专用测试世界准备、四个用例（PASS / FAIL / FAIL / PASS 与预期一致）、AI 控制状态、take→manual 后拒绝输入/命令/测试、release→ai，输入文件未变。
+- 未执行人工视觉/交互清单：窗口后台出现、点击不锁鼠标、Alt+Tab 后测试继续、F9 两种模式、工作台与 MCP 按钮接管、暂停/恢复与报告注记。
 
 ## 边界
 

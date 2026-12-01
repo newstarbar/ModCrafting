@@ -1,6 +1,6 @@
 # 归档索引
 
-- [2026-12-01] [AI 实测窗口后台运行与手动接管](./2026-12-01-background-ai-control.md) — 测试窗口后台出现不抢焦点，`/v1/input-guard` 三档控制（ai/manual/off）屏蔽人类键鼠并取消 `lockCursor`；F9、工作台与 MCP `minecraft_control`（44 工具）统一接管/交还，manual 下 AI 写入被拒、测试有界暂停并在报告注明；Observer 构建、typecheck 与 509 项回归通过，插件打包与实机清单未执行。触发：大功能自动归档。
+- [2026-12-01] [AI 实测窗口后台运行与手动接管](./2026-12-01-background-ai-control.md) — 测试窗口后台出现不抢焦点，`/v1/input-guard` 三档控制（ai/manual/off）屏蔽人类键鼠并取消 `lockCursor`；F9、工作台与 MCP `minecraft_control`（44 工具）统一接管/交还，manual 下 AI 写入被拒、测试有界暂停并在报告注明；Observer 构建、typecheck、509 项回归、插件打包与真实游戏首用验收通过，F9/焦点等人工交互清单未执行。触发：大功能自动归档。
 
 - [2026-11-30] [Registry 客户端加固：并发、重试与可配置基址](./2026-11-30-registry-client-hardening.md) — 双源并行与进程内共享 client、相同路由请求合并、5xx 与带 Retry-After 的 429 有界重试、缓存回退、按基址隔离缓存、缺 key 预检与可操作 warning；typecheck、全量回归、plugin:build 与 plugin:smoke 通过，真实镜像与宿主内检索未验收。触发：大功能自动归档。
 
