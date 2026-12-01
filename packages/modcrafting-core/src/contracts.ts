@@ -40,6 +40,8 @@ export type GameInstance = {
   launcher?: 'gradle' | 'standalone'
   /** Catalog key the instance was assembled for, e.g. `fabric@1.21.4`. */
   targetId?: string
+  /** Launched with `--quickPlaySingleplayer`, so the client skips title/world select. */
+  quickPlay?: boolean
 }
 export type TaskSession = {
   sessionId: string

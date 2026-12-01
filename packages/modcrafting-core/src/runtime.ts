@@ -7,6 +7,7 @@ import { matrix, parseTargetId, resolveTarget } from './version/targets.ts'
 import { capabilitiesFor } from './version/capabilities.ts'
 import type { LoaderId } from './version/schema.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
+import { ensureHeadlessHarness, evaluateHeadlessReport, HeadlessError, headlessIneligibility, headlessReportPath, writeHeadlessPlan } from './headless.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
 import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
@@ -241,6 +242,9 @@ export class FabricRuntime {
   // this backend's lifetime; files and session metadata remain the durable truth.
   private sessionEvents = new Map<string, SessionEvent[]>()
   private buildQueues = new Map<string, Promise<void>>()
+  // Headless GameTest runs share fixed plan/report files per project, so only
+  // one may run there at a time.
+  private headlessProjects = new Set<string>()
   private toolchainProvider: ToolchainProvider
   private sessions: SessionRegistry
   private observer?: BundledObserver
@@ -660,7 +664,12 @@ export class FabricRuntime {
     mkdirSync(path.join(gameDir, 'mods'), { recursive: true })
     writeFileSync(path.join(gameDir, 'mods', 'modcrafting-observer.jar'), bytes)
     if (builder) writeFileSync(path.join(gameDir, 'mods', 'modcrafting-builder.jar'), builder)
-    const gameArgs = `--args=--gameDir \"${gameDir.replace(/\\/g, '/')}\" --width=${profile.window.width} --height=${profile.window.height}`
+    // A session-owned world already prepared by an earlier launch goes straight
+    // into the game: title/select-world clicks only add startup latency. The
+    // first launch keeps the Observer creation flow because the world is absent.
+    const quickPlay = existsSync(path.join(gameDir, 'saves', GAME_TEST_WORLD, 'level.dat'))
+    const quickPlayArg = quickPlay ? ` --quickPlaySingleplayer \"${GAME_TEST_WORLD}\"` : ''
+    const gameArgs = `--args=--gameDir \"${gameDir.replace(/\\/g, '/')}\" --width=${profile.window.width} --height=${profile.window.height}${quickPlayArg}`
     const jobId = this.jobs.start('minecraft', async (job) => {
       try {
         const child = await this.toolchainProvider.startGradle(root, 'runClient', { onLog: (_, line) => job.output.push(line) }, [gameArgs])
@@ -671,14 +680,14 @@ export class FabricRuntime {
       } finally { releaseGameLease() }
     }, sessionId)
     const instanceId = `instance_${Date.now().toString(36)}_${++this.sequence}`
-    const instance: GameInstance = { instanceId, sessionId, projectPath: root, gameDirectory: gameDir, jobId, profile: profile as unknown as Record<string, unknown>, targetId: target.id }
+    const instance: GameInstance = { instanceId, sessionId, projectPath: root, gameDirectory: gameDir, jobId, profile: profile as unknown as Record<string, unknown>, targetId: target.id, ...(quickPlay ? { quickPlay: true } : {}) }
     this.instances.set(instanceId, instance)
     this.preparationState.set(instanceId, { phase: 'starting_client' })
     this.sessions.update(sessionId, { phase: '正在准备测试游戏', currentModule: 'game', recommendedModules: ['game', 'tests'] })
     const preparationJobId = this.jobs.start('minecraft_prepare', async (job) => this.prepareInstance(instance, profile, job), sessionId)
     instance.preparationJobId = preparationJobId
     this.syncSession(sessionId)
-    return { ok: true, instanceId, jobId, preparationJobId, gameDirectory: gameDir, sessionId, profile }
+    return { ok: true, instanceId, jobId, preparationJobId, gameDirectory: gameDir, sessionId, profile, ...(quickPlay ? { quickPlay: true } : {}) }
     } catch (cause) { releaseGameLease(); throw cause }
   }
   private studioDiscovery(current: GameInstance): StudioDiscovery {
@@ -915,6 +924,25 @@ export class FabricRuntime {
     await this.assertAiControl(current, discovery)
     return this.translateControlRefusal(current, await bridgeRequest(discovery, 'POST', '/v1/input', { ...(args || {}), action }))
   }
+  /**
+   * Reload resource/data packs without restarting the client. Safe only while
+   * the session-owned test world is ready, no test is running and the user has
+   * not taken control: a reload repopulates recipes/models and mid-test state
+   * would make evidence ambiguous.
+   */
+  async reloadAssets(id?: string, requestedSessionId?: string): Promise<BridgeResult> {
+    const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
+    const running = (this.jobs.list(sessionId) as unknown as JobSnapshot[]).find((job) => job.kind === 'game_test' && job.status === 'running')
+    if (running) throw new CoreError('TEST_IN_PROGRESS', '有游戏测试正在运行；请等它结束后再重载资源，避免测试中途状态变化。')
+    await this.requireGameReady(current, sessionId)
+    const discovery = await this.readyDiscovery(current)
+    await this.assertAiControl(current, discovery)
+    const startedAt = Date.now()
+    const result = await this.translateControlRefusal(current, await bridgeRequest(discovery, 'POST', '/v2/reload', {}))
+    if (result.status === 404) throw new CoreError('OBSERVER_UPDATE_REQUIRED', '当前游戏里的测试组件不支持安全重载，请停止并用新版插件重新启动游戏。')
+    if (!result.ok) return result
+    return { ...result, data: { ...result.data, elapsedMs: Date.now() - startedAt } }
+  }
   async screenshot(id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', '/v1/screenshot') }
   private async action(current: GameInstance, action: GameAction) {
     if (action.type === 'wait') { await new Promise((resolve) => setTimeout(resolve, action.ms)); return { ok: true, data: {} } }
@@ -923,10 +951,17 @@ export class FabricRuntime {
     const call = await bridgeRequest(discovery, 'POST', '/v2/command', { command: action.command })
     return { ok: call.ok && call.data.executed === true, data: call.data }
   }
-  startTest(raw: unknown, id?: string, requestedSessionId?: string) {
+  startTest(raw: unknown, id?: string, requestedSessionId?: string, options?: { mode?: 'auto' | 'live' | 'headless'; projectPath?: string }) {
     const parsed = validateGameTestSpec(raw)
     if ('error' in parsed) throw new CoreError(parsed.code, parsed.error)
     const sessionId = this.sessionId(requestedSessionId)
+    const mode = options?.mode ?? 'live'
+    const liveInstance = this.liveInstance(id, sessionId)
+    if (mode === 'headless' || (mode === 'auto' && !liveInstance)) {
+      const projectPath = options?.projectPath ? resolveProjectPath(options.projectPath) : this.headlessProjectPath(sessionId)
+      if (projectPath) return this.startHeadlessTest(parsed.spec, sessionId, projectPath)
+      if (mode === 'headless') throw new CoreError('INSTANCE_UNAVAILABLE', '无头测试需要显式 projectPath，或先为当前会话绑定工程。')
+    }
     const current = this.instance(id, sessionId)
     // A resumed pre-targetId instance still knows its project; resolve from the
     // project rather than falling back to the bundled 1.21.4 target.
@@ -1045,7 +1080,77 @@ export class FabricRuntime {
     }, sessionId)
     this.sessions.update(sessionId, { phase: '正在验证游戏效果', currentModule: 'tests', recommendedModules: ['tests'] })
     this.syncSession(sessionId)
-    return { ok: true, jobId, scenarioId: parsed.spec.id }
+    return { ok: true, jobId, scenarioId: parsed.spec.id, mode: 'live' as const }
+  }
+  /** A client whose launch job is still running; a stopped instance must not win auto mode. */
+  private liveInstance(id: string | undefined, sessionId: string): GameInstance | undefined {
+    return [...this.instances.values()].find((value) => {
+      if (value.sessionId !== sessionId || (id && value.instanceId !== id)) return false
+      const job = this.jobs.status(value.jobId, sessionId)
+      return 'status' in job && job.status === 'running'
+    })
+  }
+  /** Whether a running live client exists for the session; auto mode uses this to pick a lane. */
+  hasLiveInstance(id?: string, requestedSessionId?: string): boolean {
+    const sessionId = this.sessionId(requestedSessionId)
+    return Boolean(this.liveInstance(id, sessionId))
+  }
+  private headlessProjectPath(sessionId: string): string | undefined {
+    try {
+      const session = this.sessions.assertOwned(sessionId)
+      if (session.projectPath) return session.projectPath
+    } catch { /* compatibility session without a bound project */ }
+    return [...this.instances.values()].filter((value) => value.sessionId === sessionId).at(-1)?.projectPath
+  }
+  /**
+   * Run a server-verifiable spec on a disposable dedicated server. No client,
+   * no window and no rendering: the generated GameTest resets the canonical
+   * region, executes the spec and records fresh before/after server snapshots.
+   */
+  private startHeadlessTest(spec: GameTestSpec, sessionId: string, projectPath: string) {
+    const root = resolveProjectPath(projectPath)
+    const target = this.projectTarget(root)
+    this.assertRuntimeSupported(target)
+    if (target.loader !== 'fabric' || target.minecraft !== FABRIC_TARGET.minecraft) {
+      throw new CoreError('CAPABILITY_UNAVAILABLE', `无头测试目前只支持 fabric@${FABRIC_TARGET.minecraft}；当前目标是 ${target.id}。请启动游戏后用 mode="live"，或改用受支持的目标。`)
+    }
+    const ineligible = headlessIneligibility(spec)
+    if (ineligible.length) {
+      throw new CoreError('CAPABILITY_UNAVAILABLE', `这个测试需要实时游戏画面或客户端输入，不能用无头测试：${ineligible.join('；')}。请先启动 Minecraft，再用 mode="live" 运行。`)
+    }
+    this.bindProjectPath(sessionId, root)
+    try { ensureHeadlessHarness(root) }
+    catch (cause) {
+      if (cause instanceof HeadlessError) throw new CoreError(cause.code, cause.message)
+      throw cause
+    }
+    const key = process.platform === 'win32' ? root.toLowerCase() : root
+    if (this.headlessProjects.has(key)) throw new CoreError('TEST_IN_PROGRESS', '这个工程已有一个无头测试在运行；请等它结束后再启动下一个。')
+    this.headlessProjects.add(key)
+    try { writeHeadlessPlan(root, spec) }
+    catch (cause) { this.headlessProjects.delete(key); throw cause }
+    const reportPath = headlessReportPath(root), minecraftVersion = target.minecraft
+    const jobId = this.jobs.start('game_test', async (job) => {
+      try {
+        const child = await this.toolchainProvider.startGradle(root, 'runGameTest', { onLog: (_, line) => job.output.push(line) })
+        job.setChild(child)
+        const exitCode = await waitForChild(child)
+        if (job.cancelled()) return { ok: false, code: 'CANCELLED', mode: 'headless', exitCode }
+        const raw = existsSync(reportPath) ? readFileSync(reportPath, 'utf8') : undefined
+        const result = evaluateHeadlessReport(spec, raw, { version: this.version, minecraftVersion })
+        const written = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${spec.id}`, { ...result, spec, sessionId, targetId: target.id, mode: 'headless', projectPath: root, buildExitCode: exitCode, createdAt: new Date().toISOString() }, sessionId)
+        return { ...result, reportPath: written, mode: 'headless', projectPath: root, buildExitCode: exitCode }
+      } catch (cause) {
+        const result = evaluateHeadlessReport(spec, undefined, { version: this.version, minecraftVersion })
+        const written = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${spec.id}`, { ...result, spec, sessionId, targetId: target.id, mode: 'headless', projectPath: root, harnessError: String(cause), createdAt: new Date().toISOString() }, sessionId)
+        return { ...result, reportPath: written, mode: 'headless', projectPath: root, harnessError: String(cause) }
+      } finally {
+        this.headlessProjects.delete(key)
+      }
+    }, sessionId)
+    this.sessions.update(sessionId, { phase: '正在运行无头游戏测试', currentModule: 'tests', recommendedModules: ['tests'] })
+    this.syncSession(sessionId)
+    return { ok: true, jobId, mode: 'headless' as const, projectPath: root, targetId: target.id, scenarioId: spec.id }
   }
   jobStatus(id: string, requestedSessionId?: string): JobSnapshot | CoreFailure {
     if (requestedSessionId) {
@@ -1214,6 +1319,7 @@ export class FabricRuntime {
   }
   private async prepareInstance(instance: GameInstance, profile: TestProfile, job: { output: string[]; cancelled: () => boolean }) {
     const sessionId = instance.sessionId!, deadline = Date.now() + 300_000
+    if (instance.quickPlay) job.output.push('游戏准备：已有测试世界，使用 Quick Play 直接进入')
     let requested = false, lastPhase = ''
     const fail = (phase: string, reason: string, screen?: Record<string, unknown>, recoveryAction?: string): never => {
       const detail = { phase, blockedReason: reason, screen, recoveryAction }

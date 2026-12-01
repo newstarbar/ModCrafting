@@ -126,7 +126,12 @@ public final class BridgeHttpServer {
                         : GSON.fromJson(bodyText, MAP_TYPE.getType());
                 if (body == null) body = Map.of();
                 Map<String, Object> finalBody = body;
-                result = ClientTasks.supply(() -> routePost(finalPath, finalBody), timeout);
+                // Resource reload awaits both server and client futures; running
+                // it through ClientTasks would block the client thread on work
+                // that itself needs the client thread to progress.
+                result = "/v2/reload".equals(finalPath)
+                        ? ReloadApi.reload()
+                        : ClientTasks.supply(() -> routePost(finalPath, finalBody), timeout);
             } else {
                 writeJson(exchange, 405, Map.of("ok", false, "code", "METHOD_NOT_ALLOWED", "error", "仅支持 GET/POST"));
                 return;
@@ -229,7 +234,8 @@ public final class BridgeHttpServer {
         if ("UNAUTHORIZED".equals(code)) return 401;
         if ("NOT_FOUND".equals(code)) return 404;
         if ("MANUAL_TAKEOVER_ACTIVE".equals(code)) return 409;
-        if ("NOT_IN_WORLD".equals(code) || "BAD_REQUEST".equals(code)) return 400;
+        if ("WORLD_UNAVAILABLE".equals(code)) return 409;
+        if ("NOT_IN_WORLD".equals(code) || "NOT_IN_INTEGRATED_WORLD".equals(code) || "BAD_REQUEST".equals(code)) return 400;
         return 500;
     }
 

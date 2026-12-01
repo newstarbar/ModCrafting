@@ -12,7 +12,7 @@ const evidenceSchema = z.object({ assertionType: z.string(), passed: z.boolean()
 const snapshotSchema = z.object({ requestId: z.string().min(1), observedAt: z.number().finite() }).strict()
 const freshSnapshots = (rows: Array<{ requestId: string; observedAt: number }>) => rows.length === 2 && rows[0].requestId !== rows[1].requestId && rows[1].observedAt >= rows[0].observedAt
 export const acceptanceReportSchema = z.object({
-  reportVersion: z.literal(1), producer: z.enum(['core', 'desktop']), execution: z.enum(['fixture', 'live']),
+  reportVersion: z.literal(1), producer: z.enum(['core', 'desktop']), execution: z.enum(['fixture', 'live', 'headless']),
   scenarioId: z.string().nullable(), engineVersion: z.string(), minecraftVersion: z.string(),
   evidenceSource: z.string(), verdict: z.enum(['PASS', 'FAIL', 'INCONCLUSIVE']), legacyVerdict: z.enum(['PASS', 'FAIL', 'INCONCLUSIVE']),
   code: z.string(), reason: z.string(), evidence: z.array(evidenceSchema), snapshots: z.array(snapshotSchema),

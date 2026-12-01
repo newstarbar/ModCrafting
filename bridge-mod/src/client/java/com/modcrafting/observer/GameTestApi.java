@@ -38,7 +38,8 @@ public final class GameTestApi {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("protocolVersion", 2);
-        out.put("capabilityRevision", 5);
+        out.put("capabilityRevision", 6);
+        out.put("reload", true);
         out.put("observerSessionId", ModCraftingObserverClient.OBSERVER_SESSION_ID);
         out.put("commandExecution", client != null && client.getServer() != null);
         out.put("snapshot", true);
@@ -177,7 +178,7 @@ public final class GameTestApi {
         out.put("combatTrace", traceSlice(ObservationTrace.combatSnapshot(), includeTraces, traceLimit));
         out.put("tracesIncluded", includeTraces);
         out.put("observerSessionId", ModCraftingObserverClient.OBSERVER_SESSION_ID);
-        out.put("capabilityRevision", 5);
+        out.put("capabilityRevision", 6);
         out.put("traceCursors", Map.of(
                 "hudTrace", maxSequence(ObservationTrace.hudSnapshot()),
                 "renderTrace", maxSequence(ObservationTrace.renderSnapshot()),

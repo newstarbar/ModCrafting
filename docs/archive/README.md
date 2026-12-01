@@ -1,5 +1,7 @@
 # 归档索引
 
+- [2026-12-01] [无头 GameTest、Quick Play 与安全资源重载](./2026-12-01-headless-gametest-and-reload.md) — 已有测试世界用 Quick Play 跳过标题；测试世界内 `/v2/reload` 同时刷新服务端数据包与客户端资源；`minecraft_test_start` 增加 `mode` auto/live/headless，服务端可验证用例走 `runGameTest`，真实 Gradle 探针报告 PASS；typecheck、525 项回归、45 工具冒烟、宿主/版本/Claude 检查通过，真实客户端 Quick Play 与完整 MCP 无头链路未验收。触发：主流程与测试链路调整自动归档。
+
 - [2026-12-01] [需求引导修复：复用现成模组、MC 语言翻译、工作台先开、建筑工作室](./2026-12-01-requirement-guidance-repair.md) — 技能改为"先开工作台 → 逐条翻译 MC 机制并确认 → 英文检索词重试 → 建筑走工作室"；所有宿主 MCP 入口补 `--web`，`pack_discover` 接受顶层 `targetId` 并对中文 0 候选给出重试提示；建筑工作室新增 `blank` 空白工位；514 项回归、typecheck、44 工具冒烟、候选构建与 Qoder 打包通过，真实游戏空白工位与 Claude 插件重载未验收。触发：主流程修复自动归档。
 
 - [2026-12-01] [Minecraft 实测提速：服务端等待与 Gradle 配置缓存](./2026-12-01-mc-live-test-speed.md) — 构建/准备/测试状态支持 `waitMs` 服务端等待与 `brief` 小状态，`minecraft_test_start` 默认等 10 秒直接拿 verdict；进游戏迭代改用 `classes`，Gradle 8+ 开启配置缓存并保留 `--no-daemon` 的进程树归属；typecheck、510 项回归、44 工具冒烟与宿主/版本检查通过，真实游戏首用验收未重跑。触发：主流程与构建链调整自动归档。
