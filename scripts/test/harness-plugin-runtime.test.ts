@@ -483,6 +483,9 @@ test('AI control activates before world preparation and manual takeover refuses 
   const launched = f.runtime.runClient(f.project, path.join(f.root, 'control game'))
   const bridge = await observer(t, launched.gameDirectory, 'control')
   await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).control.mode === 'ai', 'AI control activation')
+  // The guard is activated before preparation starts, so observing mode 'ai'
+  // does not by itself mean the preparation POST has been sent yet.
+  await waitFor(async () => bridge.requests.some((row) => row.api === '/v2/test-preparation' && row.body.sessionId), 'test-world preparation')
   const activation = bridge.requests.findIndex((row) => row.api === '/v1/input-guard' && row.body.mode === 'ai')
   const preparation = bridge.requests.findIndex((row) => row.api === '/v2/test-preparation' && row.body.sessionId)
   assert.ok(activation >= 0, 'the guard is activated after the V2 handshake')
