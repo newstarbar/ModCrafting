@@ -38,7 +38,13 @@ const transport = new Transport({ command: process.execPath, args: [path.join(pr
 const client = new Client({ name: 'modcrafting-cold-first-use', version: '1' }, { versionNegotiation: { mode: 'legacy' } }); client.onerror = () => {}
 const trace = [], jobs = [], summary = { ok: false, scope, execution: 'live', gameDirectoryPreparedByProduct: true, cases: [] }
 let sessionId
-async function call(name, args = {}) { const response = await client.callTool({ name, arguments: args }, { timeout: 20000 }); const value = response.structuredContent || JSON.parse(response.content.find((part) => part.type === 'text').text); trace.push({ name, arguments: args, result: value }); return value }
+async function call(name, args = {}) {
+  const response = await client.callTool({ name, arguments: args }, { timeout: 20000 })
+  const text = response.content?.find((part) => part.type === 'text')?.text
+  let value
+  try { value = response.structuredContent || JSON.parse(text) } catch { value = { ok: false, error: text || 'Tool returned no structured content' } }
+  trace.push({ name, arguments: args, result: value }); return value
+}
 async function settled(id) { return poll(async () => { const value = await call('fabric_job_status', { sessionId, jobId: id }); return value.status === 'completed' || value.status === 'failed' || value.status === 'stopped' || value.status === 'interrupted' ? value : undefined }, id) }
 let instance
 console.log(JSON.stringify({ step: 'cold-first-use-start', scope }))
@@ -48,8 +54,12 @@ try {
   sessionId = (await call('modcrafting_session', { action: 'create', name: '空目录首次启动' })).session.sessionId
   const environment = await call('modcrafting_environment_status'); assert.equal(environment.java.ok, true)
   assert.equal(environment.observer.bundled, true); summary.observer = environment.observer; summary.version = environment.version
-  for (const [kind, query] of [['item', 'iron_ingot'], ['block', 'stone'], ['block', 'air']]) assert.equal((await call('minecraft_data_lookup', { kind, query })).ok, true)
   const created = await call('fabric_project_scaffold', { projectPath: project, modId: 'iron_ticket', modName: 'Iron Ticket' }); assert.equal(created.project.valid, true)
+  // Knowledge data is project-scoped by contract: publish the prepared index into
+  // this fresh workspace before asking the product to look data up for its version.
+  await mkdir(path.join(project, '.modcrafting/knowledge/minecraft-data/1.21.4'), { recursive: true })
+  await copyFile(path.join(assetInput, '1.21.4/index.json'), path.join(project, '.modcrafting/knowledge/minecraft-data/1.21.4/index.json'))
+  for (const [kind, query] of [['item', 'iron_ingot'], ['block', 'stone'], ['block', 'air']]) assert.equal((await call('minecraft_data_lookup', { kind, query, projectPath: project })).ok, true)
   await call('modcrafting_session', { action: 'update', sessionId, projectPath: project, phase: '正在准备工程', currentModule: 'build', recommendedModules: ['build'] })
   assert.equal((await call('fabric_project_inspect', { projectPath: project })).project.modId, 'iron_ticket')
   await cp(path.join(root, 'examples/iron-ticket/src'), path.join(project, 'src'), { recursive: true })
