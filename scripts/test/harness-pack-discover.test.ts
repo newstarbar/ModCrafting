@@ -8,7 +8,7 @@ import {
   runDiscovery
 } from '../../packages/modcrafting-core/src/pack/pack-discover.ts'
 import type { RegistryProject } from '../../packages/modcrafting-core/src/pack/registry-model.ts'
-import type { RegistryReader } from '../../packages/modcrafting-core/src/pack/registry-client.ts'
+import { RegistryError, type RegistryReader } from '../../packages/modcrafting-core/src/pack/registry-client.ts'
 
 const intent = packIntentSchema.parse({
   goal: '一个以任务书驱动的空岛整合包',
@@ -143,4 +143,117 @@ test('an empty intent still produces a usable report instead of dividing by zero
   assert.equal(report.coverage, 1)
   assert.deepEqual(report.missing, [])
   assert.equal(report.authorFromScratch, false)
+})
+
+test('runDiscovery queries registries concurrently', async () => {
+  let started = 0
+  let firstReleaseAt = -1
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const timer = setTimeout(() => {
+    if (firstReleaseAt < 0) firstReleaseAt = started
+    release()
+  }, 1000)
+  const reader: RegistryReader = {
+    search: async ({ registry }) => {
+      started++
+      if (started === 2) {
+        if (firstReleaseAt < 0) firstReleaseAt = started
+        release()
+      }
+      await gate
+      return [project({ registry, projectId: registry, slug: registry, title: registry })]
+    },
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  }
+  const result = await runDiscovery(reader, {
+    intent: packIntentSchema.parse({ goal: 'x', features: ['quests'], mustHave: [], niceToHave: [] }),
+    target,
+    registries: ['modrinth', 'curseforge'],
+    limit: 5
+  })
+  clearTimeout(timer)
+  assert.equal(started, 2)
+  assert.equal(firstReleaseAt, 2, 'both registries must start before either is released')
+  assert.equal(result.candidates.length, 2)
+})
+
+test('an unavailable registry is skipped once and the warning carries remediation', async () => {
+  const searched: string[] = []
+  const reader: RegistryReader = {
+    capabilities: () => ({
+      modrinth: { ready: true },
+      curseforge: { ready: false, cached: false, code: 'REGISTRY_ENDPOINT_INVALID', message: 'CurseForge API 基址无效。', remediation: '检查环境变量 MODCRAFTING_CURSEFORGE_API。' }
+    }),
+    search: async ({ registry }) => { searched.push(registry); return [] },
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  }
+  const result = await runDiscovery(reader, { intent, target, registries: ['modrinth', 'curseforge'], limit: 5 })
+  assert.equal(searched.includes('curseforge'), false)
+  assert.equal(result.warnings.length, 1)
+  assert.match(result.warnings[0], /MODCRAFTING_CURSEFORGE_API/)
+  assert.match(result.warnings[0], /本次未查询该数据源/)
+})
+
+test('an unavailable CurseForge is skipped even when registries are omitted', async () => {
+  const searched: string[] = []
+  const reader: RegistryReader = {
+    capabilities: () => ({
+      modrinth: { ready: true },
+      curseforge: { ready: false, cached: false, code: 'REGISTRY_MISSING_KEY', message: 'CurseForge 检索需要 API Key。', remediation: '设置环境变量 MODCRAFTING_CURSEFORGE_API_KEY。' }
+    }),
+    search: async ({ registry }) => { searched.push(registry); return [] },
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  }
+  const result = await runDiscovery(reader, { intent, target, limit: 5 })
+  assert.deepEqual([...new Set(searched)], ['modrinth'])
+  assert.equal(result.warnings.length, 1)
+  assert.match(result.warnings[0], /MODCRAFTING_CURSEFORGE_API_KEY/)
+})
+
+test('a failing registry stops after the first query while the other finishes', async () => {
+  let curseforgeCalls = 0
+  let modrinthCalls = 0
+  const reader: RegistryReader = {
+    search: async ({ registry }) => {
+      if (registry === 'curseforge') {
+        curseforgeCalls++
+        throw new RegistryError('REGISTRY_MISSING_KEY', 'CurseForge 检索需要 API Key。', '设置环境变量 MODCRAFTING_CURSEFORGE_API_KEY。')
+      }
+      modrinthCalls++
+      return []
+    },
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  }
+  const result = await runDiscovery(reader, {
+    intent: packIntentSchema.parse({ goal: 'x', features: ['one', 'two', 'three'], mustHave: [], niceToHave: [] }),
+    target,
+    registries: ['modrinth', 'curseforge'],
+    limit: 5
+  })
+  assert.equal(curseforgeCalls, 1)
+  assert.equal(modrinthCalls, 3)
+  assert.equal(result.warnings.length, 1)
+  assert.match(result.warnings[0], /MODCRAFTING_CURSEFORGE_API_KEY/)
+})
+
+test('registry completion order does not change the ranked result', async () => {
+  const projects = [quests, questHelper, sodium]
+  const makeReader = (delays: Record<'modrinth' | 'curseforge', number>): RegistryReader => ({
+    search: async ({ registry }) => {
+      await new Promise((resolve) => setTimeout(resolve, delays[registry]))
+      return projects.filter((entry) => entry.registry === registry)
+    },
+    versions: async () => [],
+    project: async () => { throw new Error('unused') }
+  })
+  const first = await runDiscovery(makeReader({ modrinth: 5, curseforge: 1 }), { intent, target, limit: 10 })
+  const second = await runDiscovery(makeReader({ modrinth: 1, curseforge: 5 }), { intent, target, limit: 10 })
+  const keys = (result: Awaited<ReturnType<typeof runDiscovery>>) =>
+    result.candidates.map((candidate) => `${candidate.registry}:${candidate.projectId}`)
+  assert.deepEqual(keys(first), keys(second))
 })
