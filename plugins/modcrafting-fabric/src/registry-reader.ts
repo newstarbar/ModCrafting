@@ -13,7 +13,7 @@ export function discoveryReaderFor(dataRoot: string): RegistryReader {
   const modrinth = process.env.MODCRAFTING_MODRINTH_API
   const curseforge = process.env.MODCRAFTING_CURSEFORGE_API
   const reader = createRegistryClient({
-    cacheRoot: path.join(dataRoot, 'registry-cache'),
+    cacheRoot: path.join(resolved, 'registry-cache'),
     curseforgeApiKey: process.env.MODCRAFTING_CURSEFORGE_API_KEY || process.env.CURSEFORGE_API_KEY,
     endpoints: {
       ...(modrinth ? { modrinth } : {}),
