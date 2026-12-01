@@ -727,3 +727,94 @@ test('a 429 without Retry-After fails immediately', async () => {
     rmSync(cacheRoot, { recursive: true, force: true })
   }
 })
+
+test('a stale cache still honors Retry-After on a 429', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    let current = 1_700_000_000_000
+    const stale = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      now: () => current,
+      fetchImpl: (async () => new Response(JSON.stringify({ hits: [] }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch
+    })
+    await stale.search({ registry: 'modrinth', query: 'optimization' })
+
+    const sleeps: number[] = []
+    let calls = 0
+    const client = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      ttlMs: 0,
+      now: () => current,
+      sleep: async (ms) => { sleeps.push(ms); current += ms },
+      fetchImpl: (async () => {
+        calls++
+        if (calls === 1) return new Response('{}', { status: 429, headers: { 'retry-after': '1' } })
+        return new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })
+      }) as typeof fetch
+    })
+    const result = await client.search({ registry: 'modrinth', query: 'optimization' })
+    assert.equal(calls, 2, 'a stale cache must not disable Retry-After retries')
+    assert.ok(sleeps.includes(1000), `expected a 1000ms wait, got ${JSON.stringify(sleeps)}`)
+    assert.equal(result.length, 2, 'the fresh response wins over the stale cache')
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
+test('a stale cache still retries a transient 5xx before replaying', async () => {
+  const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+  try {
+    const now = 1_700_000_000_000
+    const stale = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      now: () => now,
+      fetchImpl: (async () => new Response(JSON.stringify({ hits: [] }), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch
+    })
+    await stale.search({ registry: 'modrinth', query: 'optimization' })
+
+    let calls = 0
+    const client = createRegistryClient({
+      cacheRoot,
+      minIntervalMs: 0,
+      ttlMs: 0,
+      now: () => now,
+      sleep: async () => {},
+      fetchImpl: (async () => {
+        calls++
+        if (calls === 1) return new Response('{}', { status: 500 })
+        return new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })
+      }) as typeof fetch
+    })
+    const result = await client.search({ registry: 'modrinth', query: 'optimization' })
+    assert.equal(calls, 2, 'a stale cache must not disable 5xx retries')
+    assert.equal(result.length, 2, 'the retried response wins over the stale cache')
+  } finally {
+    rmSync(cacheRoot, { recursive: true, force: true })
+  }
+})
+
+test('a bare query or fragment endpoint normalizes without mangling routes', async () => {
+  for (const endpoint of ['https://mirror.example/?', 'https://mirror.example/#']) {
+    const cacheRoot = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-registry-'))
+    try {
+      const urls: string[] = []
+      const client = createRegistryClient({
+        cacheRoot,
+        minIntervalMs: 0,
+        endpoints: { modrinth: endpoint },
+        fetchImpl: (async (input: unknown) => {
+          urls.push(String(input))
+          return new Response(JSON.stringify(fixture('modrinth-search.json')), { status: 200, headers: { 'content-type': 'application/json' } })
+        }) as typeof fetch
+      })
+      assert.equal(client.capabilities?.().modrinth.ready, true, endpoint)
+      await client.search({ registry: 'modrinth', query: 'optimization' })
+      assert.ok(urls[0].startsWith('https://mirror.example/search?'), `${endpoint} produced ${urls[0]}`)
+    } finally {
+      rmSync(cacheRoot, { recursive: true, force: true })
+    }
+  }
+})

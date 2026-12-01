@@ -156,7 +156,10 @@ function normalizeEndpoint(registry: RegistryId, value: string | undefined, fall
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
     return invalidEndpoint(registry, envName, '只允许 https（或回环地址的 http）')
   }
-  return { baseUrl: url.toString().replace(/\/+$/, '') }
+  // Rebuild from origin + path only: a bare '?' or '#' leaves `search`/`hash`
+  // empty while `toString()` keeps the delimiter, which would corrupt every
+  // route appended to the base.
+  return { baseUrl: `${url.origin}${url.pathname}`.replace(/\/+$/, '') }
 }
 
 function clampLimit(value: number | undefined): number {
@@ -251,11 +254,11 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
     return run
   }
 
-  async function requestWithRetry(registry: RegistryId, url: string, attempts = retryAttempts): Promise<Response> {
+  async function requestWithRetry(registry: RegistryId, url: string, hasCache = false): Promise<Response> {
     const headers: Record<string, string> = { 'user-agent': userAgent, accept: 'application/json' }
     if (registry === 'curseforge') headers['x-api-key'] = apiKey
     let lastError: RegistryError | undefined
-    for (let attempt = 1; attempt <= attempts; attempt++) {
+    for (let attempt = 1; attempt <= retryAttempts; attempt++) {
       // Throttle every attempt, not just the first, so a retry cannot race the
       // next queued query against the registry's minimum interval.
       await waitForSlot(registry)
@@ -268,11 +271,12 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
           `无法连接 ${registry}：${cause instanceof Error ? cause.message : String(cause)}`,
           '检查网络或代理后重试；已经缓存过的检索仍可离线使用。'
         )
-        if (attempt < attempts) {
-          await sleepImpl(backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
-          continue
-        }
-        throw lastError
+        // A replayable cache makes network retries pointless: one attempt, then
+        // replay, instead of burning the budget on repeated timeouts. Transient
+        // HTTP failures (5xx / 429 with Retry-After) still get the full budget.
+        if (hasCache || attempt >= retryAttempts) throw lastError
+        await sleepImpl(backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
+        continue
       }
 
       if (response.ok) return response
@@ -298,7 +302,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
         )
         // Without a server-provided Retry-After, retrying after a guessed delay
         // would contradict the "wait a minute" guidance, so fail now.
-        if (waitMs <= 0 || waitMs > retryMaxDelayMs || attempt >= attempts) throw lastError
+        if (waitMs <= 0 || waitMs > retryMaxDelayMs || attempt >= retryAttempts) throw lastError
         await sleepImpl(waitMs)
         continue
       }
@@ -310,7 +314,7 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
         response.status
       )
       // Only 5xx is transient; other 4xx statuses fail straight away.
-      if (response.status < 500 || attempt >= attempts) throw lastError
+      if (response.status < 500 || attempt >= retryAttempts) throw lastError
       await sleepImpl(backoffDelay(attempt, retryBaseDelayMs, retryMaxDelayMs))
     }
     throw lastError ?? new RegistryError('REGISTRY_HTTP', `${registry} 请求失败。`, '稍后重试。')
@@ -345,8 +349,9 @@ export function createRegistryClient(options: RegistryClientOptions): RegistryRe
       try {
         return await enqueue(registry, async () => {
           try {
-            // A replayable cache makes retries pointless: one attempt, then replay.
-            const response = await requestWithRetry(registry, `${baseUrl}${route}`, cached ? 1 : retryAttempts)
+            // A replayable cache only short-circuits network-error retries; the
+            // attempt budget stays intact for transient HTTP failures.
+            const response = await requestWithRetry(registry, `${baseUrl}${route}`, cached !== undefined)
             let value: unknown
             try {
               value = await response.json()
