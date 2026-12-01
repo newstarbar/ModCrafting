@@ -7,7 +7,7 @@ import { matrix, parseTargetId, resolveTarget } from './version/targets.ts'
 import { capabilitiesFor } from './version/capabilities.ts'
 import type { LoaderId } from './version/schema.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
-import { ensureHeadlessHarness, evaluateHeadlessReport, HeadlessError, headlessIneligibility, headlessReportPath, writeHeadlessPlan } from './headless.ts'
+import { ensureHeadlessHarness, evaluateHeadlessBatchReport, evaluateHeadlessReport, HeadlessError, headlessIneligibility, headlessReportPath, writeHeadlessBatchPlan, writeHeadlessPlan } from './headless.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
 import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
@@ -23,6 +23,31 @@ export class CoreError extends Error {
 const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'stopped', 'interrupted'])
 /** Upper bound shared by the MCP wait helpers; hosts can always stop waiting earlier. */
 const MAX_WAIT_MS = 120_000
+/** Keep one batch call bounded; larger suites should be split by feature area. */
+export const MAX_BATCH_TESTS = 20
+
+/**
+ * The batch job result is a compact table, not a copy of every acceptance
+ * report. Full evidence stays in the combined report file.
+ */
+function compactBatchRow(result: Record<string, unknown>) {
+  const verdict = result.verdict === 'PASS' || result.verdict === 'FAIL' ? result.verdict : 'INCONCLUSIVE'
+  return {
+    scenarioId: typeof result.scenarioId === 'string' ? result.scenarioId : null,
+    verdict,
+    code: typeof result.code === 'string' ? result.code : 'ENVIRONMENT_UNAVAILABLE',
+    reason: typeof result.reason === 'string' ? result.reason.slice(0, 600) : ''
+  }
+}
+function summarizeBatch(results: Array<Record<string, unknown>>, skipped: string[] = []) {
+  const rows = results.map(compactBatchRow)
+  const passed = rows.filter((row) => row.verdict === 'PASS').length
+  const failed = rows.filter((row) => row.verdict === 'FAIL').length
+  const inconclusive = rows.length - passed - failed
+  const verdict = failed > 0 ? 'FAIL' : inconclusive > 0 || skipped.length > 0 ? 'INCONCLUSIVE' : 'PASS'
+  const code = verdict === 'PASS' ? 'OK' : verdict === 'FAIL' ? 'ASSERTION_FAILED' : rows.find((row) => row.verdict === 'INCONCLUSIVE')?.code ?? 'ENVIRONMENT_UNAVAILABLE'
+  return { verdict, code, count: results.length + skipped.length, completed: results.length, passed, failed, inconclusive, skipped, results: rows }
+}
 export const CORE_CAPABILITIES: CoreCapabilities = {
   contractVersion: 1, supportedAssertions: SUPPORTED_GAME_ASSERTIONS,
   unsupportedAssertions: ['hud_text', 'command_result', 'entity_exists:tag', 'trace_source'],
@@ -971,117 +996,230 @@ export class FabricRuntime {
     // Fast failure for callers that start a test while the user holds control;
     // the in-job gate below still catches the race where takeover happens later.
     if (this.controlStates.get(current.instanceId)?.mode === 'manual') throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
-    const jobId = this.jobs.start('game_test', async (job) => {
-      const blocked = await this.waitForTestReady(current, job.cancelled)
-      if (blocked) {
-        const result = this.blockedTestResult(parsed.spec, blocked, job.cancelled(), minecraftVersion)
-        const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${parsed.spec.id}`, { ...result, spec: parsed.spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
-        return { ...result, reportPath }
-      }
-      const stats: { pauses: number; pausedMs: number; since?: number; timedOut: boolean; abortedReason?: string } = { pauses: 0, pausedMs: 0, timedOut: false }
-      const settlePause = () => {
-        if (stats.since !== undefined) { stats.pausedMs += Date.now() - stats.since; stats.since = undefined }
-        this.pausedTests.delete(current.instanceId)
-      }
-      /**
-       * Pause before the next action/snapshot while the user holds manual
-       * control. The pause is bounded: after the limit the test ends without
-       * cleanup so the AI never fights the user for input.
-       */
-      const gate = async (): Promise<void> => {
-        let unavailableSince: number | undefined
-        for (;;) {
-          if (job.cancelled()) {
-            if (stats.since !== undefined) {
-              stats.abortedReason = 'Skipped: test cancelled during manual takeover'
-              throw Object.assign(new Error('测试在手动接管期间被取消。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
-            }
-            // Plain cancellation keeps the established semantics: existing
-            // snapshots and finally cleanup still run (so the world and the
-            // report settle), while actions() refuses every new test action.
-            return
-          }
-          const gameJob = this.jobs.status(current.jobId, current.sessionId)
-          if (!('status' in gameJob) || gameJob.status !== 'running') {
-            if (stats.since !== undefined) stats.abortedReason = 'Skipped: Minecraft exited during manual takeover'
-            throw Object.assign(new Error('Minecraft 客户端已退出。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
-          }
-          let mode: GameControlMode | undefined
-          try {
-            const response = await bridgeRequest(this.discovery(current), 'GET', '/v1/input-guard')
-            if (response.ok && response.data && typeof response.data === 'object') {
-              mode = this.recordControl(current, response.data).mode
-              unavailableSince = undefined
-            }
-          } catch { /* bridge temporarily unavailable; retried below */ }
-          if (mode === undefined) {
-            unavailableSince ??= Date.now()
-            if (Date.now() - unavailableSince > 10_000) {
-              stats.abortedReason = 'Skipped: control state unavailable'
-              throw Object.assign(new Error('无法读取游戏控制状态，测试已停止。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
-            }
-            await delay(500)
-            continue
-          }
-          if (mode !== 'manual') {
-            if (stats.since !== undefined) {
-              stats.pausedMs += Date.now() - stats.since
-              stats.since = undefined
-              this.pausedTests.delete(current.instanceId)
-              job.output.push(`手动接管结束，测试继续（累计暂停 ${Math.round(stats.pausedMs / 1000)} 秒）`)
-            }
-            return
-          }
-          if (stats.since === undefined) {
-            stats.since = Date.now()
-            stats.pauses++
-            this.pausedTests.set(current.instanceId, { jobId, pauses: stats.pauses, since: stats.since })
-            job.output.push('用户手动接管，测试已在下一个动作前暂停')
-          }
-          if (Date.now() - stats.since > this.manualTakeoverLimitMs) {
-            stats.timedOut = true
-            stats.abortedReason = 'Skipped: manual takeover exceeded the pause limit'
-            settlePause()
-            throw Object.assign(new Error(`手动接管超过暂停上限（${Math.round(this.manualTakeoverLimitMs / 1000)} 秒），测试已结束且未执行清理。`), { testCode: 'MANUAL_TAKEOVER_TIMEOUT' as const })
-          }
-          await delay(500)
-        }
-      }
-      const runControlled = async <T extends { ok: boolean; data: Record<string, unknown> }>(work: () => Promise<T>): Promise<T> => {
-        for (let attempt = 0; attempt < 3; attempt++) {
-          await gate()
-          const response = await work()
-          if (!response.ok && response.data.code === 'MANUAL_TAKEOVER_ACTIVE') {
-            // The user took over between the gate and the write; cache it and wait.
-            this.controlStates.set(current.instanceId, { mode: 'manual', since: Date.now() })
-            continue
-          }
-          return response
-        }
-        await gate()
-        throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
-      }
-      try {
-        const report = await executeGameTest(parsed.spec, {
-          snapshot: (spec) => runControlled(() => this.snapshotFor(current, spec)),
-          action: (action) => runControlled(() => this.action(current, action)),
-          cancelled: job.cancelled,
-          aborted: () => stats.abortedReason
-        }, this.version, 'live', minecraftVersion)
-        settlePause()
-        const annotated = stats.pauses > 0 || stats.timedOut
-          ? { ...report, manualTakeover: { pauses: stats.pauses, pausedMs: Math.round(stats.pausedMs), timedOut: stats.timedOut, limitMs: this.manualTakeoverLimitMs } }
-          : report
-        const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${parsed.spec.id}`, { ...annotated, spec: parsed.spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
-        return { ...annotated, reportPath }
-      } finally {
-        settlePause()
-      }
-    }, sessionId)
+    const jobId = this.jobs.start('game_test', async (job) => this.runLiveGameTest(parsed.spec, current, job, minecraftVersion, sessionId), sessionId)
     this.sessions.update(sessionId, { phase: '正在验证游戏效果', currentModule: 'tests', recommendedModules: ['tests'] })
     this.syncSession(sessionId)
     return { ok: true, jobId, scenarioId: parsed.spec.id, mode: 'live' as const }
   }
+
+  /**
+   * Execute one live spec inside an existing job. Single and batch tests share
+   * the manual-takeover gate, cleanup semantics and report persistence.
+   */
+  private async runLiveGameTest(spec: GameTestSpec, current: GameInstance, job: { id: string; output: string[]; cancelled: () => boolean }, minecraftVersion: string, sessionId: string): Promise<Record<string, unknown>> {
+    const blocked = await this.waitForTestReady(current, job.cancelled)
+    if (blocked) {
+      const result = this.blockedTestResult(spec, blocked, job.cancelled(), minecraftVersion)
+      const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${spec.id}`, { ...result, spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
+      return { ...result, reportPath }
+    }
+    const stats: { pauses: number; pausedMs: number; since?: number; timedOut: boolean; abortedReason?: string } = { pauses: 0, pausedMs: 0, timedOut: false }
+    const settlePause = () => {
+      if (stats.since !== undefined) { stats.pausedMs += Date.now() - stats.since; stats.since = undefined }
+      this.pausedTests.delete(current.instanceId)
+    }
+    /**
+     * Pause before the next action/snapshot while the user holds manual
+     * control. The pause is bounded: after the limit the test ends without
+     * cleanup so the AI never fights the user for input.
+     */
+    const gate = async (): Promise<void> => {
+      let unavailableSince: number | undefined
+      for (;;) {
+        if (job.cancelled()) {
+          if (stats.since !== undefined) {
+            stats.abortedReason = 'Skipped: test cancelled during manual takeover'
+            throw Object.assign(new Error('测试在手动接管期间被取消。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
+          }
+          // Plain cancellation keeps the established semantics: existing
+          // snapshots and finally cleanup still run (so the world and the
+          // report settle), while actions() refuses every new test action.
+          return
+        }
+        const gameJob = this.jobs.status(current.jobId, current.sessionId)
+        if (!('status' in gameJob) || gameJob.status !== 'running') {
+          if (stats.since !== undefined) stats.abortedReason = 'Skipped: Minecraft exited during manual takeover'
+          throw Object.assign(new Error('Minecraft 客户端已退出。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
+        }
+        let mode: GameControlMode | undefined
+        try {
+          const response = await bridgeRequest(this.discovery(current), 'GET', '/v1/input-guard')
+          if (response.ok && response.data && typeof response.data === 'object') {
+            mode = this.recordControl(current, response.data).mode
+            unavailableSince = undefined
+          }
+        } catch { /* bridge temporarily unavailable; retried below */ }
+        if (mode === undefined) {
+          unavailableSince ??= Date.now()
+          if (Date.now() - unavailableSince > 10_000) {
+            stats.abortedReason = 'Skipped: control state unavailable'
+            throw Object.assign(new Error('无法读取游戏控制状态，测试已停止。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
+          }
+          await delay(500)
+          continue
+        }
+        if (mode !== 'manual') {
+          if (stats.since !== undefined) {
+            stats.pausedMs += Date.now() - stats.since
+            stats.since = undefined
+            this.pausedTests.delete(current.instanceId)
+            job.output.push(`手动接管结束，测试继续（累计暂停 ${Math.round(stats.pausedMs / 1000)} 秒）`)
+          }
+          return
+        }
+        if (stats.since === undefined) {
+          stats.since = Date.now()
+          stats.pauses++
+          this.pausedTests.set(current.instanceId, { jobId: job.id, pauses: stats.pauses, since: stats.since })
+          job.output.push('用户手动接管，测试已在下一个动作前暂停')
+        }
+        if (Date.now() - stats.since > this.manualTakeoverLimitMs) {
+          stats.timedOut = true
+          stats.abortedReason = 'Skipped: manual takeover exceeded the pause limit'
+          settlePause()
+          throw Object.assign(new Error(`手动接管超过暂停上限（${Math.round(this.manualTakeoverLimitMs / 1000)} 秒），测试已结束且未执行清理。`), { testCode: 'MANUAL_TAKEOVER_TIMEOUT' as const })
+        }
+        await delay(500)
+      }
+    }
+    const runControlled = async <T extends { ok: boolean; data: Record<string, unknown> }>(work: () => Promise<T>): Promise<T> => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await gate()
+        const response = await work()
+        if (!response.ok && response.data.code === 'MANUAL_TAKEOVER_ACTIVE') {
+          // The user took over between the gate and the write; cache it and wait.
+          this.controlStates.set(current.instanceId, { mode: 'manual', since: Date.now() })
+          continue
+        }
+        return response
+      }
+      await gate()
+      throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
+    }
+    try {
+      const report = await executeGameTest(spec, {
+        snapshot: (snapshotSpec) => runControlled(() => this.snapshotFor(current, snapshotSpec)),
+        action: (action) => runControlled(() => this.action(current, action)),
+        cancelled: job.cancelled,
+        aborted: () => stats.abortedReason
+      }, this.version, 'live', minecraftVersion)
+      settlePause()
+      const annotated = stats.pauses > 0 || stats.timedOut
+        ? { ...report, manualTakeover: { pauses: stats.pauses, pausedMs: Math.round(stats.pausedMs), timedOut: stats.timedOut, limitMs: this.manualTakeoverLimitMs } }
+        : report
+      const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${spec.id}`, { ...annotated, spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
+      return { ...annotated, reportPath }
+    } finally {
+      settlePause()
+    }
+  }
+
+  /**
+   * Run several specs in one job and return one compact table. The live lane
+   * runs them back-to-back in the same test world; the headless lane gives all
+   * specs to one harness JVM, so only the first run pays the Gradle setup cost.
+   */
+  startTestBatch(rawSpecs: unknown[], id?: string, requestedSessionId?: string, options?: { mode?: 'auto' | 'live' | 'headless'; projectPath?: string }) {
+    if (!Array.isArray(rawSpecs) || rawSpecs.length === 0) throw new CoreError('INVALID_SPEC', '批量测试至少需要 1 个场景。')
+    if (rawSpecs.length > MAX_BATCH_TESTS) throw new CoreError('INVALID_SPEC', `一次最多运行 ${MAX_BATCH_TESTS} 个场景；请按功能拆分。`)
+    const specs = rawSpecs.map((raw, index) => {
+      const parsed = validateGameTestSpec(raw)
+      if ('error' in parsed) throw new CoreError(parsed.code, `第 ${index + 1} 个场景：${parsed.error}`)
+      return parsed.spec
+    })
+    const sessionId = this.sessionId(requestedSessionId)
+    const mode = options?.mode ?? 'auto'
+    const liveInstance = this.liveInstance(id, sessionId)
+    if (mode === 'headless' || (mode === 'auto' && !liveInstance)) {
+      const projectPath = options?.projectPath ? resolveProjectPath(options.projectPath) : this.headlessProjectPath(sessionId)
+      if (projectPath) return this.startHeadlessBatch(specs, sessionId, projectPath)
+      if (mode === 'headless') throw new CoreError('INSTANCE_UNAVAILABLE', '无头测试需要显式 projectPath，或先为当前会话绑定工程。')
+    }
+    const current = this.instance(id, sessionId)
+    const target = this.instanceTarget(current.targetId) ?? this.projectTarget(current.projectPath)
+    this.assertRuntimeSupported(target)
+    const minecraftVersion = target.minecraft
+    if (this.controlStates.get(current.instanceId)?.mode === 'manual') throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
+    const jobId = this.jobs.start('game_test', async (job) => {
+      const full: Array<Record<string, unknown>> = []
+      const skipped: string[] = []
+      let index = 0
+      while (index < specs.length) {
+        if (job.cancelled()) break
+        const result = await this.runLiveGameTest(specs[index], current, job, minecraftVersion, sessionId)
+        full.push(result)
+        index++
+        // A blocked test world cannot become ready for the next spec in the
+        // same batch; stop instead of repeating the same environment failure.
+        if ('preparation' in result) break
+      }
+      while (index < specs.length) skipped.push(specs[index++].id)
+      const summary = summarizeBatch(full, skipped)
+      const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-batch`, {
+        mode: 'live', ...summary, results: full.map((result, position) => ({ ...result, spec: specs[position] })), skipped, sessionId,
+        instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString()
+      }, sessionId)
+      return { ...summary, mode: 'live' as const, reportPath, instanceId: current.instanceId }
+    }, sessionId)
+    this.sessions.update(sessionId, { phase: '正在验证批量游戏测试', currentModule: 'tests', recommendedModules: ['tests'] })
+    this.syncSession(sessionId)
+    return { ok: true, jobId, mode: 'live' as const, count: specs.length, scenarioIds: specs.map((spec) => spec.id) }
+  }
+
+  private startHeadlessBatch(specs: GameTestSpec[], sessionId: string, projectPath: string) {
+    const root = resolveProjectPath(projectPath)
+    const target = this.projectTarget(root)
+    this.assertRuntimeSupported(target)
+    if (target.loader !== 'fabric' || target.minecraft !== FABRIC_TARGET.minecraft) {
+      throw new CoreError('CAPABILITY_UNAVAILABLE', `无头测试目前只支持 fabric@${FABRIC_TARGET.minecraft}；当前目标是 ${target.id}。请启动游戏后用 mode="live"，或改用受支持的目标。`)
+    }
+    const ineligible = specs.flatMap((spec) => headlessIneligibility(spec).map((reason) => `${spec.id}: ${reason}`))
+    if (ineligible.length) {
+      throw new CoreError('CAPABILITY_UNAVAILABLE', `这个批量测试包含需要实时游戏画面或客户端输入的用例，不能用无头测试：${ineligible.join('；')}。请先启动 Minecraft，再用 mode="live" 运行。`)
+    }
+    this.bindProjectPath(sessionId, root)
+    try { ensureHeadlessHarness(root) }
+    catch (cause) {
+      if (cause instanceof HeadlessError) throw new CoreError(cause.code, cause.message)
+      throw cause
+    }
+    const key = process.platform === 'win32' ? root.toLowerCase() : root
+    if (this.headlessProjects.has(key)) throw new CoreError('TEST_IN_PROGRESS', '这个工程已有一个无头测试在运行；请等它结束后再启动下一个。')
+    this.headlessProjects.add(key)
+    try { writeHeadlessBatchPlan(root, specs) }
+    catch (cause) { this.headlessProjects.delete(key); throw cause }
+    const reportPath = headlessReportPath(root), minecraftVersion = target.minecraft
+    const jobId = this.jobs.start('game_test', async (job) => {
+      try {
+        const child = await this.toolchainProvider.startGradle(root, 'runGameTest', { onLog: (_, line) => job.output.push(line) })
+        job.setChild(child)
+        const exitCode = await waitForChild(child)
+        if (job.cancelled()) return { ok: false, code: 'CANCELLED', mode: 'headless', exitCode }
+        const raw = existsSync(reportPath) ? readFileSync(reportPath, 'utf8') : undefined
+        const evaluated = evaluateHeadlessBatchReport(specs, raw, { version: this.version, minecraftVersion })
+        const summary = summarizeBatch(evaluated.results)
+        const written = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-batch`, {
+          mode: 'headless', ...summary, results: evaluated.results.map((result, index) => ({ ...result, spec: specs[index] })),
+          sessionId, targetId: target.id, projectPath: root, buildExitCode: exitCode, createdAt: new Date().toISOString()
+        }, sessionId)
+        return { ...summary, mode: 'headless' as const, reportPath: written, projectPath: root, buildExitCode: exitCode }
+      } catch (cause) {
+        const evaluated = evaluateHeadlessBatchReport(specs, undefined, { version: this.version, minecraftVersion })
+        const summary = summarizeBatch(evaluated.results)
+        const written = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-batch`, {
+          mode: 'headless', ...summary, results: evaluated.results.map((result, index) => ({ ...result, spec: specs[index] })),
+          sessionId, targetId: target.id, projectPath: root, harnessError: String(cause), createdAt: new Date().toISOString()
+        }, sessionId)
+        return { ...summary, mode: 'headless' as const, reportPath: written, projectPath: root, harnessError: String(cause) }
+      } finally {
+        this.headlessProjects.delete(key)
+      }
+    }, sessionId)
+    this.sessions.update(sessionId, { phase: '正在运行批量无头游戏测试', currentModule: 'tests', recommendedModules: ['tests'] })
+    this.syncSession(sessionId)
+    return { ok: true, jobId, mode: 'headless' as const, projectPath: root, targetId: target.id, count: specs.length, scenarioIds: specs.map((spec) => spec.id) }
+  }
+
   /** A client whose launch job is still running; a stopped instance must not win auto mode. */
   private liveInstance(id: string | undefined, sessionId: string): GameInstance | undefined {
     return [...this.instances.values()].find((value) => {

@@ -69,6 +69,11 @@ export function headlessPlan(spec: GameTestSpec): Record<string, unknown> {
   }
 }
 
+/** One harness JVM executes every spec in order; each entry is the same plan shape as a single run. */
+export function headlessBatchPlan(specs: GameTestSpec[]): Record<string, unknown> {
+  return { schemaVersion: 2, tests: specs.map(headlessPlan) }
+}
+
 export function headlessHarnessModId(modId: string): string {
   const trimmed = modId.replace(/[^a-z0-9_-]/g, '_').replace(/^[^a-z]+/, '')
   const base = trimmed || 'mod'
@@ -123,6 +128,14 @@ export function writeHeadlessPlan(projectPath: string, spec: GameTestSpec): stri
   const target = path.join(path.resolve(projectPath), HEADLESS_PLAN_FILE)
   mkdirSync(path.dirname(target), { recursive: true })
   writeFileSync(target, JSON.stringify(headlessPlan(spec), null, 2), 'utf8')
+  rmSync(path.join(path.resolve(projectPath), HEADLESS_REPORT_FILE), { force: true })
+  return target
+}
+
+export function writeHeadlessBatchPlan(projectPath: string, specs: GameTestSpec[]): string {
+  const target = path.join(path.resolve(projectPath), HEADLESS_PLAN_FILE)
+  mkdirSync(path.dirname(target), { recursive: true })
+  writeFileSync(target, JSON.stringify(headlessBatchPlan(specs), null, 2), 'utf8')
   rmSync(path.join(path.resolve(projectPath), HEADLESS_REPORT_FILE), { force: true })
   return target
 }
@@ -224,6 +237,35 @@ export function evaluateHeadlessReport(spec: GameTestSpec, raw: string | undefin
   return finish()
 }
 
+/**
+ * Evaluate a batch report without weakening per-spec evidence: every spec is
+ * scored by `evaluateHeadlessReport`, and a missing entry stays INCONCLUSIVE.
+ */
+export function evaluateHeadlessBatchReport(
+  specs: GameTestSpec[], raw: string | undefined, options: { version: string; minecraftVersion: string }
+): { results: Array<Record<string, unknown>>; verdict: 'PASS' | 'FAIL' | 'INCONCLUSIVE'; code: string; passed: number; failed: number; inconclusive: number } {
+  let parsed: Record<string, unknown> | undefined
+  if (raw) {
+    try {
+      const value = JSON.parse(raw) as unknown
+      if (value && typeof value === 'object' && !Array.isArray(value)) parsed = value as Record<string, unknown>
+    } catch { /* individual specs receive the missing-report result below */ }
+  }
+  const entries = Array.isArray(parsed?.tests) ? parsed.tests.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry)) : []
+  const results = specs.map((spec, index) => {
+    const matched = entries.find((entry) => entry.id === spec.id) ?? (entries[index]?.id === undefined ? entries[index] : undefined)
+    if (matched) return evaluateHeadlessReport(spec, JSON.stringify(matched), options)
+    if (parsed?.ok === false) return evaluateHeadlessReport(spec, JSON.stringify({ ok: false, code: parsed.code, error: parsed.error }), options)
+    return evaluateHeadlessReport(spec, undefined, options)
+  })
+  const passed = results.filter((result) => result.verdict === 'PASS').length
+  const failed = results.filter((result) => result.verdict === 'FAIL').length
+  const inconclusive = results.length - passed - failed
+  const verdict: 'PASS' | 'FAIL' | 'INCONCLUSIVE' = failed > 0 ? 'FAIL' : inconclusive > 0 ? 'INCONCLUSIVE' : 'PASS'
+  const code = verdict === 'PASS' ? 'OK' : verdict === 'FAIL' ? 'ASSERTION_FAILED' : String(results.find((result) => result.verdict === 'INCONCLUSIVE')?.code ?? 'ENVIRONMENT_UNAVAILABLE')
+  return { results, verdict, code, passed, failed, inconclusive }
+}
+
 function snapshotRecord(value: unknown): { requestId?: unknown; observedAt?: unknown; [key: string]: unknown } | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 }
@@ -306,25 +348,31 @@ public final class ModCraftingGameTest {
     private static final String REPORT = System.getProperty("modcrafting.gametest.report", "");
     private static final double ENTITY_RADIUS = 32.0;
 
-    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "modcrafting", tickLimit = 2400)
+    @GameTest(templateName = FabricGameTest.EMPTY_STRUCTURE, batchId = "modcrafting", tickLimit = 24000)
     public void runPlan(TestContext context) {
         new Harness(context).start();
     }
 
     private static final class Harness {
         private final TestContext context;
-        private final Map<String, Object> report = new LinkedHashMap<>();
-        private final List<Map<String, Object>> actionLog = new ArrayList<>();
+        private final List<Map<String, Object>> testReports = new ArrayList<>();
         private final long startedAt = System.currentTimeMillis();
         private JsonObject plan;
+        private JsonArray tests;
+        private boolean batch;
+        private int testIndex;
+        private JsonObject test;
+        private Map<String, Object> report;
+        private List<Map<String, Object>> actionLog;
         private ServerPlayerEntity player;
         private int snapshotSequence;
         private Map<String, Object> before;
         private Map<String, Object> after;
-        private final Map<String, Object> cleanup = new LinkedHashMap<>();
+        private Map<String, Object> cleanup;
         private String failureCode;
         private String failure;
         private boolean cleanupFailed;
+        private long testStartedAt;
 
         Harness(TestContext context) { this.context = context; }
 
@@ -333,27 +381,58 @@ public final class ModCraftingGameTest {
                 if (PLAN.isBlank() || REPORT.isBlank()) throw new IllegalStateException("missing modcrafting.gametest system properties");
                 plan = GSON.fromJson(Files.readString(Path.of(PLAN), StandardCharsets.UTF_8), JsonObject.class);
                 if (plan == null) throw new IllegalStateException("empty headless plan");
+                tests = plan.has("tests") && plan.get("tests").isJsonArray() ? plan.getAsJsonArray("tests") : null;
+                batch = tests != null;
+                if (batch && tests.size() == 0) throw new IllegalStateException("empty headless test batch");
                 player = context.createMockCreativeServerPlayerInWorld();
+                runTest(0);
+            } catch (Throwable error) {
+                writeFatal(error);
+            }
+        }
+
+        private void runTest(int index) {
+            if (index >= testCount()) {
+                writeReport(true);
+                context.complete();
+                return;
+            }
+            testIndex = index;
+            report = new LinkedHashMap<>();
+            actionLog = new ArrayList<>();
+            cleanup = new LinkedHashMap<>();
+            failureCode = null;
+            failure = null;
+            cleanupFailed = false;
+            before = null;
+            after = null;
+            testStartedAt = System.currentTimeMillis();
+            try {
+                test = batch ? tests.get(index).getAsJsonObject() : plan;
+                report.put("id", string(test, "id", "test_" + index));
                 report.put("ok", true);
                 report.put("worldName", String.valueOf(context.getWorld().getServer().getSaveProperties().getLevelName()));
                 report.put("worldId", context.getWorld().getRegistryKey().getValue().toString());
                 report.put("playerUuid", player.getUuidAsString());
                 report.put("initial", snapshot());
             } catch (Throwable error) {
+                if (test == null) test = new JsonObject();
                 fail("HARNESS_FAILED", error);
-                finish();
+                finishTest();
                 return;
             }
-            resetRegion(() -> runPhase("setup", plan.getAsJsonArray("setup"), () -> {
+            resetRegion(() -> runPhase("setup", test.getAsJsonArray("setup"), () -> {
                 before = snapshot();
                 report.put("before", before);
-                runPhase("actions", plan.getAsJsonArray("actions"), () -> {
+                runPhase("actions", test.getAsJsonArray("actions"), () -> {
                     after = snapshot();
                     report.put("after", after);
                     runCleanup();
                 });
             }));
         }
+
+        private int testCount() { return batch ? tests.size() : 1; }
 
         private void resetRegion(Runnable next) {
             String[] commands = {
@@ -371,7 +450,7 @@ public final class ModCraftingGameTest {
             for (String command : commands) {
                 if (!execute(command, "reset", true)) {
                     fail("HARNESS_FAILED", new IllegalStateException("reset command failed: " + command));
-                    finish();
+                    finishTest();
                     return;
                 }
             }
@@ -414,7 +493,7 @@ public final class ModCraftingGameTest {
         }
 
         private void runCleanup() {
-            JsonArray steps = plan.getAsJsonArray("cleanup");
+            JsonArray steps = test.getAsJsonArray("cleanup");
             cleanup.put("attempted", true);
             cleanup.put("completed", 0);
             cleanup.put("failed", false);
@@ -426,7 +505,7 @@ public final class ModCraftingGameTest {
                 cleanup.put("completed", completed);
                 cleanup.put("failed", cleanupFailed);
                 report.put("cleanup", cleanup);
-                finish();
+                finishTest();
                 return;
             }
             JsonObject step = steps.get(index).getAsJsonObject();
@@ -570,7 +649,7 @@ public final class ModCraftingGameTest {
 
         private List<Map<String, Object>> blockSnapshots() {
             List<Map<String, Object>> blocks = new ArrayList<>();
-            JsonArray requested = plan.getAsJsonArray("blocks");
+            JsonArray requested = test.getAsJsonArray("blocks");
             if (requested == null) return blocks;
             for (JsonElement element : requested) {
                 if (!element.isJsonObject()) continue;
@@ -649,7 +728,8 @@ public final class ModCraftingGameTest {
             report.put("error", failure);
         }
 
-        private void finish() {
+        private void finishTest() {
+            report.putIfAbsent("id", "test_" + testIndex);
             report.put("ok", failureCode == null && !cleanupFailed);
             report.put("code", cleanupFailed ? "CLEANUP_FAILED" : failureCode != null ? failureCode : "OK");
             if (failure != null) report.put("error", failure);
@@ -661,15 +741,52 @@ public final class ModCraftingGameTest {
                 cleanup.put("reason", "Harness stopped before cleanup");
                 report.put("cleanup", cleanup);
             }
-            report.put("elapsedMs", System.currentTimeMillis() - startedAt);
+            report.put("elapsedMs", System.currentTimeMillis() - testStartedAt);
+            testReports.add(report);
+            writeReport(false);
+            context.waitAndRun(1, () -> runTest(testIndex + 1));
+        }
+
+        private void writeReport(boolean complete) {
+            if (!batch) {
+                writeReportFile(testReports.isEmpty() ? new LinkedHashMap<>() : testReports.get(0));
+                return;
+            }
+            Map<String, Object> root = new LinkedHashMap<>();
+            boolean allOk = complete && testReports.size() == testCount();
+            for (Map<String, Object> row : testReports) {
+                if (!Boolean.TRUE.equals(row.get("ok"))) allOk = false;
+            }
+            root.put("ok", allOk);
+            root.put("code", allOk ? "OK" : "TESTS_INCOMPLETE");
+            root.put("tests", testReports);
+            root.put("complete", complete);
+            root.put("elapsedMs", System.currentTimeMillis() - startedAt);
+            writeReportFile(root);
+        }
+
+        private void writeFatal(Throwable error) {
+            Map<String, Object> root = new LinkedHashMap<>();
+            root.put("ok", false);
+            root.put("code", "HARNESS_FAILED");
+            root.put("error", message(error));
+            if (batch) {
+                root.put("tests", testReports);
+                root.put("complete", false);
+            }
+            root.put("elapsedMs", System.currentTimeMillis() - startedAt);
+            writeReportFile(root);
+            context.complete();
+        }
+
+        private void writeReportFile(Map<String, Object> value) {
             try {
                 Path target = Path.of(REPORT);
                 if (target.getParent() != null) Files.createDirectories(target.getParent());
-                Files.writeString(target, GSON.toJson(report), StandardCharsets.UTF_8);
+                Files.writeString(target, GSON.toJson(value), StandardCharsets.UTF_8);
             } catch (Throwable error) {
                 throw new RuntimeException("headless report write failed", error);
             }
-            context.complete();
         }
     }
 

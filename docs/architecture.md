@@ -33,7 +33,7 @@ Core 和工作台共享工程源码，但 session 的页面状态、游戏实例
 
 游戏启动准备有独立阶段：准备文件、启动客户端、等待桥接、处理首次向导、准备世界、进入世界、可测试。`bridgeReady` 仅代表 Observer 可通信；测试只有在 `canRunTests=true` 后才可执行。已有会话测试世界时，客户端启动使用 Quick Play 直接进入存档；首次启动仍走创建世界流程。
 
-玩法验证有 live 与 headless 两条通道。需要画面、输入、HUD 或客户端界面证据时使用 live Observer；只依赖命令与服务端状态的用例可由 `gradlew runGameTest` 在一次性专用服务器上执行，报告标记 `execution:"headless"`。无头通道不支持截图、客户端输入和渲染状态，Java 变更两条通道都需要重启。测试世界内的资源重载走 `/v2/reload`，同时刷新服务端数据包与客户端资源；测试运行中、手动接管或离开测试世界时拒绝。
+玩法验证有 live 与 headless 两条通道。需要画面、输入、HUD 或客户端界面证据时使用 live Observer；只依赖命令与服务端状态的用例可由 `gradlew runGameTest` 在一次性专用服务器上执行，报告标记 `execution:"headless"`。无头通道不支持截图、客户端输入和渲染状态，Java 变更两条通道都需要重启。测试世界内的资源重载走 `/v2/reload`，同时刷新服务端数据包与客户端资源；测试运行中、手动接管或离开测试世界时拒绝。多个独立场景用 `minecraft_test_batch` 一次提交：live 在同一测试世界顺序执行，无头把全部场景写进同一份 plan，由一次 `runGameTest` 逐个重置环境并产出逐场景报告，避免为每个用例重复启动 JVM。
 
 ## 构建缓存与存储
 
