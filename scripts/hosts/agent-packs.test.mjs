@@ -68,6 +68,26 @@ test('every advertised skill exists and the plan skill carries the anti-intercep
   assert.match(rules, /modcrafting-plan/)
 })
 
+test('plan skill keeps the complete modpack plan contract in plain language', async () => {
+  const plan = await readFile(path.join(root, 'plugins/modcrafting-fabric/skills/modcrafting-plan/SKILL.md'), 'utf8')
+  for (const required of [
+    '整合包完整计划表',
+    '模组总清单',
+    '前置依赖',
+    '客户端/服务端',
+    '许可证',
+    '任务书与新手引导',
+    '世界、地图与建筑',
+    '联机、性能与发布',
+    '空包跑通',
+    '交表前自检',
+    '人话解释'
+  ]) assert.match(plan, new RegExp(required), `plan skill must keep: ${required}`)
+  assert.match(plan, /不写“待定/)
+  assert.match(plan, /玩家能玩到什么/)
+  assert.doesNotMatch(plan, /固定 8 段/)
+})
+
 test('stages and validates installable and starter packs', async () => {
   const f = await staged()
   assert.equal(f.result.packs.length, 11)
