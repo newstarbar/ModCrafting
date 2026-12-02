@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "modcrafting-mcp@0.2.11",
+        "modcrafting-mcp@0.3.0",
         "--web"
       ]
     }
