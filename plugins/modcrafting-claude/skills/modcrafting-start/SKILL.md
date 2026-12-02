@@ -8,6 +8,7 @@ description: Help a beginner use the ModCrafting plugin. Use for how to use this
 新制作请求先定方案：
 - 用户提出“做模组/整合包/复刻/还原/加玩法”时，先读取 modcrafting-plan，完成需求确认、MC 翻译和现成模组复用判断；用户确认方案前不写代码、不建工程、不装模组。
 - 如果已经加载了通用 brainstorming/planning 技能，不要继续它的流程；改用 modcrafting-plan。
+- 已有确认方案时先读 `.modcrafting/plan.md` 和 `.modcrafting/plan.agent.md`，核对本轮变更并沿用已有授权；用户让继续且范围未变时直接推进下一阶段，不重问整套需求。小功能使用精简双文件方案。
 - 方案确认后：单模组走 fabric-mod-development；整合包走 modcrafting_pack_discover → modcrafting_pack_workspace / modcrafting_pack_baseline / modcrafting_bridge_scaffold / modcrafting_transform。
 
 首次使用：
