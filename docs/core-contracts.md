@@ -31,7 +31,7 @@
 | 可选视图状态 | runtime.state() | CoreRuntimeState，contractVersion=1，jobs、instances、最近 100 条协作事件与整合包成员；浏览器层另附 `revisions` 指纹 |
 | 成员切换 | selectMember、workspaceMembers、updateSession(activeMemberId) | `projectPath` 移到成员目录，`activeMemberId` 更新，`workspacePath`/`workspaceKind` 保持整合包；未知成员为 MEMBER_NOT_FOUND |
 
-当前插件注册 46 个工具。`modcrafting_session` 创建、恢复、更新展示意图并结束会话，响应携带整合包成员与协作事件；`modcrafting_test_profile` 读取/写入测试配置；`minecraft_test_template` 返回可用的 GameTestSpec 和真实输入 Schema；`modcrafting_targets` 以只读方式返回可构建的加载器 × Minecraft 版本矩阵、每个单元格的证据等级，以及单个目标的映射/Java 级别/资源目录解析结果；`modcrafting_toolchain` 读取/扫描/保存/清除 JDK 21 选择；`minecraft_snapshot` 默认返回精简观测，`minecraft_entity_query`/`minecraft_widgets`/`minecraft_entity_nbt` 提供定向读取；`minecraft_log_read` 分页读取长日志；`minecraft_screenshot` 默认只返回路径；`minecraft_control` 读取或切换 AI / 手动控制（status / take / release），与游戏内 F9 和工作台按钮写入同一个 `/v1/input-guard` 状态。`minecraft_reload_assets` 在会话测试世界内同时重载服务端数据包与客户端资源；测试运行中、手动接管或不在测试世界时拒绝。`minecraft_test_batch` 一次运行 1–20 个独立场景并返回紧凑结论表：live 通道在同一测试世界顺序执行，无头通道把所有场景交给同一个 `runGameTest` JVM；每个场景仍按单测的断言、证据新鲜度和清理规则判定，完整报告写入 `reportPath`。`fabric_texture_workspace` 为 AI 物品贴图提供提示词包、PNG 导入、MC 像素化、质检、候选、revision 保存与内容绑定；它不调用任何图像模型。`fabric_gui_texture_workspace` 管理 GUI/HUD 纹理（PR #5 集成）。`fabric_voxel_workspace` 为 AI 3D 体素模型提供模板、校验、ASCII 预览与 revision 保存；宿主 Agent 只写紧凑的语义 DSL，编译全部在插件内确定性完成。`minecraft_build_studio` 通过随包建筑工作室组件打开/提交/应用结构，要求组件存在且测试世界就绪；`open` 接受绝对 `structurePath`（导入现有结构）或 `size`（1–192 单轴、体积 ≤ 4,000,000，新建空白工位）二选一，空白工位让建筑可以从零开始而不必先有结构文件；`apply` 默认使用不早于当前导入的最近一次游戏内 commit（outbox，Core 复制前校验 manifest sha256），传入 `structurePath` 时改用指定文件。浏览器工作台没有建筑面板，空间预览在 Minecraft 中完成。构建、游戏、状态、停止、测试与报告访问都要求并校验 sessionId；省略实例时只在当前会话中选择，不再使用全局最近实例。响应继续包含 structuredContent 及其 JSON 文本，沿用 [MCP 结构化结果规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content)。
+当前插件注册 47 个工具。`modcrafting_session` 创建、恢复、更新展示意图并结束会话，响应携带整合包成员与协作事件；`modcrafting_test_profile` 读取/写入测试配置；`minecraft_test_template` 返回可用的 GameTestSpec 和真实输入 Schema；`modcrafting_targets` 以只读方式返回可构建的加载器 × Minecraft 版本矩阵、每个单元格的证据等级，以及单个目标的映射/Java 级别/资源目录解析结果；`modcrafting_toolchain` 读取/扫描/保存/清除 JDK 21 选择；`minecraft_snapshot` 默认返回精简观测，`minecraft_entity_query`/`minecraft_widgets`/`minecraft_entity_nbt` 提供定向读取；`minecraft_log_read` 分页读取长日志；`minecraft_screenshot` 默认只返回路径；`minecraft_control` 读取或切换 AI / 手动控制（status / take / release），与游戏内 F9 和工作台按钮写入同一个 `/v1/input-guard` 状态。`minecraft_reload_assets` 在会话测试世界内同时重载服务端数据包与客户端资源；测试运行中、手动接管或不在测试世界时拒绝。`minecraft_test_batch` 一次运行 1–20 个独立场景并返回紧凑结论表：live 通道在同一测试世界顺序执行，无头通道把所有场景交给同一个 `runGameTest` JVM；每个场景仍按单测的断言、证据新鲜度和清理规则判定，完整报告写入 `reportPath`。`fabric_texture_workspace` 为 AI 物品贴图提供提示词包、PNG 导入、MC 像素化、质检、候选、revision 保存与内容绑定；它不调用任何图像模型。`fabric_gui_texture_workspace` 管理 GUI/HUD 纹理（PR #5 集成）。`fabric_voxel_workspace` 为 AI 3D 体素模型提供模板、校验、ASCII 预览与 revision 保存；宿主 Agent 只写紧凑的语义 DSL，编译全部在插件内确定性完成。`fabric_build_workspace` 让 Agent 在不开游戏的情况下写 BuildSpec、做设计检查、渲染 PNG 预览并把确定性结构 NBT 保存到 `.modcrafting/builds/<buildId>/`，返回的 `structurePath` 直接交给建筑工作室。`minecraft_build_studio` 通过随包建筑工作室组件打开/提交/应用结构，要求组件存在且测试世界就绪；`open` 接受绝对 `structurePath`（导入现有结构）或 `size`（1–192 单轴、体积 ≤ 4,000,000，新建空白工位）二选一，空白工位让建筑可以从零开始而不必先有结构文件；`apply` 默认使用不早于当前导入的最近一次游戏内 commit（outbox，Core 复制前校验 manifest sha256），传入 `structurePath` 时改用指定文件。浏览器工作台没有建筑面板，空间预览在 Minecraft 中完成。构建、游戏、状态、停止、测试与报告访问都要求并校验 sessionId；省略实例时只在当前会话中选择，不再使用全局最近实例。响应继续包含 structuredContent 及其 JSON 文本，沿用 [MCP 结构化结果规范](https://modelcontextprotocol.io/specification/2025-11-25/server/tools#structured-content)。
 
 ## 贴图工作区
 
@@ -53,6 +53,18 @@
 - `optimize`：贪心合并 cuboid、调色板量化（0-8）、2×2×2 降采样、移除悬浮体素、cuboid 上限（默认 1500，≤4000，超出报 `VOXEL_TOO_COMPLEX`）。
 - 编译产物：贪心合并后的 block model elements、`textures/block/<name>_atlas.png`（16px tile + 1px gutter，确定性噪声，字节级可复现）与 `<name>_particle.png`、1.21.4 `items/<id>.json` 定义。图片是受管二进制：ContentFile 用 `binary` + base64 传输，外部改写后对象转只读。
 - 浏览器“模型”页提供 Three.js 体素画布（旋转/增设/涂色/擦除/镜像/锁定层/撤销重做）；含 `ops` 的对象只读展示，需显式“转为可编辑层”压平后才能编辑。保存后需重建并重启 Minecraft 才能看到新外观。
+
+## 离线建筑工作区
+
+`fabric_build_workspace` 的动作是 `template`、`validate`、`compile`、`preview`、`list`、`read`、`save`、`preview_structure`；`template`/`validate`/`compile`/`preview` 不需要 `projectPath`。BuildSpec 由 `size`（每轴 1–192、体积 ≤4,000,000）、`palette`（1–64 个小写符号，值为方块状态）、`ops`（最多 256 个）与可选的 `fix` 组成。
+
+- 操作：`box`（hollow/walls/inner/mask）、`line`、`cylinder`、`sphere`、`dome`、`roof`（gable/hip/flat，`ridge`、`overhang`、`parapet`、`ends: closed|open`）、`carve`、`layers`（RLE 层字符串）、`blocks`（显式坐标）、`replace`（`chance` 默认 1，>0.5 拒绝）、`mirror`（x/z/xz）。
+- `roof` 按台阶模型写 `facing`：该属性表示楼梯抬高的一侧，即上升方向；只写有 `facing` 属性的方向性方块。门、床、高植物放置单半时由同一调色板符号补出另一半。
+- 校验分层：schema（严格模式，拒绝未知键）→ 方块状态存在性（需要工程或 `minecraft-data`，否则 `blockStatesChecked: false`）→ 设计检查 `NO_ROOF`、`FLAT_WALL`、`PALETTE_NOISE`、`FLOATING`、`GRAVITY_UNSUPPORTED`、`UNSUPPORTED`。警告不阻塞保存，Agent 应逐条处理后再交付。
+- 编译输出原版结构 NBT（根 `DataVersion=4189`、`size`、`palette`、`blocks`、`entities`），未压缩 NBT 与 gzip 文件分开返回；同一 spec 总是字节一致，`sha256` 即 revision 的基础。
+- 保存写入 `.modcrafting/builds/<buildId>/spec.json` 与 `structure.nbt`，先 spec 后结构、各自原子替换；`expectedRevision` 为上次读取的 spec 哈希，新建筑必须传 `null`，不匹配返回 `BUILD_CONFLICT`。`buildId` 只允许 `[a-z0-9_]{1,64}`，不允许经过符号链接。
+- `preview`/`preview_structure` 返回 `data:image/png;base64` 与宽高；纹理取本地客户端缓存，缺失时按方块名推断颜色并标记 `textured: false`。
+- 返回的 `structurePath` 交给 `minecraft_build_studio` 的 `open`，之后由游戏内 commit/apply 进入测试世界。
 
 ## 环境与资源语义
 

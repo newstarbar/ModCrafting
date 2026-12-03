@@ -24,6 +24,7 @@ const TOOLS: Record<string, Hint> = {
   fabric_gui_workspace: ['Screen workspace', false, false, false, false],
   fabric_content_workspace: ['Content workspace', false, false, false, false],
   fabric_voxel_workspace: ['Voxel model workspace', false, false, false, false],
+  fabric_build_workspace: ['Structure build workspace', false, false, false, false],
   fabric_texture_workspace: ['Texture workspace', false, false, false, false],
   fabric_gui_texture_workspace: ['GUI texture workspace', false, false, false, false],
   fabric_recipe_workspace: ['Recipe workspace', false, false, false, false],

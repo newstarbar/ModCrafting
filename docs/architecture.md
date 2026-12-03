@@ -16,7 +16,7 @@ flowchart LR
 
 | 路径 | 职责 |
 |---|---|
-| `packages/modcrafting-core/` | 多加载器（Fabric / Forge / NeoForge）工程检查与创建、资源准备、session、测试配置、Gradle/游戏任务、Observer、报告与创作工作区逻辑；默认发布目标为 `fabric@1.21.4`，Observer 运行时仅该目标；AI 物品贴图的像素化、质检、候选库与 revision 保存；体素 DSL 解析、贪心网格、图集与模型编译 |
+| `packages/modcrafting-core/` | 多加载器（Fabric / Forge / NeoForge）工程检查与创建、资源准备、session、测试配置、Gradle/游戏任务、Observer、报告与创作工作区逻辑；默认发布目标为 `fabric@1.21.4`，Observer 运行时仅该目标；AI 物品贴图的像素化、质检、候选库与 revision 保存；体素 DSL 解析、贪心网格、图集与模型编译；BuildSpec 求值、设计检查、确定性结构 NBT 读写与 CPU PNG 预览 |
 | `packages/modcrafting-view/` | 配方、内容参数、AI 物品贴图、MC 界面、3D 体素模型、构建、游戏、测试及报告页面；按 session 保存草稿 |
 | `plugins/modcrafting-fabric/src/mcp-server.ts` | 工具注册和输入校验；将操作委托给 Core |
 | `plugins/modcrafting-fabric/src/browser-server.ts` | Token 鉴权、静态工作台服务、按 session 查询和操作 |
@@ -52,6 +52,17 @@ Core 和工作台共享工程源码，但 session 的页面状态、游戏实例
 宿主 Agent 通过 `fabric_voxel_workspace` 写紧凑的语义体素 DSL（调色板 + RLE 图层 + box 原语），Core 用纯 TS 确定性编译：RLE 展开 → box 原语求值 → 贪心合并 cuboid → block model JSON 与确定性 16px 图集 PNG（噪声着色、1px gutter）→ 1.21.4 物品模型定义。插件不调用任何 3D 生成服务，二次优化（量化、降采样、去悬浮）也在编译管线内完成。
 
 DSL 随 content 对象走 `.modcrafting/content/` 的 revision / 冲突检查 / 备份回滚；图集是受管二进制，外部改写后对象转只读。浏览器“模型”页提供 Three.js 体素画布，用户可旋转、增删体素、调色、镜像与撤销，保存同样走统一 revision 检查；含原语的对象先显式压平为图层。保存后需重新构建并重启客户端，Observer 截图只作视觉证据。
+
+## 离线建筑工作区
+
+宿主 Agent 通过 `fabric_build_workspace` 写紧凑的 BuildSpec（调色板 + `box`/`line`/`cylinder`/`sphere`/`dome`/`roof`/`carve`/`layers`/`blocks`/`replace`/`mirror`），Core 在不开游戏的情况下确定性编译为原版结构 NBT：
+
+1. `template` 返回示例、JSON Schema 与上限，不需要工程。
+2. `validate` 依次做 schema、方块状态（有 minecraft-data 时）与设计检查（平墙、缺屋顶、悬空、无支撑方块、调色板噪声）。
+3. `compile` / `preview` 生成未压缩 NBT 与 sha256，或渲染 iso/top/front/side/sheet PNG；预览用本地客户端纹理缓存取色，缺纹理时退化为按方块名推断的颜色。
+4. `save` 把 `spec.json` 与 `structure.nbt` 原子写入 `.modcrafting/builds/<buildId>/`，返回 `structurePath`；再次保存必须带上次的 `expectedRevision`。
+
+同一份 spec 总是编译出字节一致的 NBT，revision 才有意义。`roof` 会按台阶模型给楼梯写正确的 `facing`，门/床/高植物自动补第二半。产物直接交给 `minecraft_build_studio` 的 `open`（绝对 `structurePath`）导入游戏内工位，因此 Agent 不再需要用 `setblock`/`fill` 拼建筑。
 
 ## 构建与打包
 

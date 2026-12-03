@@ -166,12 +166,13 @@ description: Use first to plan a new or changed Minecraft mod or modpack before 
 
 流程：
 
-1. 游戏进入测试世界（`canRunTests=true`）后，`minecraft_build_studio` 的 `open` 开工位：
-   - 从零新建：传 `buildId` + `size: [x, y, z]`（单轴 1–192），得到一块空白工位。
-   - 改造已有结构：传 `buildId` + 绝对 `structurePath`。
-2. 玩家或 Agent 在虚空工位里搭建/微调；玩家可用 `/modcrafting studio teleport` 回到工位。
-3. `commit` 把工位写回 `outbox`，之后 `apply` 默认使用这次提交。
-4. `apply` 把结构放回测试世界的 x/y/z；`undo` 可撤销一次应用。
+1. **离线写结构（不需要开游戏）**：`fabric_build_workspace` 的 `template` 拿示例和 schema，然后写一份 BuildSpec（palette + ops），依次 `validate`（schema、方块状态、设计提示）、`preview`（iso/top/front/side/sheet PNG）、`save`（写入 `.modcrafting/builds/<buildId>/`，返回 `structurePath`）。同一 spec 编译出的 NBT 字节完全一致，所以 revision 有意义。
+2. 游戏进入测试世界（`canRunTests=true`）后，`minecraft_build_studio` 的 `open` 开工位：
+   - 导入刚保存的结构：传 `buildId` + 上一步的绝对 `structurePath`。
+   - 从零新建空白工位：传 `buildId` + `size: [x, y, z]`（单轴 1–192）。
+3. 玩家或 Agent 在虚空工位里微调；玩家可用 `/modcrafting studio teleport` 回到工位。
+4. `commit` 把工位写回 `outbox`，之后 `apply` 默认使用这次提交。
+5. `apply` 把结构放回测试世界的 x/y/z；`undo` 可撤销一次应用。
 
 两份方案文件里写清：用户版说建筑在哪搭、玩家怎么看到；Agent 版写工位尺寸、结构文件、apply 坐标。玩家想做实体微调时，用 `minecraft_control` 交出控制权，让玩家自己搭，再 `commit`。
 
@@ -392,11 +393,11 @@ description: Use first to plan a new or changed Minecraft mod or modpack before 
 
 | 内容 | 规模/尺寸 | 在哪做 | 结构文件/存档 | 怎么进游戏 | 验收 |
 |---|---|---|---|---|---|
-| 主城/大厅 | 例：64×64 | `minecraft_build_studio` 空白工位 | 例：`outbox/main-hub.nbt` | studio apply 到出生点 | 出生就能看到，能走到任务 NPC |
-| 撤离点 A | 例：32×32 | 建筑工位 | 例：`outbox/extract-a.nbt` | apply 到指定坐标 | 倒计时能触发，能成功撤离 |
+| 主城/大厅 | 例：64×64 | `fabric_build_workspace` 写 spec，再进 studio | 例：`.modcrafting/builds/main_hub/structure.nbt` | studio open 该 structurePath → apply 到出生点 | 出生就能看到，能走到任务 NPC |
+| 撤离点 A | 例：32×32 | 离线 spec + studio 微调 | 例：`.modcrafting/builds/extract_a/structure.nbt` | open → apply 到指定坐标 | 倒计时能触发，能成功撤离 |
 
 - 底座包可以用临时测试地图；正式地图/建筑后续做。
-- 建筑、地图、撤离点布局都走 `minecraft_build_studio`；写清工位尺寸、结构文件位置、apply 到哪个坐标。
+- 建筑、地图、撤离点布局都先用 `fabric_build_workspace` 离线编译成结构，再走 `minecraft_build_studio` 导入/微调/apply；写清尺寸、buildId、apply 到哪个坐标。只有玩家手动微调或临时试探才开空白工位。
 - 世界生成顺序：地形基线 → 结构 → 群系/矿石，一次加一类，测完再加。
 
 **9. 联机、性能与发布**
@@ -549,7 +550,7 @@ description: Use first to plan a new or changed Minecraft mod or modpack before 
 - 只确认空泛方向，或每行都要求等一次回复：先给逐条可核对的具体做法，再集中确认，只追问有分歧的项。
 - 能用现成机制却写 Java：先查计分板/属性/战利品表/数据包/命令。
 - 没做源码复盘就承诺可行，或为了复盘先建工程/下载：先只读查目标版本证据，缺口标“待验证”，必要运行验证放到确认后的第一阶段。
-- 建筑用 setblock 硬搭：走 `minecraft_build_studio`。
+- 建筑用 setblock 硬搭：先 `fabric_build_workspace` 离线写 spec 编译成结构，再进 `minecraft_build_studio`。
 - 承诺“完全一样”：先给 MVP 和边界。
 - 方案只在聊天里说：写入 `plan.md` 和 `plan.agent.md`，并更新 session 阶段。
 - 把用户版写成技术文档：用户版出现类名/工具名/schema 就是写错了。
