@@ -23,7 +23,7 @@
 | 测试配置 | getTestProfile、setTestProfile | 版本化 TestProfile；默认仅写当前 session，显式选择后才写工程默认 |
 | 构建 | runtime.startBuild(projectPath, task?, sessionId) | session 所有的 jobId；同工程排队、跨进程互斥 |
 | 游戏运行与状态 | runClient、runtimeStatus、stopClient(sessionId) | session 专属实例、配置快照、准备 job；GameRuntimeStatus |
-| 游戏控制 | control(status/take/release)、assertNoManualTakeover、Observer `/v1/input-guard` | ai/manual/off；GameControlState；manual 下 AI 写入为 MANUAL_TAKEOVER_ACTIVE；F9、工作台、MCP 同一状态 |
+| 游戏控制 | control(status/take/release)、assertNoManualTakeover、Observer `/v1/input-guard` | ai/manual/off；GameControlState；manual 下 AI 写入为 MANUAL_TAKEOVER_ACTIVE；off 下任何 AI 写入先切回 ai（含背包/容器/ESC 等 GUI 操作），切不回去则为 `AI_CONTROL_UNAVAILABLE` 且不写入；F9、工作台、MCP 同一状态 |
 | 游戏观察与控制 | snapshot、entityQuery、widgets、entityNbt、command、input | BridgeResult；compact snapshot 默认省略配方/trace/物品指纹；只使用本地 Observer 的允许路径 |
 | 截图 | runtime.screenshot(instanceId?, sessionId?)；MCP minecraft_screenshot | 默认 BridgeResult.data.path + 元数据；inline=true 才返回 base64；不是自动 PASS |
 | 确定性测试 | startTest(spec, instanceId?, sessionId)、startTestBatch(specs, ...) | 先解析实例/工程目标，再等该会话实例 canRunTests；目标没有 Observer 时以 `TARGET_RUNTIME_UNAVAILABLE` 失败，绝不回退到 1.21.4；jobId、scenarioId、按 session 保存的报告；批量返回汇总 verdict 与逐场景结果 |

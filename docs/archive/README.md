@@ -1,5 +1,7 @@
 # 归档索引
 
+- [2026-12-04] [界面操作纳入 AI 控制守卫](./2026-12-04-gui-guard-coverage.md) — 修复“AI 仍在操控 MC，却没有提示、也不屏蔽玩家输入”的偶发问题：根因是守卫 `off` 时所有 AI 写入口仍执行；Observer 每个写入口（含背包/容器/ESC 等 GUI 动作、玩家状态、资源重载）先 `ensureAiControl()`（manual 拒绝、off 自动切回 ai），Core 每次写入与测试动作前主动激活并在失败时抛 `AI_CONTROL_UNAVAILABLE`；界面内横幅显示当前界面名，光标释放不再限于无界面时；558/558 回归与完整候选构建通过，真实游戏内 GUI 复现未执行。触发：主流程修复自动归档。
+
 - [2026-12-04] [逐步搭建：按编译顺序回放建筑](./2026-12-04-reveal-replay.md) — 编译期为每格记下首次写入顺序并写成 `reveal.json`；builder mod 的 `apply` 加 `reveal: true` 后按该顺序在 tick 上逐批放块（过期 sidecar 回退几何顺序，任何写操作可取消）；工作台新增 `搭建回放` 面板，用 `three` 的 InstancedMesh 回放同一顺序，纹理只从本地客户端缓存内联；工具数保持 47；typecheck、builder compileJava、24+10+10+20 项定向测试与 556 项回归通过，真实游戏内回放与面板点击未验收。触发：大功能自动归档。
 
 - [2026-12-04] [设计规范与参数化生成器](./2026-12-04-design-guide-and-generators.md) — 新增六个生成器（cottage/tower/cone/wall/arch/roof，四种材质风格），`generate` 直接产出完整且零警告的 BuildSpec；`template` 返回设计指南与调色板含义；设计检查补 `NO_PLINTH`/`ROOF_SHALLOW`/`LOW_STOREY`/`WINDOW_MISALIGNED`，并修掉平墙统计内部面、片段被报悬空、拱门/城墙被报缺屋顶三处误报；typecheck、20 项建筑测试与 549 项回归通过，真实游戏内验收未执行。触发：大功能自动归档。

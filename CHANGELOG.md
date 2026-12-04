@@ -4,6 +4,16 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.4.1] - 2026-12-04
+
+修复 MC 实测中偶发"AI 已在操控，但既无提示、也不屏蔽玩家键鼠"的问题：任何 AI 写入（含背包、容器、ESC 等界面操作）现在都会先把守卫切回 AI 模式，切不回去就拒绝写入。
+
+### 修复
+
+- **界面操作曾绕过控制守卫** — 守卫处于 `off`（启动竞态、激活静默失败或被显式关闭）时，`/v1/input`、聊天、命令、玩家状态与资源重载仍会执行，但既不显示横幅也不屏蔽玩家键鼠；打开背包、工作台、ESC 等界面正好落在这条路径上。Observer 的每个 AI 写入口现在先 `ensureAiControl()`：manual 拒绝，off 自动切回 ai；Core 在每次 AI 写入、长任务预检与测试动作前也会重新读取守卫状态并主动激活，激活失败返回 `AI_CONTROL_UNAVAILABLE`，不会无保护执行。
+- **界面内控制提示** — AI 模式下打开任意界面时，横幅显示当前界面名与"玩家键鼠已屏蔽"；释放光标不再只在没有界面时生效。
+- **预置动作标签** — 最近操作显示为可读中文（打开背包/容器界面、丢弃物品、交换副手等），不再只写"预置动作 inventory"。
+
 ## [0.4.0] - 2026-12-04
 
 让 AI 真正"会盖房子"：不开游戏就能把 BuildSpec 编译成结构、看图、按规范挑毛病，并看着它按写下的顺序一块块搭起来。
@@ -236,7 +246,8 @@ tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Win
 
 `v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
 
-[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.4.0...release
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.4.1...release
+[0.4.1]: https://github.com/newstarbar/ModCrafting/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/newstarbar/ModCrafting/compare/v0.3.0...v0.4.0
 [0.2.10]: https://github.com/newstarbar/ModCrafting/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/newstarbar/ModCrafting/compare/v0.2.8...v0.2.9

@@ -2,6 +2,30 @@
 
 该清单区分源码构建、插件接口、浏览器、Minecraft 运行和宿主聊天。每次正式交付均记录分支基线、插件版本、候选目录和 SHA-256 manifest。
 
+## v0.4.1 候选（2026-12-04）
+
+`release` 工作区（基于 `19d88f7`），产品版本 `0.4.1`。本版修复 MC 实测中守卫 `off` 时 AI 仍可写入、但无提示也不屏蔽玩家输入的问题，并把背包/容器/ESC 等界面操作纳入强制 AI 控制。
+
+| 项目 | 结果 |
+|---|---|
+| Core / 工作台类型检查 | 通过（`pnpm run typecheck`，plugin / widget / view 三段） |
+| 插件回归 | 通过 558/558（`pnpm test`；v0.4.0 为 556，新增 2 项守卫回归） |
+| 插件结构校验与 MCP Smoke | `plugin:validate` 通过；`plugin:smoke` 注册 47 个工具，`plan: PASS` |
+| 宿主矩阵与 Claude 副本 | `hosts:check` 一致；`claude:stage` / `claude:check` 通过 |
+| Observer 编译 | `gradlew build --offline --no-daemon`（JDK 21）BUILD SUCCESSFUL |
+| 完整候选构建 | 通过：Observer V2 `2.0.0`（协议 2）+ Builder `0.1.0`，同次源码构建 |
+| 产品与三宿主分发 | `product:stage` / `host:stage` 通过，bundle 指纹一致 |
+| 真实游戏内背包 / 容器 / ESC 守卫复现 | **未执行** |
+| 工作台控制卡与游戏内横幅点击验收 | 未执行 |
+
+本轮候选产物（均在本地 `temp/`，不提交到仓库）：
+
+- 候选目录：`temp/candidate-artifacts/run-EecbD0`（`candidate.json`）
+- 产品目录：`temp/product-artifacts/modcrafting-AWOT7u`
+- 宿主分发：`temp/host-artifacts/modcrafting-IzARDp`
+
+本次候选 bundle SHA-256：`1d7bd7457a94f4f6e49a2ddc5f38d7eaba28a5967eb77d22d5696eda8bc69808`；Builder `0.1.0` SHA-256：`431470119a022a67a7cbd5d39d83b3b13611d48f9b30bc41654b8dc888caedbd`；Observer V2 `2.0.0`（协议 2）SHA-256：`28e4b2f7d7afc204bc6134721b756ea72196d1dea7cfade7580219c956365aa8`。
+
 ## v0.4.0 候选（2026-12-04）
 
 `release` @ `4cd69f6`，产品版本 `0.4.0`。本版内容是离线建筑工作区、设计规范与生成器、逐步搭建回放（三个独立提交，已合并到 `release`）。
