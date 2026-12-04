@@ -3,6 +3,7 @@
   "category.modcrafting_observer": "ModCrafting",
   "hud.modcrafting_observer.ai_title": "AI 正在真实操控游戏界面",
   "hud.modcrafting_observer.ai_last": "最近操作：%s · %ss前",
+  "hud.modcrafting_observer.ai_screen": "当前界面：%s · 玩家键鼠已屏蔽",
   "hud.modcrafting_observer.ai_hint": "F9 手动接管 · 窗口可在后台运行",
   "hud.modcrafting_observer.manual_title": "手动接管中 · AI 已暂停",
   "hud.modcrafting_observer.manual_hint": "F9 交还 AI 控制 · 浏览器/MCP 也可交还",

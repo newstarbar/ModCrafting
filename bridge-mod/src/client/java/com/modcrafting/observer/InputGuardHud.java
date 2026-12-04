@@ -62,6 +62,15 @@ public final class InputGuardHud {
                 ? "hud.modcrafting_observer.manual_title"
                 : "hud.modcrafting_observer.ai_title"));
         if (!manual) {
+            // GUI screens (inventory, containers, settings) are under the same
+            // guard; name the open screen so it is visible that the AI is
+            // driving it while player input stays blocked.
+            if (client.currentScreen != null) {
+                Text title = client.currentScreen.getTitle();
+                lines.add(Text.translatable(
+                        "hud.modcrafting_observer.ai_screen",
+                        title == null ? client.currentScreen.getClass().getSimpleName() : title.getString()));
+            }
             Map<String, Object> activity = AiActivity.snapshot();
             if (activity != null && activity.get("at") instanceof Number at) {
                 long seconds = Math.max(0, (System.currentTimeMillis() - at.longValue()) / 1000);
@@ -119,8 +128,9 @@ public final class InputGuardHud {
             return;
         }
         // Keep the cursor free while AI is controlling: the OS cursor must never
-        // be captured by the test window.
-        if (InputGuard.isLocked() && client.currentScreen == null && client.mouse.isCursorLocked()) {
+        // be captured by the test window, including while an inventory, container
+        // or settings screen is open.
+        if (InputGuard.isLocked() && client.mouse != null && client.mouse.isCursorLocked()) {
             client.mouse.unlockCursor();
         }
     }

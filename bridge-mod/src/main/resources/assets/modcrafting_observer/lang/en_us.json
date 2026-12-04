@@ -3,6 +3,7 @@
   "category.modcrafting_observer": "ModCrafting",
   "hud.modcrafting_observer.ai_title": "AI is controlling the game",
   "hud.modcrafting_observer.ai_last": "Last action: %s · %ss ago",
+  "hud.modcrafting_observer.ai_screen": "Screen: %s · player input blocked",
   "hud.modcrafting_observer.ai_hint": "F9 manual takeover · window may run in the background",
   "hud.modcrafting_observer.manual_title": "Manual takeover · AI paused",
   "hud.modcrafting_observer.manual_hint": "F9 returns control to the AI · workbench/MCP can too",

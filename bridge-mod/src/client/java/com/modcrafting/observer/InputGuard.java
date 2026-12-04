@@ -18,7 +18,10 @@ import java.util.Map;
  *       shown so the window can never be mistaken for normal play.</li>
  *   <li>{@code manual}: the user took over. Human input works normally and the
  *       AI write paths are refused by the bridge and by Core.</li>
- *   <li>{@code off}: not an automated test client.</li>
+ *   <li>{@code off}: not an automated test client. An AI write endpoint never
+ *       runs in this state: it re-activates {@code ai} first via
+ *       {@link #ensureAiControl()}, so the AI can never drive the game without
+ *       the banner and without human input being blocked.</li>
  * </ul>
  */
 public final class InputGuard {
@@ -56,9 +59,11 @@ public final class InputGuard {
         since = System.currentTimeMillis();
         MinecraftClient client = MinecraftClient.getInstance();
         if (client != null) {
-            // Handing control back to the AI must resume the integrated server;
-            // the pause menu is the only screen that stops it, so close only that.
-            if (previous == Mode.MANUAL && next == Mode.AI && client.currentScreen instanceof GameMenuScreen) {
+            // Entering AI control must resume the integrated server; the pause
+            // menu is the only screen that stops it, so close only that. This
+            // also covers an {@code off -> ai} switch, which happens when an AI
+            // write auto-activates a guard that was left off.
+            if (next == Mode.AI && client.currentScreen instanceof GameMenuScreen) {
                 client.setScreen(null);
             }
             if (next != Mode.AI && client.mouse != null && client.mouse.isCursorLocked()) {
@@ -71,6 +76,27 @@ public final class InputGuard {
             }
         }
         ModCraftingObserverClient.LOGGER.info("InputGuard mode -> {} (previous {})", next, previous);
+    }
+
+    /**
+     * Gate every AI write path (input, chat, commands, player state, reload)
+     * before it touches the game.
+     *
+     * <p>The guard must be in {@code ai} mode while the AI drives: only then is
+     * human keyboard/mouse input blocked and the banner shown. A client left
+     * {@code off} (startup race, silently failed activation, or an explicit
+     * off) is moved back into {@code ai} instead of accepting unprotected
+     * writes. Manual takeover is authoritative and is never overridden.</p>
+     *
+     * <p>Must be called on the client thread: switching to {@code ai} may close
+     * the pause menu.</p>
+     *
+     * @return true when the caller may proceed; false only in manual mode.
+     */
+    public static synchronized boolean ensureAiControl() {
+        if (mode == Mode.MANUAL) return false;
+        if (mode != Mode.AI) setMode(Mode.AI);
+        return true;
     }
 
     /** @return true when the guard is now in manual mode. */

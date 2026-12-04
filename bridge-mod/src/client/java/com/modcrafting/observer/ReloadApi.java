@@ -32,6 +32,17 @@ public final class ReloadApi {
         if (!GamePreparation.isTestWorld(server)) {
             return error("WORLD_UNAVAILABLE", "资源重载只允许在本次会话的 ModCrafting 测试世界中进行");
         }
+        // This endpoint runs on the HTTP thread; switching the guard touches the
+        // pause menu and window title, so the client thread must do it. A guard
+        // left off is re-activated here: an AI-triggered reload never runs while
+        // human input is still live and no banner is shown.
+        boolean allowed;
+        try {
+            allowed = Boolean.TRUE.equals(ClientTasks.supply(InputGuard::ensureAiControl));
+        } catch (Exception error) {
+            return error("RELOAD_FAILED", "无法确认 AI 控制状态：" + message(error));
+        }
+        if (!allowed) return error("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
 
         long startedAt = System.currentTimeMillis();
         CompletableFuture<Void> serverReload = reloadServer(server);

@@ -72,7 +72,7 @@ public final class GameTestApi {
     }
 
     public static Map<String, Object> command(String command) {
-        if (InputGuard.isManual()) {
+        if (!InputGuard.ensureAiControl()) {
             return error("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
         }
         MinecraftClient client = MinecraftClient.getInstance();
@@ -206,6 +206,11 @@ public final class GameTestApi {
 
     /** Restricted, structured state controls used only by strict deterministic tests. */
     public static Map<String, Object> playerState(Map<String, Object> body) {
+        // Player state writes are AI actions too: never run them with the guard
+        // off (no banner, human input still active) or during manual takeover.
+        if (!InputGuard.ensureAiControl()) {
+            return error("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
+        }
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null || client.getServer() == null) return error("NOT_IN_INTEGRATED_WORLD", "test world is not ready");
         if (!GamePreparation.isTestWorld(client.getServer())) return error("WORLD_UNAVAILABLE", "player state control is restricted to the session-owned ModCrafting Test World");

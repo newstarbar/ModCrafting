@@ -52,8 +52,12 @@ public final class InputActions {
         if (action.isEmpty()) {
             return error("BAD_REQUEST", "缺少 action");
         }
-        // Backstop: while the user has taken over, no AI input may reach the game.
-        if (InputGuard.isManual()) {
+        // Backstop: no AI input may reach the game without AI control. That
+        // covers manual takeover (refuse) and a guard left off — including GUI
+        // actions such as inventory/container clicks — which is re-activated
+        // here instead of opening a screen for a player whose input is not
+        // blocked and who sees no banner.
+        if (!InputGuard.ensureAiControl()) {
             return error("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
         }
         // Convenience: mouse_click with x/y → GUI click_at
@@ -98,6 +102,18 @@ public final class InputActions {
             case "click_widget" -> "点击控件 " + stringOr(result.get("message"), result.get("index"));
             case "click_slot" -> "点击槽位 " + stringOr(result.get("slot"), "");
             case "set_text" -> "输入文本 " + str(body.get("text"));
+            case "forward" -> "向前移动";
+            case "back" -> "向后移动";
+            case "left" -> "向左移动";
+            case "right" -> "向右移动";
+            case "jump" -> "跳跃";
+            case "sneak" -> "潜行";
+            case "sprint" -> "疾跑";
+            case "use" -> "使用/放置";
+            case "attack" -> "攻击";
+            case "inventory" -> "打开背包/容器界面";
+            case "drop" -> "丢弃物品";
+            case "swap_hands" -> "交换副手";
             default -> "预置动作 " + action;
         };
     }

@@ -615,7 +615,7 @@ public final class GameQueries {
     }
 
     public static Map<String, Object> sendChat(String text) {
-        if (InputGuard.isManual()) {
+        if (!InputGuard.ensureAiControl()) {
             return error("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
         }
         MinecraftClient client = MinecraftClient.getInstance();
