@@ -4,12 +4,12 @@ import path from 'node:path'
 import { z } from 'zod'
 import {
   buildAsciiViews, buildLimits, buildSpecSchema, evaluateBuild, formatBuildIssues, lintBuild,
-  validateBlockStates, validateBuild, type BuildSpec
+  validateBlockStates, validateBuild, type BlockState, type BuildSpec
 } from './build-spec.ts'
 import { BUILD_GUIDE, GENERATOR_HINTS } from './build-guide.ts'
 import { generateBuild, generatorSchema, PALETTE_LEGEND } from './build-generators.ts'
 import { renderBuildPreview, type PreviewView } from './build-preview.ts'
-import { buildToStructureNbt, blockTableFromIndex, readStructureNbt, structureToBuild, STRUCTURE_DATA_VERSION } from './structure-nbt.ts'
+import { buildToStructureNbt, blockTableFromIndex, readStructureNbt, revealOrder, structureToBuild, STRUCTURE_DATA_VERSION } from './structure-nbt.ts'
 import { inspectFabricProject } from './node.ts'
 import { gateFabricProject } from './version/project-gate.ts'
 import { CoreError, projectRuntimePaths, resolveProjectPath } from './runtime.ts'
@@ -154,6 +154,69 @@ function summarise(spec: BuildSpec, build: ReturnType<typeof evaluateBuild>, war
   }
 }
 
+/**
+ * One saved build as the workbench replay needs it: the structure NBT (decoded),
+ * the compiler's reveal order, and the per-op step labels. Read-only and scoped
+ * to `.modcrafting/builds/<buildId>` under the project, so the browser can never
+ * name a path of its own.
+ */
+export const REPLAY_MAX_BLOCKS = 100_000
+
+export type ReplayBuild = {
+  buildId: string
+  size: [number, number, number]
+  blockCount: number
+  /** Palette entries in structure order; `blocks[].state` indexes into this. */
+  palette: BlockState[]
+  /** Blocks already in replay order, so the client reveals them by prefix. */
+  blocks: Array<{ x: number; y: number; z: number; state: number }>
+  /** Op label ranges, in replay order: `first` is 1-based, `count` blocks. */
+  steps: Array<{ index: number; op: string; count: number; first: number }>
+  note: string
+}
+
+export function readBuildForReplay(projectPath: string, buildId: string): ReplayBuild {
+  const directory = buildDirectory(projectPath, buildId)
+  const structurePath = path.join(directory, 'structure.nbt')
+  if (!existsSync(structurePath) || !lstatSync(structurePath).isFile()) fail('BUILD_NOT_FOUND', `建筑 ${buildId} 还没有 structure.nbt；先用 save 保存。`)
+  const structure = readStructureNbt(readFileSync(structurePath))
+  if (structure.blocks.length > REPLAY_MAX_BLOCKS) {
+    fail('BUILD_TOO_LARGE', `回放最多 ${REPLAY_MAX_BLOCKS.toLocaleString('en-US')} 个方块；这个建筑有 ${structure.blocks.length.toLocaleString('en-US')} 个。用 preview 看静态图，或在游戏内 apply 时用 reveal。`)
+  }
+  const revealPath = path.join(directory, 'reveal.json')
+  let order: Array<[number, number, number]> = []
+  let steps: Array<{ index: number; op: string; count: number; first: number }> = []
+  if (existsSync(revealPath) && lstatSync(revealPath).isFile()) {
+    try {
+      const value = JSON.parse(readFileSync(revealPath, 'utf8')) as { order?: unknown; steps?: unknown }
+      if (Array.isArray(value.order)) order = value.order as Array<[number, number, number]>
+      if (Array.isArray(value.steps)) steps = value.steps as Array<{ index: number; op: string; count: number; first: number }>
+    } catch { /* a broken sidecar only costs the op order, not the build */ }
+  }
+  const blocks = [...structure.blocks]
+  if (order.length) {
+    const rank = new Map<string, number>()
+    order.forEach((pos, index) => rank.set(`${pos[0]},${pos[1]},${pos[2]}`, index))
+    // Unknown positions (a structure edited after saving) sort last, not dropped.
+    blocks.sort((left, right) => {
+      const leftRank = rank.get(`${left.pos[0]},${left.pos[1]},${left.pos[2]}`) ?? Number.MAX_SAFE_INTEGER
+      const rightRank = rank.get(`${right.pos[0]},${right.pos[1]},${right.pos[2]}`) ?? Number.MAX_SAFE_INTEGER
+      return leftRank - rightRank
+    })
+  } else {
+    blocks.sort((left, right) => left.pos[1] - right.pos[1] || left.pos[2] - right.pos[2] || left.pos[0] - right.pos[0])
+  }
+  return {
+    buildId,
+    size: structure.size,
+    blockCount: blocks.length,
+    palette: structure.palette,
+    blocks: blocks.map(block => ({ x: block.pos[0], y: block.pos[1], z: block.pos[2], state: block.state })),
+    steps: steps.filter(step => step.count > 0),
+    note: order.length ? '按编译顺序回放：先台基，再墙体、屋顶，最后门窗。' : '没有 reveal.json，按自下而上回放。'
+  }
+}
+
 export function buildWorkspace(paths: RuntimePaths, raw: BuildRequest): Record<string, unknown> {
   const request = buildRequestSchema.parse(raw)
 
@@ -254,6 +317,7 @@ export function buildWorkspace(paths: RuntimePaths, raw: BuildRequest): Record<s
     const text = readFileSync(specPath, 'utf8')
     const spec = JSON.parse(text) as BuildSpec
     const structurePath = path.join(directory, 'structure.nbt')
+    const revealPath = path.join(directory, 'reveal.json')
     const analysed = analyse(spec, table)
     return {
       ok: true,
@@ -261,6 +325,7 @@ export function buildWorkspace(paths: RuntimePaths, raw: BuildRequest): Record<s
       spec,
       revision: hash(text),
       structurePath: existsSync(structurePath) ? structurePath : undefined,
+      revealPath: existsSync(revealPath) ? revealPath : undefined,
       structureSha256: existsSync(structurePath) ? hash(readFileSync(structurePath)) : undefined,
       ...(analysed.ok ? { summary: summarise(analysed.spec, analysed.build, analysed.warnings) } : { errors: analysed.errors })
     }
@@ -288,6 +353,7 @@ export function buildWorkspace(paths: RuntimePaths, raw: BuildRequest): Record<s
   const directory = safe(buildDirectory(request.projectPath, request.buildId))
   const specPath = path.join(directory, 'spec.json')
   const structurePath = path.join(directory, 'structure.nbt')
+  const revealPath = path.join(directory, 'reveal.json')
   if (existsSync(directory)) {
     const stat = lstatSync(directory)
     if (!stat.isDirectory()) fail('BUILD_PATH_UNSAFE', '建筑路径不是目录：' + directory)
@@ -309,15 +375,31 @@ export function buildWorkspace(paths: RuntimePaths, raw: BuildRequest): Record<s
   // than silently serving the wrong geometry.
   writeAtomic(specPath, Buffer.from(text, 'utf8'))
   writeAtomic(structurePath, compiled.compressed)
+  // The builder mod cannot see the spec, only the NBT, so the op order travels
+  // beside the structure. The mod ignores it unless it lists exactly the same
+  // positions, which makes a stale file harmless.
+  const reveal = revealDocument(analysed.build)
+  writeAtomic(revealPath, Buffer.from(JSON.stringify(reveal) + '\n', 'utf8'))
   return {
     ok: true,
     buildId: request.buildId,
     revision: hash(text),
     structurePath,
+    revealPath,
     structureSha256: hash(compiled.compressed),
     ...summarise(analysed.spec, analysed.build, analysed.warnings),
     blockStatesChecked: Boolean(table),
-    hint: '调用 minecraft_build_studio({ action: "open", buildId, structurePath }) 把结构导入工位；commit 后再 apply 到测试世界。'
+    hint: '调用 minecraft_build_studio({ action: "open", buildId, structurePath }) 把结构导入工位；commit 后再 apply 到测试世界。apply 加 reveal: true 可以看它按编译顺序逐步搭起来。'
+  }
+}
+
+/** `{version, size, order}`: the op order the studio replay uses. */
+function revealDocument(build: ReturnType<typeof evaluateBuild>) {
+  return {
+    version: 1,
+    size: build.size,
+    order: revealOrder(build),
+    steps: build.steps.map(step => ({ index: step.index, op: step.op, count: step.count, first: step.first })).filter(step => step.count > 0)
   }
 }
 

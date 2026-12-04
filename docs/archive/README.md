@@ -1,5 +1,7 @@
 # 归档索引
 
+- [2026-12-04] [逐步搭建：按编译顺序回放建筑](./2026-12-04-reveal-replay.md) — 编译期为每格记下首次写入顺序并写成 `reveal.json`；builder mod 的 `apply` 加 `reveal: true` 后按该顺序在 tick 上逐批放块（过期 sidecar 回退几何顺序，任何写操作可取消）；工作台新增 `搭建回放` 面板，用 `three` 的 InstancedMesh 回放同一顺序，纹理只从本地客户端缓存内联；工具数保持 47；typecheck、builder compileJava、24+10+10+20 项定向测试与 556 项回归通过，真实游戏内回放与面板点击未验收。触发：大功能自动归档。
+
 - [2026-12-04] [设计规范与参数化生成器](./2026-12-04-design-guide-and-generators.md) — 新增六个生成器（cottage/tower/cone/wall/arch/roof，四种材质风格），`generate` 直接产出完整且零警告的 BuildSpec；`template` 返回设计指南与调色板含义；设计检查补 `NO_PLINTH`/`ROOF_SHALLOW`/`LOW_STOREY`/`WINDOW_MISALIGNED`，并修掉平墙统计内部面、片段被报悬空、拱门/城墙被报缺屋顶三处误报；typecheck、20 项建筑测试与 549 项回归通过，真实游戏内验收未执行。触发：大功能自动归档。
 
 - [2026-12-03] [离线建筑工作区：BuildSpec → 结构 NBT → 游戏内工位](./2026-12-03-offline-build-workspace.md) — 新增 `fabric_build_workspace`：Agent 不开游戏就能写 BuildSpec、做设计检查（平墙/缺屋顶/悬空）、渲染 PNG 预览，并确定性编译为原版结构 NBT 保存到 `.modcrafting/builds/`，`structurePath` 直接交给 `minecraft_build_studio`；工具数 46 → 47，技能与 agent pack 改为先离线编译再进工作室；typecheck、16 项新测试与 544 项回归、47 工具冒烟通过，真实游戏内 open/apply 未验收。触发：大功能自动归档。

@@ -224,6 +224,33 @@ test('Blank studio plots accept only sizes the builder will also accept', async 
   assert.equal(run('192', '192', '192').stdout.trim().startsWith('reject|'), true)
 })
 
+test('Studio reveal follows the compiler order and falls back when it is stale', async (t) => {
+  const javac = spawnSync('javac', ['-version'], { encoding: 'utf8', windowsHide: true })
+  if (javac.error) {
+    t.skip('javac is not available')
+    return
+  }
+  const root = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-studio-reveal-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const classes = path.join(root, 'classes')
+  const source = path.resolve('builder-mod/src/main/java/com/modcrafting/builder/StudioReveal.java')
+  const probe = path.resolve('scripts/test/fixtures/java/com/modcrafting/builder/StudioRevealProbe.java')
+  const compile = spawnSync('javac', ['-d', classes, source, probe], { encoding: 'utf8', windowsHide: true })
+  assert.equal(compile.status, 0, compile.stderr)
+  const run = (positions: string, explicit: string) => spawnSync('java', ['-cp', classes, 'com.modcrafting.builder.StudioRevealProbe', positions, explicit], { encoding: 'utf8', windowsHide: true }).stdout.trim()
+
+  // File order is irrelevant: an explicit order wins, whatever the positions were listed as.
+  assert.equal(run('0,0,0;0,1,0;0,2,0', '0,2,0;0,0,0;0,1,0'), 'compiler|0,2,0;0,0,0;0,1,0')
+  // Bottom-up, then back-to-front, then west-to-east.
+  assert.equal(run('2,0,1;0,1,0;1,0,0;0,0,1', '-'), 'geometric|1,0,0;0,0,1;2,0,1;0,1,0')
+  // A stale file (different positions) falls back instead of placing phantom blocks.
+  assert.equal(run('0,0,0;0,1,0', '5,5,5;6,6,6'), 'geometric|0,0,0;0,1,0')
+  // A short file is stale too.
+  assert.equal(run('0,0,0;0,1,0', '0,1,0'), 'geometric|0,0,0;0,1,0')
+  // Duplicates in the explicit order are rejected as malformed.
+  assert.equal(run('0,0,0;0,1,0', '0,1,0;0,1,0'), 'geometric|0,0,0;0,1,0')
+})
+
 test('Studio outbox is read only from the session game directory', async (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'modcrafting-studio-outbox-'))
   t.after(() => rm(root, { recursive: true, force: true }))

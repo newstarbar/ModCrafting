@@ -198,6 +198,24 @@ test('the quest panel is wired into both the shell and the MCP surface', () => {
   assert.match(server, /modcrafting_quest_workspace/, 'the MCP surface must expose the quest workspace')
 })
 
+test('the replay panel is mounted in the shell and backed by the saved builds', () => {
+  const app = read('packages/modcrafting-view/src/App.tsx')
+  assert.match(app, /replay:\s*\(\)\s*=>/, 'the renderer registry must mount the replay panel')
+  assert.match(app, /<BuildReplayPanel/, 'the replay panel must be imported and mounted')
+  assert.equal(PANEL_META.replay.scope, 'mod')
+  assert.equal(PANEL_META.replay.requiresProject, true)
+  assert.ok(visiblePanels('mod').some((entry) => entry.id === 'replay'), 'a single-mod task can replay its own builds')
+
+  const browser = read('plugins/modcrafting-fabric/src/browser-server.ts')
+  assert.match(browser, /z\.literal\('builds'\)/, 'the browser must list saved builds')
+  assert.match(browser, /z\.literal\('build_replay'\)/, 'the browser must serve one replay')
+  assert.match(browser, /readBuildForReplay/, 'the replay must come from the shared build workspace')
+  assert.match(browser, /previewBlockTexture/, 'replay textures come from the local client cache, not the repo')
+
+  const core = read('packages/modcrafting-core/src/panels.ts')
+  assert.match(core, /'replay'/, 'the shared id list must declare replay')
+})
+
 test('the collaboration feed is a global panel backed by both writers', () => {
   assert.equal(PANEL_META.activity.scope, 'global')
   assert.ok(visiblePanels('mod').some((entry) => entry.id === 'activity'), 'a single-mod task still collaborates with the Agent')

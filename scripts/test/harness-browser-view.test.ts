@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { fixtureObserver } from './fixtures/observer.ts'
-import { FabricRuntime, createRuntimePaths, createPack, emptyWorkspaceDocument, writeWorkspace, encodePng, FABRIC_TARGET, GAME_TEST_WORLD, DEFAULT_TEST_PROFILE, validateGameTestSpec, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
+import { FabricRuntime, createRuntimePaths, createPack, emptyWorkspaceDocument, writeWorkspace, encodePng, buildWorkspace, buildSpecSchema, FABRIC_TARGET, GAME_TEST_WORLD, DEFAULT_TEST_PROFILE, validateGameTestSpec, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
 import { startBrowserView } from '../../plugins/modcrafting-fabric/src/browser-server.ts'
 
 const assets = { html: '<!doctype html><title>fixture view</title>', js: '/* fixture */', css: 'body{color:white}' }
@@ -291,4 +291,53 @@ test('Browser texture upload, import, preview and save share authentication and 
   const saved = await f.call({ operation: 'texture', request: { action: 'save', projectPath: f.project, textureId: 'texture_view:item/test', pixelsBase64: imported.pixels.base64, width: 16, height: 16, expectedRevision: null, previewRevision: preview.previewRevision } })
   assert.equal(saved.ok, true); assert.match(saved.revision, /^[a-f0-9]{64}$/)
   assert.equal(existsSync(path.join(f.project, 'src/main/resources/assets/texture_view/textures/item/test.png')), true)
+})
+
+test('Browser replay lists saved builds and returns the op order with local textures', async (t) => {
+  const f = await fixture(t)
+  const spec = buildSpecSchema.parse({
+    version: 1, size: [5, 4, 5],
+    palette: { a: 'stone', b: 'oak_planks' },
+    ops: [
+      { op: 'box', from: [0, 0, 0], to: [4, 0, 4], block: 'a' },
+      { op: 'box', from: [0, 1, 0], to: [4, 2, 4], block: 'b', walls: true }
+    ]
+  })
+  // One texture in the client cache is enough to prove the response inlines the
+  // real tile; the other palette entry must fall back to its average colour.
+  const cache = path.join(f.runtime.paths.assetsRoot, 'minecraft-textures/1.21.4/assets/minecraft/textures/block')
+  await mkdir(cache, { recursive: true })
+  await writeFile(path.join(cache, 'stone.png'), Buffer.from(encodePng({ width: 2, height: 2, data: new Uint8ClampedArray(2 * 2 * 4).fill(200) })))
+  const saved = buildWorkspace(f.runtime.paths, { action: 'save', projectPath: f.project, buildId: 'cottage', spec, expectedRevision: null }) as { ok: boolean }
+  assert.equal(saved.ok, true)
+
+  const listed = await f.call({ operation: 'builds', projectPath: f.project })
+  assert.equal(listed.ok, true)
+  assert.deepEqual(listed.builds.map((build: { buildId: string }) => build.buildId), ['cottage'])
+  assert.equal(listed.builds[0].blockCount, 5 * 5 + 4 * 8)
+
+  const replay = await f.call({ operation: 'build_replay', projectPath: f.project, buildId: 'cottage' })
+  assert.equal(replay.ok, true)
+  assert.equal(replay.blockCount, listed.builds[0].blockCount)
+  assert.equal(replay.blocks.length, replay.blockCount)
+  // The plinth op is first, so the floor's cells are the first revealed.
+  assert.equal(replay.steps[0].op, 'box')
+  assert.equal(replay.steps[0].count, 25)
+  assert.deepEqual(replay.blocks.slice(0, 25).every((block: { y: number }) => block.y === 0), true)
+  assert.match(replay.note, /编译顺序/)
+  assert.equal(replay.textured, true)
+  // The palette is sorted by block id, so look the entries up by name instead of
+  // assuming which one the cache happens to cover.
+  const stone = replay.palette.findIndex((state: { id: string }) => state.id === 'minecraft:stone')
+  const planks = replay.palette.findIndex((state: { id: string }) => state.id === 'minecraft:oak_planks')
+  assert.ok(stone >= 0 && planks >= 0)
+  assert.match(replay.textures[stone], /^data:image\/png;base64,/)
+  assert.equal(replay.textures[planks], undefined, 'a missing texture falls back to a colour instead of an empty tile')
+  assert.equal(replay.colors.length, replay.palette.length)
+  assert.equal(replay.colors[planks].length, 3)
+
+  // Unknown ids and unsafe paths never reach the filesystem.
+  assert.equal((await f.call({ operation: 'build_replay', projectPath: f.project, buildId: 'missing' })).code, 'BUILD_NOT_FOUND')
+  assert.equal((await f.call({ operation: 'build_replay', projectPath: f.project, buildId: '../escape' })).code, 'INVALID_ARGUMENT')
+  assert.equal((await f.call({ operation: 'builds', projectPath: path.join(f.root, 'missing') })).code, 'PROJECT_UNAVAILABLE')
 })

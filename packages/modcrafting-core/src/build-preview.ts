@@ -116,6 +116,50 @@ function textureRootFor(paths: RuntimePaths, version: string): string | undefine
   return existsSync(root) ? root : undefined
 }
 
+/**
+ * Public colour resolver for other renderers (the 3D replay in the workbench).
+ * Same source as the PNG preview: the player's own client texture cache when it
+ * exists, the hand-checked keyword palette otherwise. The textures are read from
+ * the local cache at runtime and never copied into the repository or the plugin.
+ */
+export function previewColorResolver(paths: RuntimePaths | undefined, version?: string): (state: BlockState) => Rgb {
+  const resolvedVersion = version ?? (paths ? resolveVisualVersion(paths).version : '1.21.4')
+  const cache: TextureCache = { version: resolvedVersion, root: paths ? textureRootFor(paths, resolvedVersion) : undefined, colors: new Map() }
+  return (state) => blockColor(cache, state)
+}
+
+/**
+ * A 16×16 RGBA tile for one block state, read from the same client cache. This is
+ * what gives the replay its real Minecraft look instead of flat colour. Returns
+ * undefined when the cache has no texture for the block (a stair falls back to its
+ * base material's planks), and the caller then uses `previewColorResolver`.
+ */
+export function previewBlockTexture(paths: RuntimePaths | undefined, state: BlockState, version?: string): { width: number; height: number; data: Uint8ClampedArray } | undefined {
+  if (!paths) return undefined
+  const resolvedVersion = version ?? resolveVisualVersion(paths).version
+  const root = textureRootFor(paths, resolvedVersion)
+  if (!root) return undefined
+  const key = state.id.split(':')[1] ?? state.id
+  const candidates = [
+    `${key}.png`,
+    `${key.replace(/_(stairs|slab|door|trapdoor|fence|fence_gate|wall|button|pressure_plate|sign)$/, '')}_planks.png`,
+    `${key.replace(/_(stairs|slab|door|trapdoor|fence|fence_gate|wall)$/, '')}.png`,
+    `${key.replace(/_stairs$/, '_block.png')}`,
+    `${key.replace(/^stripped_/, '')}.png`,
+    `${key.replace(/_block$/, '')}.png`
+  ]
+  for (const candidate of candidates) {
+    const file = path.join(root, candidate)
+    if (!existsSync(file)) continue
+    try {
+      const image = decodePng(readFileSync(file))
+      if (image.width > 64 || image.height > 64) continue
+      return { width: image.width, height: image.height, data: image.data }
+    } catch { /* unreadable texture: try the next candidate */ }
+  }
+  return undefined
+}
+
 function blockColor(cache: TextureCache, state: BlockState): Rgb {
   const key = state.id
   const cached = cache.colors.get(key)

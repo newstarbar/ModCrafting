@@ -85,6 +85,9 @@ function workspaceRows(root: string): string[] {
   const rows: string[] = []
   for (const file of ['.modcrafting/workspace.json', '.modcrafting/baseline.json', '.modcrafting/transform-audit.jsonl']) fileRows(root, file, rows)
   treeRows(root, 'transforms', rows)
+  // Saved builds feed the replay panel; without this a fresh `save` would not
+  // reach the browser until the next unrelated workspace change.
+  treeRows(root, '.modcrafting/builds', rows)
   return rows
 }
 

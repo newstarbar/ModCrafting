@@ -338,7 +338,7 @@ function buildServer(): McpServer {
     }
   })
   registerTool('minecraft_build_studio', { ...metaFor('minecraft_build_studio'),
-    description: 'Open a plot in the in-game void studio, read back in-game edits, and apply a build to the session test world. open takes EITHER an absolute structurePath (edit an existing structure) OR size:{x,y,z} (1-192 per axis) to start a blank plot from scratch — use size for any new building, scene, map or extraction layout instead of laying blocks with setblock/fill. commit writes the edited plot to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. Requires the bundled builder component and a ready test world (canRunTests=true). There is no browser building editor; spatial preview happens in Minecraft. Mutating actions are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.',
+    description: 'Open a plot in the in-game void studio, read back in-game edits, and apply a build to the session test world. open takes EITHER an absolute structurePath (edit an existing structure) OR size:{x,y,z} (1-192 per axis) to start a blank plot from scratch — use size for any new building, scene, map or extraction layout instead of laying blocks with setblock/fill. commit writes the edited plot to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. apply with reveal=true clears the target and then places the blocks over several ticks, following the compiler\'s own op order from reveal.json (plinth, walls, roof, door, windows) so the user can watch the build go up; without that file it falls back to bottom-up. It returns immediately — poll action=status for reveal.progress — and the undo token works mid-reveal. revealMs sets the total duration (default 8000); blocksPerTick overrides it. Requires the bundled builder component and a ready test world (canRunTests=true). Mutating actions are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.',
     inputSchema: z.object({
       action: z.enum(['status', 'open', 'commit', 'apply', 'undo', 'exit', 'clear']),
       sessionId: z.string().uuid(),
@@ -352,6 +352,10 @@ function buildServer(): McpServer {
       z: z.number().int().optional(),
       force: z.boolean().default(false),
       teleport: z.boolean().default(true),
+      /** apply only: place the structure a few blocks per tick so it can be watched. */
+      reveal: z.boolean().default(false),
+      revealMs: z.number().int().min(50).max(600_000).optional(),
+      blocksPerTick: z.number().int().min(1).max(4096).optional(),
       token: z.string().min(1).optional()
     })
   }, async (request) => {
@@ -376,7 +380,11 @@ function buildServer(): McpServer {
         case 'apply': {
           if (!request.buildId || request.x === undefined || request.y === undefined || request.z === undefined) throw new CoreError('INVALID_ARGUMENT', 'apply 需要 buildId 和 x/y/z。')
           if (request.structurePath && !path.isAbsolute(request.structurePath)) throw new CoreError('INVALID_ARGUMENT', 'structurePath 必须是绝对路径。')
-          return result(await runtime.studioApply({ buildId: request.buildId, structurePath: request.structurePath, x: request.x, y: request.y, z: request.z, force: request.force, teleport: request.teleport }, request.instanceId, request.sessionId))
+          return result(await runtime.studioApply({
+            buildId: request.buildId, structurePath: request.structurePath, x: request.x, y: request.y, z: request.z,
+            force: request.force, teleport: request.teleport,
+            ...(request.reveal ? { reveal: { revealMs: request.revealMs, blocksPerTick: request.blocksPerTick } } : {})
+          }, request.instanceId, request.sessionId))
         }
         case 'undo': return result(await runtime.studioUndo(request.token, request.instanceId, request.sessionId))
         case 'exit': return result(await runtime.studioExit(request.instanceId, request.sessionId))

@@ -172,7 +172,7 @@ description: Use first to plan a new or changed Minecraft mod or modpack before 
    - 从零新建空白工位：传 `buildId` + `size: [x, y, z]`（单轴 1–192）。
 3. 玩家或 Agent 在虚空工位里微调；玩家可用 `/modcrafting studio teleport` 回到工位。
 4. `commit` 把工位写回 `outbox`，之后 `apply` 默认使用这次提交。
-5. `apply` 把结构放回测试世界的 x/y/z；`undo` 可撤销一次应用。
+5. `apply` 把结构放回测试世界的 x/y/z；`undo` 可撤销一次应用。想让玩家"看着它长出来"时，`apply` 加 `reveal: true`（可选 `revealMs`、`blocksPerTick`），方块会按 spec 的操作顺序（台基 → 墙体 → 屋顶 → 门窗）逐批出现；`action=status` 的 `reveal.progress` 可轮询。工作台的 `搭建回放` 面板读同一份顺序，不启动游戏也能看。
 
 两份方案文件里写清：用户版说建筑在哪搭、玩家怎么看到；Agent 版写工位尺寸、结构文件、apply 坐标。玩家想做实体微调时，用 `minecraft_control` 交出控制权，让玩家自己搭，再 `commit`。
 

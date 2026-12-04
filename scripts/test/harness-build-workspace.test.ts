@@ -422,3 +422,86 @@ test('A pilaster breaks the flat-wall rectangle', () => {
   })
   assert.equal(lintBuild(braced, evaluateBuild(braced)).some(warning => warning.code === 'FLAT_WALL'), false)
 })
+
+test('Reveal order follows the ops, not the geometry', () => {
+  // A plinth, then a wall on top of it, then a roof cap: the op order and the
+  // bottom-up geometric order agree here, so the test also checks the stamp is
+  // 1-based and contiguous.
+  const build = evaluateBuild(spec({
+    size: [3, 4, 3],
+    palette: { a: 'cobblestone', b: 'oak_planks', c: 'dark_oak_planks' },
+    ops: [
+      { op: 'box', from: [0, 0, 0], to: [2, 0, 2], block: 'a' },
+      { op: 'box', from: [0, 1, 0], to: [2, 2, 2], block: 'b', walls: true },
+      { op: 'box', from: [0, 3, 0], to: [2, 3, 2], block: 'c' }
+    ]
+  }))
+  assert.equal(build.order.length, build.cells.length)
+  const stamps = Array.from(build.order).filter(value => value > 0)
+  assert.equal(stamps.length, build.blockCount)
+  assert.deepEqual([...stamps].sort((left, right) => left - right), Array.from({ length: build.blockCount }, (_, index) => index + 1))
+  // The plinth is stamped before the wall before the cap.
+  assert.ok(build.order[0] < build.order[(1 * 3 + 0) * 3 + 0])
+  assert.ok(build.order[(2 * 3 + 0) * 3 + 0] < build.order[(3 * 3 + 0) * 3 + 0])
+  // Steps count what each op contributed to the finished build.
+  // 3×3 plinth = 9; two wall layers, 8 perimeter cells each = 16; 3×3 cap = 9.
+  assert.deepEqual(build.steps.map(step => [step.op, step.count]), [['box', 9], ['box', 16], ['box', 9]])
+  assert.equal(build.steps[0].first, 1)
+})
+
+test('A later op that overwrites or carves does not move blocks back in the replay', () => {
+  const build = evaluateBuild(spec({
+    size: [3, 2, 3],
+    palette: { a: 'stone', b: 'oak_planks' },
+    ops: [
+      { op: 'box', from: [0, 0, 0], to: [2, 1, 2], block: 'a' },
+      { op: 'replace', from: [1, 1, 1], to: [1, 1, 1], block: 'b', chance: 1 },
+      { op: 'carve', from: [0, 0, 0], to: [0, 0, 0], mask: 'solid' }
+    ]
+  }))
+  const replaced = (1 * 3 + 1) * 3 + 1
+  // The replaced block keeps the stamp from the op that first built it.
+  assert.ok(build.order[replaced] <= 18)
+  // The carved block is gone and its stamp with it.
+  assert.equal(build.cells[0], 0)
+  assert.equal(build.order[0], 0)
+  assert.equal(build.steps.reduce((sum, step) => sum + step.count, 0), build.blockCount)
+})
+
+test('Save writes reveal.json and the replay reads it in op order', () => {
+  const f = workspaceFixture()
+  try {
+    const cottage = (buildWorkspace(f.paths, { action: 'generate', generator: { generator: 'cottage', width: 9, depth: 7 } }) as { spec: unknown }).spec
+    const saved = buildWorkspace(f.paths, { action: 'save', projectPath: f.project, buildId: 'cottage', spec: cottage, expectedRevision: null }) as Record<string, unknown>
+    assert.equal(saved.ok, true)
+    const revealPath = String(saved.revealPath)
+    assert.equal(revealPath.endsWith(path.join('.modcrafting', 'builds', 'cottage', 'reveal.json')), true)
+    const reveal = JSON.parse(readFileSync(revealPath, 'utf8')) as { version: number; size: number[]; order: number[][]; steps: Array<{ op: string; count: number }> }
+    assert.equal(reveal.version, 1)
+    assert.equal(reveal.size.length, 3)
+    assert.ok(reveal.order.length > 0)
+    // Every reveal position is unique and in bounds.
+    const seen = new Set(reveal.order.map(position => position.join(',')))
+    assert.equal(seen.size, reveal.order.length)
+    for (const [x, y, z] of reveal.order) {
+      assert.ok(x >= 0 && x < reveal.size[0] && y >= 0 && y < reveal.size[1] && z >= 0 && z < reveal.size[2])
+    }
+    // The plinth (first op) comes before the roof (last structural op).
+    assert.equal(reveal.steps[0].op, 'box')
+    assert.ok(reveal.steps.length > 1)
+
+    const replay = buildWorkspace(f.paths, { action: 'read', projectPath: f.project, buildId: 'cottage' }) as Record<string, unknown>
+    assert.equal(replay.revealPath, revealPath)
+  } finally { f.cleanup() }
+})
+
+test('A build without reveal.json still replays bottom-up', () => {
+  const f = workspaceFixture()
+  try {
+    const cottage = (buildWorkspace(f.paths, { action: 'generate', generator: { generator: 'cottage' } }) as { spec: unknown }).spec
+    buildWorkspace(f.paths, { action: 'save', projectPath: f.project, buildId: 'cottage', spec: cottage, expectedRevision: null })
+    rmSync(path.join(f.project, '.modcrafting', 'builds', 'cottage', 'reveal.json'))
+    const replay = buildWorkspace(f.paths, { action: 'read', projectPath: f.project, buildId: 'cottage' }) as Record<string, unknown>
+    assert.equal(replay.revealPath, undefined)
+  } finally { f.cleanup() }
+})

@@ -60,9 +60,16 @@ DSL 随 content 对象走 `.modcrafting/content/` 的 revision / 冲突检查 / 
 1. `generate` 用参数化生成器（cottage / tower / cone / wall / arch / roof）直接产出一份完整 spec；生成器只拼 `BuildOp`，所以产物可读、可改、可继续接手工操作。`template` 返回示例、JSON Schema、上限、生成器清单与设计指南（`build-guide.ts`），都不需要工程。
 2. `validate` 依次做 schema、方块状态（有 minecraft-data 时）与设计检查：机械问题（缺屋顶、平墙、悬空、无支撑、调色板噪声）与比例问题（无台基、屋顶过平、层高不足、窗户错位）。平墙只统计朝向外部空气的面，柱梁一凸出提示就消失。
 3. `compile` / `preview` 生成未压缩 NBT 与 sha256，或渲染 iso/top/front/side/sheet PNG；预览用本地客户端纹理缓存取色，缺纹理时退化为按方块名推断的颜色。
-4. `save` 把 `spec.json` 与 `structure.nbt` 原子写入 `.modcrafting/builds/<buildId>/`，返回 `structurePath`；再次保存必须带上次的 `expectedRevision`。
+4. `save` 把 `spec.json`、`structure.nbt` 与 `reveal.json` 原子写入 `.modcrafting/builds/<buildId>/`，返回 `structurePath`；再次保存必须带上次的 `expectedRevision`。
 
 同一份 spec 总是编译出字节一致的 NBT，revision 才有意义。`roof` 会按台阶模型给楼梯写正确的 `facing`，门/床/高植物自动补第二半。产物直接交给 `minecraft_build_studio` 的 `open`（绝对 `structurePath`）导入游戏内工位，因此 Agent 不再需要用 `setblock`/`fill` 拼建筑。
+
+### 逐步搭建
+
+编译期给每个格子记下"第一次被写入"的顺序（`EvaluatedBuild.order`），随 `save` 写成 `reveal.json`（`{version, size, order, steps}`）。`steps` 按 op 汇总块数与起始序号，所以回放可以停在"台基 → 墙体 → 屋顶 → 门窗"的任意一步，而不是按几何自下而上猜。
+
+- **游戏内**：`minecraft_build_studio apply` 加 `reveal: true`（可选 `revealMs`、`blocksPerTick`）后，builder mod 在服务端 tick 上按这个顺序逐批放方块，`action=status` 轮询 `reveal.progress`。`reveal.json` 只有在列出的坐标与结构完全一致时才被采信，否则退回自下而上的几何顺序；任何写操作（open/undo/clear/再次 apply）都会取消进行中的回放，撤销快照在回放开始时已拍好，所以中途也能撤。
+- **工作台**：`搭建回放` 面板（`replay`）通过浏览器服务的 `builds` / `build_replay` 两个操作读取已保存建筑，用 `three` 的 `InstancedMesh` 按同一顺序逐块显形；纹理只从本地客户端纹理缓存内联到这次响应里，缓存缺失时用平均色。
 
 ## 构建与打包
 

@@ -325,6 +325,16 @@ export function validateBlockStates(spec: BuildSpec, table: BlockTable): BuildIs
 // Evaluation
 // ---------------------------------------------------------------------------
 
+export type BuildStep = {
+  /** 0-based index of the op in `spec.ops`. */
+  index: number
+  op: BuildOp['op']
+  /** Blocks this op added to the final build (a later op overwriting them does not subtract). */
+  count: number
+  /** First reveal sequence number this op produced, or 0 when it placed nothing. */
+  first: number
+}
+
 export type EvaluatedBuild = {
   size: [number, number, number]
   /** 0 = empty, 1..N = index into `palette` (1-based, palette sorted by symbol). */
@@ -340,6 +350,16 @@ export type EvaluatedBuild = {
    */
   overrides: Map<number, BlockState>
   blockCount: number
+  /**
+   * Per-cell reveal sequence: 0 = empty, otherwise the 1-based position in which
+   * the cell was *first* built. `carve` clears it, so a cell that is cut away and
+   * rebuilt later reappears at the rebuild step. This is what makes the in-game
+   * and browser replays show the compiler's real order — plinth, walls, roof —
+   * instead of a geometric fade-in that pretends the build was a wave.
+   */
+  order: Int32Array
+  /** Sequence range per op, so a block can be labelled with the op that produced it. */
+  steps: BuildStep[]
 }
 
 const index = (size: readonly number[], x: number, y: number, z: number) => (y * size[2] + z) * size[0] + x
@@ -370,8 +390,27 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
   const indexOf = new Map(symbols.map((key, position) => [key, position + 1]))
   const states = symbols.map(key => parseBlockState(spec.palette[key])!)
   const cells = new Int32Array(size[0] * size[1] * size[2])
+  const order = new Int32Array(cells.length)
   const cellOverrides = new Map<number, BlockState>()
   const at = (x: number, y: number, z: number) => inBounds(size, x, y, z) ? cells[index(size, x, y, z)] : 0
+  let sequence = 0
+  let currentOp = 0
+  /** Sequence number (1-based) -> index of the op that first built that cell. */
+  const sequenceOwner: number[] = []
+
+  /**
+   * Stamp the reveal sequence on a cell that is being written. Only a first build
+   * gets a new number: re-running an op over its own output (a `replace` over a
+   * wall, a `mirror` copying what is already there) must not move blocks to the
+   * end of the replay, or the effect would look like a second pass over the whole
+   * building.
+   */
+  const stamp = (position: number) => {
+    if (order[position] === 0) {
+      order[position] = ++sequence
+      sequenceOwner.push(currentOp)
+    }
+  }
 
   const allowed = (op: BuildOp, x: number, y: number, z: number): boolean => {
     if (!op.mask) return true
@@ -382,7 +421,9 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
   }
   const put = (op: BuildOp, x: number, y: number, z: number, value: number) => {
     if (!inBounds(size, x, y, z) || !allowed(op, x, y, z)) return
-    cells[index(size, x, y, z)] = value
+    const position = index(size, x, y, z)
+    cells[position] = value
+    stamp(position)
   }
   const putSymbol = (op: BuildOp, x: number, y: number, z: number, key: string) => put(op, x, y, z, indexOf.get(key)!)
   const stateOf = (key: string) => states[indexOf.get(key)! - 1]
@@ -417,6 +458,7 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
     const target = index(size, cx, cy, cz)
     if (companionSymbol) { put(op, cx, cy, cz, indexOf.get(companionSymbol)!); return }
     cells[target] = indexOf.get(key)!
+    stamp(target)
     cellOverrides.set(target, { ...state, properties: { ...state.properties, [property]: opposite } })
   }
 
@@ -588,7 +630,9 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
     }
   }
 
-  for (const op of spec.ops) {
+  for (let opIndex = 0; opIndex < spec.ops.length; opIndex += 1) {
+    const op = spec.ops[opIndex]
+    currentOp = opIndex
     switch (op.op) {
       case 'box':
         fillBox(op, op.from, op.to, op.block, { hollow: op.hollow, walls: op.walls, inner: op.inner })
@@ -619,6 +663,7 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
               if (op.mask === 'solid' && !current) continue
               if (Array.isArray(op.mask) && !(current && op.mask.some(key => indexOf.get(key) === current))) continue
               cells[position] = 0
+              order[position] = 0
               cellOverrides.delete(position)
             }
         break
@@ -658,6 +703,7 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
               if (op.chance < 1 && random() >= op.chance) continue
               if (!allowed(op, x, y, z)) continue
               cells[position] = target
+              stamp(position)
               cellOverrides.delete(position)
             }
         break
@@ -683,6 +729,7 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
           if (!allowed(op, point[0], point[1], point[2])) continue
           const position = index(size, point[0], point[1], point[2])
           cells[position] = entry.value
+          stamp(position)
           if (entry.override) cellOverrides.set(position, entry.override)
           else cellOverrides.delete(position)
         }
@@ -694,7 +741,19 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
   let blockCount = 0
   for (let position = 0; position < cells.length; position += 1) if (cells[position]) blockCount += 1
 
-  return { size, cells, symbols, states, overrides: cellOverrides, blockCount }
+  // A step counts the cells whose *first* build came from that op and which still
+  // exist at the end: an op that was later carved away contributed nothing to the
+  // finished building, and claiming it would make the progress bar overshoot.
+  const steps: BuildStep[] = spec.ops.map((op, index) => ({ index, op: op.op, count: 0, first: 0 }))
+  for (let position = 0; position < cells.length; position += 1) {
+    const stampValue = order[position]
+    if (!stampValue || !cells[position]) continue
+    const owner = sequenceOwner[stampValue - 1]
+    const step = steps[owner]
+    step.count += 1
+    if (!step.first || stampValue < step.first) step.first = stampValue
+  }
+  return { size, cells, symbols, states, overrides: cellOverrides, blockCount, order, steps }
 }
 
 /** Resolve the block state actually written for one cell, including roof facing overrides. */

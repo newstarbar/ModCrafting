@@ -270,7 +270,40 @@ export function structureToBuild(structure: ReadStructure): EvaluatedBuild {
   }
   let blockCount = 0
   for (let position = 0; position < cells.length; position += 1) if (cells[position]) blockCount += 1
-  return { size: [sx, sy, sz], cells, symbols, states: structure.palette, overrides: new Map(), blockCount }
+  // A file has no op history, so the replay falls back to a geometric order
+  // (bottom-up, layer by layer). The compiler's own order lives in reveal.json.
+  return { size: [sx, sy, sz], cells, symbols, states: structure.palette, overrides: new Map(), blockCount, order: geometricOrder([sx, sy, sz], cells), steps: [] }
+}
+
+/** Bottom-up, back-to-front, west-to-east: 1-based ranks over the occupied cells. */
+export function geometricOrder(size: [number, number, number], cells: Int32Array): Int32Array {
+  const [sx, sy, sz] = size
+  const order = new Int32Array(cells.length)
+  let sequence = 0
+  for (let y = 0; y < sy; y += 1) for (let z = 0; z < sz; z += 1) for (let x = 0; x < sx; x += 1) {
+    const position = (y * sz + z) * sx + x
+    if (cells[position]) order[position] = ++sequence
+  }
+  return order
+}
+
+/**
+ * The compiler's own reveal order, as absolute positions in sequence order.
+ * This is what gets written next to a structure so the in-game reveal places the
+ * plinth first and the roof last, instead of a bottom-up wave.
+ */
+export function revealOrder(build: EvaluatedBuild): Array<[number, number, number]> {
+  const [sx, , sz] = build.size
+  const positions: Array<{ position: number; sequence: number }> = []
+  for (let position = 0; position < build.order.length; position += 1) {
+    if (build.order[position] && build.cells[position]) positions.push({ position, sequence: build.order[position] })
+  }
+  positions.sort((left, right) => left.sequence - right.sequence)
+  return positions.map(({ position }) => {
+    const y = Math.floor(position / (sx * sz))
+    const rest = position % (sx * sz)
+    return [rest % sx, y, Math.floor(rest / sx)] as [number, number, number]
+  })
 }
 
 /** Build a lookup table from the minecraft-data knowledge index for state validation. */

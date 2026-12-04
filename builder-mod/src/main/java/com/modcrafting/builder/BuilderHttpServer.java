@@ -141,7 +141,8 @@ public final class BuilderHttpServer {
                 BlockPos pos = x != null && y != null && z != null ? new BlockPos(x, y, z) : null;
                 boolean teleport = StudioFiles.bool(body, "teleport", true);
                 StudioSource.Mode mode = StudioSource.parse(StudioFiles.text(body, "source"));
-                return StudioManager.INSTANCE.apply(StudioManager.INSTANCE.activePlayerOrThrow(), requireId(buildId), pos, force, teleport, mode);
+                StudioManager.StudioRevealOptions reveal = revealOptions(body);
+                return StudioManager.INSTANCE.apply(StudioManager.INSTANCE.activePlayerOrThrow(), requireId(buildId), pos, force, teleport, mode, reveal);
             });
             case "/v1/studio/undo" -> execute(120_000, () -> StudioManager.INSTANCE.undo(StudioFiles.text(body, "token")));
             case "/v1/studio/exit" -> execute(30_000, () -> StudioManager.INSTANCE.exit(StudioManager.INSTANCE.activePlayerOrThrow()));
@@ -182,6 +183,25 @@ public final class BuilderHttpServer {
     private static String requireId(String id) {
         if (id == null || id.isBlank()) throw new StudioManager.StudioException("BUILD_REQUIRED", "缺少 buildId。");
         return id;
+    }
+
+    /**
+     * Reveal parameters. Absent or `reveal:false` means a normal all-at-once apply.
+     *
+     * `revealMs` is the friendlier knob: the total time the reveal should take. The
+     * block count is only known after the structure is loaded, so the mod converts
+     * milliseconds into a per-tick slice itself; the caller never has to know the
+     * 20 Hz tick rate or count blocks. `order` is the compiler's reveal.json order
+     * and is only honoured when it matches the structure exactly (StudioReveal).
+     */
+    private static StudioManager.StudioRevealOptions revealOptions(Map<String, Object> body) {
+        if (!StudioFiles.bool(body, "reveal", false)) return null;
+        Integer revealMs = StudioFiles.integer(body, "revealMs");
+        Integer blocksPerTick = StudioFiles.integer(body, "blocksPerTick");
+        if (revealMs != null && (revealMs < 50 || revealMs > 600_000)) throw new StudioManager.StudioException("INVALID_REVEAL", "revealMs 必须在 50 到 600000 之间。");
+        if (blocksPerTick != null && (blocksPerTick < 1 || blocksPerTick > 4096)) throw new StudioManager.StudioException("INVALID_REVEAL", "blocksPerTick 必须在 1 到 4096 之间。");
+        if (revealMs == null && blocksPerTick == null) revealMs = 8_000;
+        return new StudioManager.StudioRevealOptions(blocksPerTick, revealMs, body.get("order"));
     }
 
     private boolean authorize(HttpExchange exchange) {
