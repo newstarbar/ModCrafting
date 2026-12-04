@@ -736,7 +736,7 @@ export class FabricRuntime {
   }
   async studioOpen(input: { buildId: string; structurePath?: string; size?: { x: number; y: number; z: number }; force?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
-    await this.assertAiControl(current)
+    await this.ensureAiControl(current)
     await this.requireGameReady(current, sessionId)
     return this.withStudio(async () => {
       assertBuildId(input.buildId)
@@ -755,7 +755,7 @@ export class FabricRuntime {
   }
   async studioCommit(buildId: string, id?: string, requestedSessionId?: string): Promise<StudioResult & { outbox?: StudioOutbox | null }> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
-    await this.assertAiControl(current)
+    await this.ensureAiControl(current)
     return this.withStudio(async () => {
       assertBuildId(buildId)
       const discovery = this.studioDiscovery(current)
@@ -765,7 +765,7 @@ export class FabricRuntime {
   }
   async studioApply(input: { buildId: string; structurePath?: string; x: number; y: number; z: number; force?: boolean; teleport?: boolean; reveal?: { revealMs?: number; blocksPerTick?: number } }, id?: string, requestedSessionId?: string): Promise<StudioResult & { fromCommit?: boolean }> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
-    await this.assertAiControl(current)
+    await this.ensureAiControl(current)
     await this.requireGameReady(current, sessionId)
     return this.withStudio(async () => {
       assertBuildId(input.buildId)
@@ -783,17 +783,17 @@ export class FabricRuntime {
   }
   async studioUndo(token?: string, id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
-    await this.assertAiControl(current)
+    await this.ensureAiControl(current)
     return this.withStudio(async () => studioRequest(this.studioDiscovery(current), 'POST', '/v1/studio/undo', token ? { token } : {}))
   }
   async studioExit(id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
-    await this.assertAiControl(current)
+    await this.ensureAiControl(current)
     return this.withStudio(async () => studioRequest(this.studioDiscovery(current), 'POST', '/v1/studio/exit', {}))
   }
   async studioClear(buildId?: string, force = false, id?: string, requestedSessionId?: string): Promise<StudioResult> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
-    await this.assertAiControl(current)
+    await this.ensureAiControl(current)
     return this.withStudio(async () => {
       if (buildId) assertBuildId(buildId)
       return studioRequest(this.studioDiscovery(current), 'POST', '/v1/studio/clear', { buildId, force })
@@ -846,11 +846,31 @@ export class FabricRuntime {
     const paused = this.pausedTests.get(current.instanceId)
     return { mode: cached?.mode ?? 'off', reachable: false, ...(cached?.since !== undefined ? { since: cached.since } : {}), ...(cached?.lastAction ? { lastAction: cached.lastAction } : {}), ...(paused ? { pausedTest: { ...paused } } : {}) }
   }
-  /** Refuse AI writes while the user holds manual control (cached fast path + fresh read). */
-  private async assertAiControl(current: GameInstance, discovery?: BridgeDiscovery): Promise<void> {
-    if (this.controlStates.get(current.instanceId)?.mode === 'manual' || (await this.readControl(current, discovery)).mode === 'manual') {
-      throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
-    }
+  /**
+   * Guarantee AI control before an AI write reaches the game.
+   *
+   * Manual takeover refuses the write. A guard left `off` (startup race, a
+   * failed activation, or an explicit off) is switched back to `ai` first:
+   * writing with the guard off is exactly the state where the AI drives the
+   * game with no banner and with the player's keyboard/mouse still active.
+   * Failure is a hard error, never a silent unprotected write.
+   */
+  private async ensureAiControl(current: GameInstance, discovery?: BridgeDiscovery): Promise<void> {
+    const state = await this.readControl(current, discovery)
+    if (state.mode === 'manual') throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
+    if (state.mode === 'ai') return
+    if (await this.activateAiControl(current, discovery)) return
+    // Manual takeover may have raced the activation; report it as such.
+    if ((await this.readControl(current, discovery)).mode === 'manual') throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
+    throw new CoreError('AI_CONTROL_UNAVAILABLE', '无法启用 AI 控制模式，已拒绝在无提示、不屏蔽玩家操作的状态下执行 AI 操作；请重启游戏或更新测试组件。')
+  }
+  /** Switch an off guard to AI control; false when the bridge refuses or is unreachable. */
+  private async activateAiControl(current: GameInstance, discovery?: BridgeDiscovery): Promise<boolean> {
+    try {
+      const response = await bridgeRequest(discovery ?? this.discovery(current), 'POST', '/v1/input-guard', { mode: 'ai' })
+      if (!response.ok) return false
+      return this.recordControl(current, response.data).mode === 'ai'
+    } catch { return false }
   }
   private translateControlRefusal(current: GameInstance, response: BridgeResult): BridgeResult {
     if (!response.ok && response.data?.code === 'MANUAL_TAKEOVER_ACTIVE') {
@@ -867,10 +887,10 @@ export class FabricRuntime {
     if (!response.ok) return { ok: false, code: String(response.data?.code || 'CONTROL_UNAVAILABLE'), error: response.error || String(response.data?.error || '无法切换游戏控制模式。') }
     return { ok: true, control: this.recordControl(current, response.data) }
   }
-  /** Pre-flight check for callers that start long jobs (browser/MCP test start). */
+  /** Pre-flight check for callers that start long jobs (browser/MCP test start): manual refuses, an off guard is switched to ai. */
   async assertNoManualTakeover(id?: string, requestedSessionId?: string): Promise<void> {
     const sessionId = this.sessionId(requestedSessionId)
-    await this.assertAiControl(this.instance(id, sessionId))
+    await this.ensureAiControl(this.instance(id, sessionId))
   }
   async runtimeStatus(id?: string, requestedSessionId?: string): Promise<GameRuntimeStatus> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId), job = this.jobStatus(current.jobId, sessionId)
@@ -943,13 +963,13 @@ export class FabricRuntime {
     // Resolve and handshake the V2 bridge before the guard probe: an old
     // Observer must be reported as incompatible, never sent a new endpoint.
     const discovery = await this.readyDiscovery(current)
-    await this.assertAiControl(current, discovery)
+    await this.ensureAiControl(current, discovery)
     return this.translateControlRefusal(current, await bridgeRequest(discovery, 'POST', '/v2/command', { command }))
   }
   async input(action: string, args?: Record<string, unknown>, id?: string, requestedSessionId?: string) {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
     const discovery = await this.readyDiscovery(current)
-    await this.assertAiControl(current, discovery)
+    await this.ensureAiControl(current, discovery)
     return this.translateControlRefusal(current, await bridgeRequest(discovery, 'POST', '/v1/input', { ...(args || {}), action }))
   }
   /**
@@ -964,7 +984,7 @@ export class FabricRuntime {
     if (running) throw new CoreError('TEST_IN_PROGRESS', '有游戏测试正在运行；请等它结束后再重载资源，避免测试中途状态变化。')
     await this.requireGameReady(current, sessionId)
     const discovery = await this.readyDiscovery(current)
-    await this.assertAiControl(current, discovery)
+    await this.ensureAiControl(current, discovery)
     const startedAt = Date.now()
     const result = await this.translateControlRefusal(current, await bridgeRequest(discovery, 'POST', '/v2/reload', {}))
     if (result.status === 404) throw new CoreError('OBSERVER_UPDATE_REQUIRED', '当前游戏里的测试组件不支持安全重载，请停止并用新版插件重新启动游戏。')
@@ -1060,6 +1080,24 @@ export class FabricRuntime {
           }
           await delay(500)
           continue
+        }
+        if (mode === 'off') {
+          // An AI test must never run with the guard off: in that state the
+          // player's input still reaches the game and no banner is shown, even
+          // though every test action is AI input. Re-activate, bounded like the
+          // unreadable-state path above.
+          if (await this.activateAiControl(current)) {
+            mode = 'ai'
+            job.output.push('游戏控制：检测到 AI 控制被关闭，已重新启用')
+          } else {
+            unavailableSince ??= Date.now()
+            if (Date.now() - unavailableSince > 10_000) {
+              stats.abortedReason = 'Skipped: AI control could not be activated'
+              throw Object.assign(new Error('无法启用 AI 控制模式，测试已停止（不会在无提示、不屏蔽玩家操作的状态下继续）。'), { testCode: 'ENVIRONMENT_UNAVAILABLE' as const })
+            }
+            await delay(500)
+            continue
+          }
         }
         if (mode !== 'manual') {
           if (stats.since !== undefined) {

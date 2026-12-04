@@ -46,7 +46,7 @@ async function finished(runtime: FabricRuntime, id: string, sessionId?: string):
 }
 async function observer(t: { after: (work: () => Promise<void>) => void }, directory: string, label: string) {
   const requests: Array<{ api: string; body: Record<string, unknown> }> = []; let sequence = 0
-  const guard: { mode: 'off' | 'ai' | 'manual'; since: number } = { mode: 'off', since: 0 }
+  const guard: { mode: 'off' | 'ai' | 'manual'; since: number; refuseActivation: boolean } = { mode: 'off', since: 0, refuseActivation: false }
   const server = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, 'Bearer fixture-private-token')
     let text = ''; for await (const part of request) text += String(part)
@@ -54,6 +54,11 @@ async function observer(t: { after: (work: () => Promise<void>) => void }, direc
     requests.push({ api: request.url!, body })
     response.setHeader('content-type', 'application/json')
     if (request.url === '/v1/input-guard') {
+      if (guard.refuseActivation && body.mode === 'ai') {
+        response.statusCode = 503
+        response.end(JSON.stringify({ ok: false, code: 'CONTROL_UNAVAILABLE', error: 'fixture refuses activation' }))
+        return
+      }
       const next = body.mode
       if (next === 'ai' || next === 'manual' || next === 'off') { guard.mode = next; guard.since = Date.now() }
       response.end(JSON.stringify({ ok: true, mode: guard.mode, active: guard.mode !== 'off', locked: guard.mode === 'ai', since: guard.since }))
@@ -650,6 +655,76 @@ test('AI control activates before world preparation and manual takeover refuses 
   assert.equal(released.ok, true)
   assert.equal((released.control as { mode: string }).mode, 'ai')
   assert.equal((await f.runtime.input('press_key', { key: 'f' }, launched.instanceId, launched.sessionId)).ok, true)
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
+test('An off guard is re-activated before AI writes, including GUI actions', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'off guard game'))
+  const bridge = await observer(t, launched.gameDirectory, 'offguard')
+  await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).control.mode === 'ai', 'AI control activation')
+  await waitFor(async () => bridge.requests.some((row) => row.api === '/v2/test-preparation' && row.body.sessionId), 'test-world preparation')
+
+  // The reported failure: the guard is off while the AI is still driving, so
+  // opening the inventory / a container or pressing ESC would reach the game
+  // with no banner and with the player's input still active. Every AI write
+  // path must switch the guard back to ai before the write is sent.
+  const guiActions: Array<[string, Record<string, unknown> | undefined]> = [
+    ['inventory', undefined],
+    ['click_widget', { index: 0 }],
+    ['key_press', { key: 'escape' }],
+    ['click_slot', { slot: 0 }]
+  ]
+  for (const [action, args] of guiActions) {
+    bridge.guard.mode = 'off'
+    bridge.requests.length = 0
+    const result = await f.runtime.input(action, args, launched.instanceId, launched.sessionId)
+    assert.equal(result.ok, true, `${action} is accepted once the guard is active`)
+    const activation = bridge.requests.findIndex((row) => row.api === '/v1/input-guard' && row.body.mode === 'ai')
+    const write = bridge.requests.findIndex((row) => row.api === '/v1/input')
+    assert.ok(activation >= 0, `${action}: the guard is activated instead of writing unprotected`)
+    assert.ok(write > activation, `${action}: activation is sent before the AI write`)
+    assert.equal(bridge.guard.mode, 'ai')
+    assert.equal((await f.runtime.control('status', launched.instanceId, launched.sessionId)).control.mode, 'ai')
+  }
+
+  // World commands use the same protection.
+  bridge.guard.mode = 'off'
+  bridge.requests.length = 0
+  assert.equal((await f.runtime.command('say guarded', launched.instanceId, launched.sessionId)).ok, true)
+  assert.ok(bridge.requests.findIndex((row) => row.api === '/v1/input-guard' && row.body.mode === 'ai') < bridge.requests.findIndex((row) => row.api === '/v2/command'), 'activation is sent before the AI command')
+
+  // Starting a long job re-activates an off guard during its preflight too.
+  bridge.guard.mode = 'off'
+  await f.runtime.assertNoManualTakeover(launched.instanceId, launched.sessionId)
+  assert.equal(bridge.guard.mode, 'ai')
+
+  // If activation is impossible, the write is refused instead of running
+  // unprotected: no AI input reaches the game.
+  bridge.guard.mode = 'off'
+  bridge.guard.refuseActivation = true
+  bridge.requests.length = 0
+  await assert.rejects(f.runtime.input('inventory', undefined, launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'AI_CONTROL_UNAVAILABLE')
+  assert.equal(bridge.requests.some((row) => row.api === '/v1/input'), false, 'no AI write reaches the game without AI control')
+  assert.equal(bridge.requests.filter((row) => row.api === '/v1/input-guard' && row.body.mode === 'ai').length >= 1, true, 'activation was attempted')
+  bridge.guard.refuseActivation = false
+
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
+test('An off guard during a live test is re-activated before the next action', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'off guard test game'))
+  const bridge = await observer(t, launched.gameDirectory, 'offguardtest')
+  await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).control.mode === 'ai', 'AI control activation')
+  await waitFor(async () => bridge.requests.some((row) => row.api === '/v2/test-preparation' && row.body.sessionId), 'test-world preparation')
+  const offSpec: GameTestSpec = { version: 2, id: 'off-guard-fixture', featureType: 'player_interaction', subject: {}, setup: [], actions: [{ type: 'wait', ms: 20 }, { type: 'command', command: 'fixture-action' }], assertions: [{ type: 'inventory_contains', itemId: 'minecraft:stone' }], cleanup: [] }
+  bridge.guard.mode = 'off'
+  const job = f.runtime.startTest(offSpec, launched.instanceId, launched.sessionId)
+  const result = await finished(f.runtime, job.jobId, launched.sessionId)
+  assert.equal(result.status, 'completed')
+  assert.equal(result.result?.verdict, 'PASS')
+  assert.equal(bridge.guard.mode, 'ai', 'the live test moved the guard back to ai before its actions')
   f.runtime.stopClient(launched.instanceId, launched.sessionId)
   await finished(f.runtime, launched.jobId, launched.sessionId)
 })

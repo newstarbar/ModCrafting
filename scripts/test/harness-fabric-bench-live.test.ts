@@ -37,7 +37,7 @@ async function fixture(t: { after: (work: () => Promise<void>) => void }, modsIn
   } })
   const sessionId = runtime.createSession({ name: 'live bench fixture', projectPath: project }).sessionId
   const client = runtime.runClient(project, undefined, sessionId)
-  let sequence = 0, world = GAME_TEST_WORLD, count = 0
+  let sequence = 0, world = GAME_TEST_WORLD, count = 0, guard: 'off' | 'ai' | 'manual' = 'off'
   const commands: string[] = [], hooks: { onSnapshot?: () => void } = {}
   const server = createServer(async (request, response) => {
     assert.equal(request.headers.authorization, 'Bearer fixture-token')
@@ -52,6 +52,10 @@ async function fixture(t: { after: (work: () => Promise<void>) => void }, modsIn
       if (body.command.startsWith('give ')) count = 1
       if (body.command.startsWith('clear ')) count = 0
       if (body.command.includes('deliberately_invalid')) data = { ok: false, executed: false }
+    }
+    if (request.url === '/v1/input-guard') {
+      if (body.mode === 'ai' || body.mode === 'manual' || body.mode === 'off') guard = body.mode
+      data = { ok: true, mode: guard, active: guard !== 'off', locked: guard === 'ai', since: Date.now() }
     }
     response.setHeader('content-type', 'application/json'); response.end(JSON.stringify(data))
     if (request.url === '/v2/snapshot') hooks.onSnapshot?.()
