@@ -763,7 +763,7 @@ export class FabricRuntime {
       return result.ok ? { ...result, outbox: readStudioOutbox(current.gameDirectory, buildId) } : result
     })
   }
-  async studioApply(input: { buildId: string; structurePath?: string; x: number; y: number; z: number; force?: boolean; teleport?: boolean }, id?: string, requestedSessionId?: string): Promise<StudioResult & { fromCommit?: boolean }> {
+  async studioApply(input: { buildId: string; structurePath?: string; x: number; y: number; z: number; force?: boolean; teleport?: boolean; reveal?: { revealMs?: number; blocksPerTick?: number } }, id?: string, requestedSessionId?: string): Promise<StudioResult & { fromCommit?: boolean }> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
     await this.assertAiControl(current)
     await this.requireGameReady(current, sessionId)
@@ -774,7 +774,10 @@ export class FabricRuntime {
       // copied into inbox first, so older builders that only read inbox still work.
       const resolved = resolveStudioApplySource(current.gameDirectory, input.buildId, input.structurePath)
       if (resolved.structurePath) prepareStudioInbox(current.gameDirectory, input.buildId, resolved.structurePath)
-      const result = await studioRequest(discovery, 'POST', '/v1/studio/apply', { buildId: input.buildId, x: input.x, y: input.y, z: input.z, force: Boolean(input.force), teleport: input.teleport !== false, source: resolved.source })
+      const reveal = input.reveal
+        ? { reveal: true, ...(input.reveal.revealMs !== undefined ? { revealMs: input.reveal.revealMs } : {}), ...(input.reveal.blocksPerTick !== undefined ? { blocksPerTick: input.reveal.blocksPerTick } : {}) }
+        : {}
+      const result = await studioRequest(discovery, 'POST', '/v1/studio/apply', { buildId: input.buildId, x: input.x, y: input.y, z: input.z, force: Boolean(input.force), teleport: input.teleport !== false, source: resolved.source, ...reveal })
       return result.ok ? { ...result, fromCommit: resolved.fromCommit } : result
     })
   }

@@ -33,6 +33,7 @@ export const PANEL_META: Record<PanelId, PanelMeta> = {
   gui: { label: '界面', icon: '▣', scope: 'mod', requiresProject: true, hint: '界面工作区生成 Java 源码，需要有效工程。' },
   model: { label: '模型', icon: '⬡', scope: 'mod', requiresProject: true, hint: '体素模型编译为工程内的模型 JSON 与图集。' },
   build: { label: '构建', icon: '⚒', scope: 'mod', requiresProject: true, hint: '构建使用工程自带的 Gradle Wrapper。' },
+  replay: { label: '搭建回放', icon: '◔', scope: 'mod', requiresProject: true, hint: '回放读取 .modcrafting/builds 里保存的建筑；先让 Agent 用 fabric_build_workspace 的 save 存一份。' },
   game: { label: '游戏', icon: '▶', scope: 'instance', requiresProject: true, hint: '启动测试游戏需要有效工程与 JDK 21；每次启动都属于一个独立实例。' },
   tests: { label: '测试', icon: '✓', scope: 'instance', requiresProject: true, hint: '游戏内验证要等测试世界准备完成，结果归属于当前实例。' },
   reports: { label: '报告', icon: '▤', scope: 'global', requiresProject: false },

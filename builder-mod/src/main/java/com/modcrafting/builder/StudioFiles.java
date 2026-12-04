@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
@@ -92,6 +93,23 @@ public final class StudioFiles {
             move(temporary, file);
         } finally {
             Files.deleteIfExists(temporary);
+        }
+    }
+
+    /**
+     * The compiler's reveal order, written next to `structure.nbt` by
+     * `fabric_build_workspace save`. Bounded like a manifest and never followed
+     * through a link; a missing or malformed file is simply absent, and the
+     * reveal then falls back to a geometric order.
+     */
+    public static Map<String, Object> readReveal(Path structureFile) {
+        Path file = structureFile.resolveSibling("reveal.json");
+        try {
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 32L * 1024 * 1024) return Map.of();
+            Map<String, Object> value = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), new TypeToken<Map<String, Object>>() {}.getType());
+            return value == null ? Map.of() : value;
+        } catch (Exception ignored) {
+            return Map.of();
         }
     }
 

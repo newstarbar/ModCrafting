@@ -27,7 +27,8 @@ function chunk(type: string, data: Uint8Array): Buffer {
   return out
 }
 
-export function encodePng(width: number, height: number, rgba: Uint8Array): Buffer {
+/** Accepts either pixel buffer type: callers build with `Uint8ClampedArray` (image data) or `Uint8Array`. */
+export function encodePng(width: number, height: number, rgba: Uint8Array | Uint8ClampedArray): Buffer {
   if (rgba.length !== width * height * 4) throw new Error(`PNG_PIXEL_SIZE_MISMATCH: expected ${width * height * 4}, got ${rgba.length}`)
   const stride = width * 4 + 1
   const raw = Buffer.alloc(stride * height)

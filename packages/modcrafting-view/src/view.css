@@ -119,3 +119,27 @@
 .control-mode.control-ai{color:#a8c8ff;background:rgba(74,144,217,.18);border-color:rgba(74,144,217,.55)}
 .control-mode.control-manual{color:#ffd27a;background:rgba(255,179,0,.16);border-color:rgba(255,179,0,.55)}
 .control-mode.control-off{color:var(--text-secondary);background:rgba(255,255,255,.05);border-color:var(--border)}
+/* --- build replay --- */
+.replay-workspace{display:flex;flex-direction:column;gap:12px}
+.replay-toolbar{align-items:flex-end;margin:0}
+.replay-toolbar label{margin:0}
+.replay-stage{position:relative;height:clamp(340px,52vh,640px);border:1px solid #2f4048;border-radius:8px;overflow:hidden;background:#0d1318}
+.replay-canvas{width:100%;height:100%}
+.replay-canvas canvas{display:block;width:100%!important;height:100%!important}
+.replay-controls{align-items:center;gap:10px}
+.replay-range{display:flex;align-items:center;gap:8px;flex:1;min-width:200px;margin:0;font-size:12px;color:var(--text-secondary)}
+.replay-range input{margin:0}
+.replay-speed{display:flex;align-items:center;gap:6px;margin:0;font-size:12px;color:var(--text-secondary);width:auto}
+.replay-speed select{width:auto;margin:0;padding:6px 8px}
+.replay-controls .check{margin:0}
+.replay-progress{display:flex;flex-direction:column;gap:6px}
+.replay-bar{height:6px;border-radius:999px;background:#243038;overflow:hidden}
+.replay-bar span{display:block;height:100%;background:linear-gradient(90deg,#4d9fff,#7be0c3);transition:width .08s linear}
+.replay-stats{justify-content:space-between;font-size:12px;color:var(--text-secondary)}
+.replay-stats strong{color:var(--text-primary);font-family:var(--font-mono)}
+.replay-steps{list-style:none;display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0}
+.replay-step button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:5px 10px;border-radius:6px;border:1px solid #33424b;background:#161f25;color:#b9c8d2;font-size:11px;cursor:pointer}
+.replay-step small{color:var(--text-secondary);font-size:10px}
+.replay-step.done button{border-color:#3d6b58;background:#15241d;color:#bfe8d3}
+.replay-step.current button{border-color:var(--accent);box-shadow:0 0 0 2px #4d9fff33;color:#fff}
+@media(max-width:720px){.replay-toolbar{align-items:stretch}.replay-controls{align-items:stretch}.replay-range{min-width:0}}

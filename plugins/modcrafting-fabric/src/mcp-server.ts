@@ -16,7 +16,8 @@ import {
   panelIdSchema, workspaceKinds, questWorkspace, questRequestSchema,
   discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema,
   packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema,
-  transformAction, transformActionRequestSchema
+  transformAction, transformActionRequestSchema,
+  buildWorkspace, buildRequestSchema, formatBuildFailure
 } from '../../../packages/modcrafting-core/src/index.ts'
 import { startBrowserView, type BrowserAssets } from './browser-server.ts'
 import { openWorkbench, type WorkbenchMode } from './workbench.ts'
@@ -175,6 +176,18 @@ function buildServer(): McpServer {
   registerTool('fabric_voxel_workspace', { ...metaFor('fabric_voxel_workspace'), description: 'AI-authored Minecraft-style voxel block/item models. The host agent writes the compact voxel DSL (palette + RLE layers + box ops); this tool never calls an AI service. Workflow: call template for a valid starting object and JSON schema, edit the DSL, call validate to get structured errors, ASCII previews and stats, then preview and save through the content workspace (expectedRevision + previewRevision required; conflicts stay read-only). Compile output is Fabric 1.21.4 model JSON plus a 16px PNG atlas; remind the user to rebuild and check in game. The browser model module is the visual editor for the same DSL.', inputSchema: voxelRequestSchema }, async (request) => { try { return result(voxelWorkspace(runtime.paths, request)) } catch (cause) { return failure(cause) } })
   registerTool('fabric_texture_workspace', { ...metaFor('fabric_texture_workspace'), description: 'AI item-texture workspace. Run the whole loop yourself in one turn without asking the user to do manual steps: call prompt to get a generation brief, generate a square PNG with your own image tool, then import (sourcePath/sourceBase64/sourceToken), save, and bind when a content object exists or is being created. The tool removes the background, applies Minecraft-aware pixelization/palette/outline/dither rules, returns quality warnings, and stores candidates. preview is read-only; save needs expectedRevision and previewRevision. Only PNG is accepted; remind the user to rebuild and restart Minecraft for visual validation. The browser workbench textures module is an optional pixel-level polish surface for unsatisfied users, not a required manual step.', inputSchema: textureRequestSchema }, async (request) => { try { const value = textureWorkspace(runtime.paths, request); return imageResult(value, value.image) } catch (cause) { return failure(cause) } })
   registerTool('fabric_gui_texture_workspace', { ...metaFor('fabric_gui_texture_workspace'), description: 'Create, read, list and save managed GUI textures for HUD overlays, health-bar art, buff icons and other pixel assets. Textures live under assets/<modid>/textures/gui and are 16–512 px PNG; save is revision-checked and atomic. Use the returned id in a GUI image element. The browser workbench paint module is the visual editor for the same textures.', inputSchema: guiTextureRequestSchema }, async (request) => { try { return result(guiTextureWorkspace(request)) } catch (cause) { return failure(cause) } })
+  registerTool('fabric_build_workspace', { ...metaFor('fabric_build_workspace'),
+    description: 'Author a Minecraft structure offline, before the game runs, instead of laying blocks with setblock/fill. Two ways in: generate expands a parametric generator (cottage, tower, cone, wall, arch, roof) into a complete, lint-clean BuildSpec you then adjust — always start here rather than inventing a building from nothing; template returns the hand-written example, JSON schema, limits, the generator list and a design guide (silhouette, shading, colour ratio, depth, plinth, storey height, roof pitch, window alignment). Edit the spec, then validate: schema errors, block-state errors against minecraft-data, and design warnings (NO_ROOF, FLAT_WALL, NO_PLINTH, ROOF_SHALLOW, LOW_STOREY, WINDOW_MISALIGNED, PALETTE_NOISE, FLOATING, GRAVITY_UNSUPPORTED, UNSUPPORTED) each with a concrete fix. preview renders a PNG (iso/top/front/side/sheet) you can look at before starting the game; save writes .modcrafting/builds/<buildId>/spec.json plus a vanilla structure.nbt and returns structurePath. Then call minecraft_build_studio action=open with that structurePath. Roofs generate correct stair facing; doors and beds get their second half automatically. Deterministic: the same spec always compiles to byte-identical NBT, so revisions are meaningful. preview_structure renders any existing structure file (for example one committed in game).',
+    inputSchema: buildRequestSchema
+  }, async (request) => {
+    try {
+      const value = buildWorkspace(runtime.paths, request)
+      if (value.ok === false && Array.isArray(value.errors)) {
+        return error(`建筑 spec 有问题：${formatBuildFailure(value.errors as Array<{ path: string; message: string }>)}`, { ...value, code: value.code })
+      }
+      return 'image' in value && typeof value.image === 'string' ? imageResult(value, value.image) : result(value)
+    } catch (cause) { return failure(cause) }
+  })
   registerTool('fabric_recipe_workspace', { ...metaFor('fabric_recipe_workspace'), description: 'List/read project recipes, search the vanilla/project item catalog, or save a validated recipe using expectedRevision from the last read (null only for new files). The recipe directory and field dialect follow the project\'s Minecraft version, and a file left in the other directory is reported instead of hidden. Shared with the visual recipe editor; refuses external-edit conflicts and unsupported formats. action=migrate rewrites one recipe for the current target and needs confirm=true.', inputSchema: recipeRequestSchema }, async (request) => { try { return result(recipeWorkspace(paths, request)) } catch (cause) { return failure(cause) } })
   registerTool('modcrafting_quest_workspace', { ...metaFor('modcrafting_quest_workspace'), description: 'Read and edit an FTB Quests book under config/ftbquests/quests. Workflow: list to see chapters plus the current revision, read to get the graph the workbench renders, then preview with operations and save using the returned previewRevision together with the expectedRevision. Text lives in lang/<locale>.snbt while positions and dependencies live in chapters/*.snbt, so one edit can span two files; save commits all touched files or none. Fields this tool does not model are preserved verbatim. If the pack has no book yet, install FTB Quests and open it once in game, then retry.', inputSchema: questRequestSchema }, async (request) => {
     try { return result(questWorkspace(request.workspacePath, request)) } catch (cause) { return failure(cause) }
@@ -325,7 +338,7 @@ function buildServer(): McpServer {
     }
   })
   registerTool('minecraft_build_studio', { ...metaFor('minecraft_build_studio'),
-    description: 'Open a plot in the in-game void studio, read back in-game edits, and apply a build to the session test world. open takes EITHER an absolute structurePath (edit an existing structure) OR size:{x,y,z} (1-192 per axis) to start a blank plot from scratch — use size for any new building, scene, map or extraction layout instead of laying blocks with setblock/fill. commit writes the edited plot to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. Requires the bundled builder component and a ready test world (canRunTests=true). There is no browser building editor; spatial preview happens in Minecraft. Mutating actions are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.',
+    description: 'Open a plot in the in-game void studio, read back in-game edits, and apply a build to the session test world. open takes EITHER an absolute structurePath (edit an existing structure) OR size:{x,y,z} (1-192 per axis) to start a blank plot from scratch — use size for any new building, scene, map or extraction layout instead of laying blocks with setblock/fill. commit writes the edited plot to the outbox; apply uses the latest in-game commit unless a newer structure was imported, or an explicit structurePath when provided. apply with reveal=true clears the target and then places the blocks over several ticks, following the compiler\'s own op order from reveal.json (plinth, walls, roof, door, windows) so the user can watch the build go up; without that file it falls back to bottom-up. It returns immediately — poll action=status for reveal.progress — and the undo token works mid-reveal. revealMs sets the total duration (default 8000); blocksPerTick overrides it. Requires the bundled builder component and a ready test world (canRunTests=true). Mutating actions are refused with MANUAL_TAKEOVER_ACTIVE while the user holds manual control.',
     inputSchema: z.object({
       action: z.enum(['status', 'open', 'commit', 'apply', 'undo', 'exit', 'clear']),
       sessionId: z.string().uuid(),
@@ -339,6 +352,10 @@ function buildServer(): McpServer {
       z: z.number().int().optional(),
       force: z.boolean().default(false),
       teleport: z.boolean().default(true),
+      /** apply only: place the structure a few blocks per tick so it can be watched. */
+      reveal: z.boolean().default(false),
+      revealMs: z.number().int().min(50).max(600_000).optional(),
+      blocksPerTick: z.number().int().min(1).max(4096).optional(),
       token: z.string().min(1).optional()
     })
   }, async (request) => {
@@ -363,7 +380,11 @@ function buildServer(): McpServer {
         case 'apply': {
           if (!request.buildId || request.x === undefined || request.y === undefined || request.z === undefined) throw new CoreError('INVALID_ARGUMENT', 'apply 需要 buildId 和 x/y/z。')
           if (request.structurePath && !path.isAbsolute(request.structurePath)) throw new CoreError('INVALID_ARGUMENT', 'structurePath 必须是绝对路径。')
-          return result(await runtime.studioApply({ buildId: request.buildId, structurePath: request.structurePath, x: request.x, y: request.y, z: request.z, force: request.force, teleport: request.teleport }, request.instanceId, request.sessionId))
+          return result(await runtime.studioApply({
+            buildId: request.buildId, structurePath: request.structurePath, x: request.x, y: request.y, z: request.z,
+            force: request.force, teleport: request.teleport,
+            ...(request.reveal ? { reveal: { revealMs: request.revealMs, blocksPerTick: request.blocksPerTick } } : {})
+          }, request.instanceId, request.sessionId))
         }
         case 'undo': return result(await runtime.studioUndo(request.token, request.instanceId, request.sessionId))
         case 'exit': return result(await runtime.studioExit(request.instanceId, request.sessionId))

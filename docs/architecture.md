@@ -16,7 +16,7 @@ flowchart LR
 
 | 路径 | 职责 |
 |---|---|
-| `packages/modcrafting-core/` | 多加载器（Fabric / Forge / NeoForge）工程检查与创建、资源准备、session、测试配置、Gradle/游戏任务、Observer、报告与创作工作区逻辑；默认发布目标为 `fabric@1.21.4`，Observer 运行时仅该目标；AI 物品贴图的像素化、质检、候选库与 revision 保存；体素 DSL 解析、贪心网格、图集与模型编译 |
+| `packages/modcrafting-core/` | 多加载器（Fabric / Forge / NeoForge）工程检查与创建、资源准备、session、测试配置、Gradle/游戏任务、Observer、报告与创作工作区逻辑；默认发布目标为 `fabric@1.21.4`，Observer 运行时仅该目标；AI 物品贴图的像素化、质检、候选库与 revision 保存；体素 DSL 解析、贪心网格、图集与模型编译；BuildSpec 求值、设计检查、确定性结构 NBT 读写与 CPU PNG 预览 |
 | `packages/modcrafting-view/` | 配方、内容参数、AI 物品贴图、MC 界面、3D 体素模型、构建、游戏、测试及报告页面；按 session 保存草稿 |
 | `plugins/modcrafting-fabric/src/mcp-server.ts` | 工具注册和输入校验；将操作委托给 Core |
 | `plugins/modcrafting-fabric/src/browser-server.ts` | Token 鉴权、静态工作台服务、按 session 查询和操作 |
@@ -52,6 +52,24 @@ Core 和工作台共享工程源码，但 session 的页面状态、游戏实例
 宿主 Agent 通过 `fabric_voxel_workspace` 写紧凑的语义体素 DSL（调色板 + RLE 图层 + box 原语），Core 用纯 TS 确定性编译：RLE 展开 → box 原语求值 → 贪心合并 cuboid → block model JSON 与确定性 16px 图集 PNG（噪声着色、1px gutter）→ 1.21.4 物品模型定义。插件不调用任何 3D 生成服务，二次优化（量化、降采样、去悬浮）也在编译管线内完成。
 
 DSL 随 content 对象走 `.modcrafting/content/` 的 revision / 冲突检查 / 备份回滚；图集是受管二进制，外部改写后对象转只读。浏览器“模型”页提供 Three.js 体素画布，用户可旋转、增删体素、调色、镜像与撤销，保存同样走统一 revision 检查；含原语的对象先显式压平为图层。保存后需重新构建并重启客户端，Observer 截图只作视觉证据。
+
+## 离线建筑工作区
+
+宿主 Agent 通过 `fabric_build_workspace` 写紧凑的 BuildSpec（调色板 + `box`/`line`/`cylinder`/`sphere`/`dome`/`roof`/`carve`/`layers`/`blocks`/`replace`/`mirror`），Core 在不开游戏的情况下确定性编译为原版结构 NBT：
+
+1. `generate` 用参数化生成器（cottage / tower / cone / wall / arch / roof）直接产出一份完整 spec；生成器只拼 `BuildOp`，所以产物可读、可改、可继续接手工操作。`template` 返回示例、JSON Schema、上限、生成器清单与设计指南（`build-guide.ts`），都不需要工程。
+2. `validate` 依次做 schema、方块状态（有 minecraft-data 时）与设计检查：机械问题（缺屋顶、平墙、悬空、无支撑、调色板噪声）与比例问题（无台基、屋顶过平、层高不足、窗户错位）。平墙只统计朝向外部空气的面，柱梁一凸出提示就消失。
+3. `compile` / `preview` 生成未压缩 NBT 与 sha256，或渲染 iso/top/front/side/sheet PNG；预览用本地客户端纹理缓存取色，缺纹理时退化为按方块名推断的颜色。
+4. `save` 把 `spec.json`、`structure.nbt` 与 `reveal.json` 原子写入 `.modcrafting/builds/<buildId>/`，返回 `structurePath`；再次保存必须带上次的 `expectedRevision`。
+
+同一份 spec 总是编译出字节一致的 NBT，revision 才有意义。`roof` 会按台阶模型给楼梯写正确的 `facing`，门/床/高植物自动补第二半。产物直接交给 `minecraft_build_studio` 的 `open`（绝对 `structurePath`）导入游戏内工位，因此 Agent 不再需要用 `setblock`/`fill` 拼建筑。
+
+### 逐步搭建
+
+编译期给每个格子记下"第一次被写入"的顺序（`EvaluatedBuild.order`），随 `save` 写成 `reveal.json`（`{version, size, order, steps}`）。`steps` 按 op 汇总块数与起始序号，所以回放可以停在"台基 → 墙体 → 屋顶 → 门窗"的任意一步，而不是按几何自下而上猜。
+
+- **游戏内**：`minecraft_build_studio apply` 加 `reveal: true`（可选 `revealMs`、`blocksPerTick`）后，builder mod 在服务端 tick 上按这个顺序逐批放方块，`action=status` 轮询 `reveal.progress`。`reveal.json` 只有在列出的坐标与结构完全一致时才被采信，否则退回自下而上的几何顺序；任何写操作（open/undo/clear/再次 apply）都会取消进行中的回放，撤销快照在回放开始时已拍好，所以中途也能撤。
+- **工作台**：`搭建回放` 面板（`replay`）通过浏览器服务的 `builds` / `build_replay` 两个操作读取已保存建筑，用 `three` 的 `InstancedMesh` 按同一顺序逐块显形；纹理只从本地客户端纹理缓存内联到这次响应里，缓存缺失时用平均色。
 
 ## 构建与打包
 

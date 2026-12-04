@@ -3,9 +3,11 @@ package com.modcrafting.builder;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.entity.player.PlayerAbilities;
 import net.minecraft.nbt.NbtCompound;
 import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtHelper;
 import net.minecraft.nbt.NbtList;
 import net.minecraft.network.packet.s2c.play.PositionFlag;
 import net.minecraft.registry.RegistryEntryLookup;
@@ -69,6 +71,8 @@ public final class StudioManager {
     private String lastCommitAt;
     private String lastError;
     private PlayerReturn returnState;
+    /** Non-null while an apply is placing its blocks over several ticks. */
+    private RevealJob reveal;
 
     private StudioManager() {}
 
@@ -90,6 +94,7 @@ public final class StudioManager {
             this.server = null;
             this.studioWorld = null;
             this.returnState = null;
+            this.reveal = null;
             this.phase = "stopped";
         }
     }
@@ -104,6 +109,76 @@ public final class StudioManager {
             if (player.getY() < world.getBottomY() + 16) {
                 teleportToViewInternal(player);
             }
+        }
+        advanceReveal();
+    }
+
+    /**
+     * Place the next slice of a reveal. Runs on the server thread from the tick
+     * event, and every mutating API call also runs there, so this and
+     * {@link #cancelReveal} never overlap. The lock is still held around the queue
+     * state because `status()` may be read from an HTTP worker.
+     */
+    private void advanceReveal() {
+        RevealJob job;
+        synchronized (lock) {
+            job = reveal;
+            if (job == null) return;
+            job.tickCounter += 1;
+            if (job.tickCounter % job.intervalTicks != 0) return;
+            int placed = 0;
+            while (job.cursor < job.blocks.size() && placed < job.blocksPerTick) {
+                RevealBlock block = job.blocks.get(job.order[job.cursor]);
+                job.cursor += 1;
+                if (placeRevealBlock(job.world, block)) placed += 1;
+            }
+            if (job.cursor < job.blocks.size()) return;
+            reveal = null;
+        }
+        ServerPlayerEntity player = playerByUuid(job.playerId);
+        if (player != null) {
+            player.sendMessage(Text.literal("ModCrafting: 逐步搭建完成（" + job.blocks.size() + " 个方块）。").formatted(Formatting.GREEN), false);
+        }
+    }
+
+    private boolean placeRevealBlock(ServerWorld world, RevealBlock block) {
+        BlockPos pos = new BlockPos(block.x, block.y, block.z);
+        world.setBlockState(pos, block.state, FLAGS);
+        // `readNbt` is protected, so a block entity restored through the reveal goes
+        // through the public factory. Without it a sign or chest placed by the
+        // reveal would keep its default contents while the all-at-once place keeps
+        // the real ones, which would make the two modes disagree.
+        if (block.nbt != null) {
+            try {
+                BlockEntity entity = BlockEntity.createFromNbt(pos, block.state, block.nbt, server.getRegistryManager());
+                if (entity != null) {
+                    world.addBlockEntity(entity);
+                    entity.markDirty();
+                }
+            } catch (RuntimeException error) {
+                ModCraftingBuilder.LOGGER.warn("Reveal could not restore block entity at {}", pos.toShortString(), error);
+            }
+        }
+        return true;
+    }
+
+    private ServerPlayerEntity playerByUuid(UUID id) {
+        if (server == null) return null;
+        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            if (player.getUuid().equals(id)) return player;
+        }
+        return null;
+    }
+
+    /**
+     * Drop a running reveal. Blocks already placed stay; undo restores the plot.
+     * Must be called with {@link #lock} held (every caller is inside a synchronized
+     * block), which is also what {@link #advanceReveal} holds while it advances.
+     */
+    private void cancelReveal(String reason) {
+        if (reveal != null) {
+            reveal = null;
+            ModCraftingBuilder.LOGGER.info("Reveal cancelled: {}", reason);
         }
     }
 
@@ -133,6 +208,7 @@ public final class StudioManager {
     public Map<String, Object> open(ServerPlayerEntity player, String id, boolean force, StudioSource.Mode mode, StudioSize.Plot blankSize) {
         synchronized (lock) {
             requireReady();
+            cancelReveal("open");
             try {
                 StudioFiles.validateId(id);
                 StructureTemplate template = null;
@@ -231,6 +307,21 @@ public final class StudioManager {
     }
 
     public Map<String, Object> apply(ServerPlayerEntity player, String id, BlockPos requestedPos, boolean force, boolean teleport, StudioSource.Mode mode) {
+        return apply(player, id, requestedPos, force, teleport, mode, null);
+    }
+
+    /**
+     * Apply a structure, either all at once or as a reveal.
+     *
+     * A reveal is the "watch the AI build it" mode: the plot is cleared and the
+     * undo snapshot is taken exactly as in a normal apply, then the blocks are
+     * placed a few per tick in the compiler's own op order (reveal.json), or in a
+     * bottom-up order when that file is missing or stale. It returns immediately
+     * with a `reveal` block describing the queue; `/v1/studio/status` reports its
+     * progress until it finishes. The undo token is valid either way, so a reveal
+     * that looks wrong can be undone mid-flight.
+     */
+    public Map<String, Object> apply(ServerPlayerEntity player, String id, BlockPos requestedPos, boolean force, boolean teleport, StudioSource.Mode mode, StudioRevealOptions revealOptions) {
         synchronized (lock) {
             requireReady();
             try {
@@ -277,13 +368,8 @@ public final class StudioManager {
                 meta.put("blockCount", scan.count);
                 meta.put("createdAt", Instant.now().toString());
                 StudioFiles.writeManifest(StudioFiles.manifest(undoDir), meta);
+                cancelReveal("new apply");
                 clearBox(targetWorld, targetPos, targetSize);
-                if (!template.place(targetWorld, targetPos, targetPos, placement(true), Random.create(0L), FLAGS)) {
-                    throw fail("PLACE_FAILED", "结构放置返回失败。");
-                }
-                undoStack.addLast(token);
-                while (undoStack.size() > MAX_UNDO) undoStack.removeFirst();
-                if (teleport) teleportToBuild(player, targetWorld, targetPos, targetSize);
                 Map<String, Object> out = statusLocked();
                 Map<String, Object> applied = new LinkedHashMap<>();
                 applied.put("token", token);
@@ -292,9 +378,46 @@ public final class StudioManager {
                 applied.put("y", targetPos.getY());
                 applied.put("z", targetPos.getZ());
                 applied.put("cleared", scan.count);
+                if (revealOptions != null) {
+                    List<RevealBlock> blocks = collectBlocks(template, targetPos);
+                    // The order comes from the file next to the structure, not from the
+                    // HTTP body: the file is written by the compiler that produced the
+                    // NBT, so it cannot describe a different structure. The body may
+                    // still override it, which keeps a future browser replay able to
+                    // send its own order without a new file.
+                    Object orderValue = revealOptions.order() != null ? revealOptions.order() : StudioFiles.readReveal(selected.file()).get("order");
+                    List<int[]> explicit = orderValue == null ? null : StudioReveal.parseOrder(orderValue);
+                    List<int[]> positions = blocks.stream().map(block -> new int[]{block.x, block.y, block.z}).toList();
+                    // Report what actually ran, not what was merely present: a stale
+                    // sidecar parses fine and then fails the position check.
+                    boolean compiled = StudioReveal.accepts(positions, explicit);
+                    int[] order = StudioReveal.order(positions, explicit);
+                    // Blocks per tick: an explicit rate wins; otherwise spread the whole
+                    // structure over the requested duration (20 ticks per second).
+                    int perTick = revealOptions.blocksPerTick() != null
+                            ? revealOptions.blocksPerTick()
+                            : Math.max(1, (int) Math.ceil(blocks.size() / Math.max(1.0, revealOptions.revealMs() / 50.0)));
+                    int ticks = StudioReveal.ticks(blocks.size(), perTick);
+                    RevealJob job = new RevealJob(targetWorld, blocks, order, player.getUuid(), perTick, 1);
+                    reveal = job;
+                    applied.put("reveal", true);
+                    applied.put("total", blocks.size());
+                    applied.put("order", compiled ? "compiler" : "geometric");
+                    applied.put("blocksPerTick", perTick);
+                    applied.put("ticks", ticks);
+                    applied.put("durationMs", ticks * 50);
+                    player.sendMessage(Text.literal("ModCrafting: 开始逐步搭建 " + blocks.size() + " 个方块（" + (compiled ? "编译顺序" : "自下而上") + "，约 " + (ticks * 50 / 1000.0) + " 秒），撤销 token=" + token).formatted(Formatting.GREEN), false);
+                } else {
+                    if (!template.place(targetWorld, targetPos, targetPos, placement(true), Random.create(0L), FLAGS)) {
+                        throw fail("PLACE_FAILED", "结构放置返回失败。");
+                    }
+                    player.sendMessage(Text.literal("ModCrafting: 已应用（来源：" + selected.source() + "），撤销 token=" + token).formatted(Formatting.GREEN), false);
+                }
+                undoStack.addLast(token);
+                while (undoStack.size() > MAX_UNDO) undoStack.removeFirst();
+                if (teleport) teleportToBuild(player, targetWorld, targetPos, targetSize);
                 out.put("apply", applied);
                 out.put("source", selected.source());
-                player.sendMessage(Text.literal("ModCrafting: 已应用（来源：" + selected.source() + "），撤销 token=" + token).formatted(Formatting.GREEN), false);
                 return out;
             } catch (StudioException error) {
                 throw error;
@@ -307,6 +430,7 @@ public final class StudioManager {
     public Map<String, Object> undo(String token) {
         synchronized (lock) {
             requireReady();
+            cancelReveal("undo");
             try {
                 String selected = token != null && !token.isBlank() ? token : undoStack.peekLast();
                 if (selected == null) throw fail("NO_UNDO", "没有可撤销的应用记录。");
@@ -372,6 +496,7 @@ public final class StudioManager {
     public Map<String, Object> clear(String id, boolean force) {
         synchronized (lock) {
             requireReady();
+            cancelReveal("clear");
             if (buildId == null) throw fail("NO_ACTIVE_BUILD", "工作室里没有打开的 build。");
             if (id != null && !id.equals(buildId)) throw fail("BUILD_MISMATCH", "当前打开的是 " + buildId + "。");
             String current = hashPlot();
@@ -467,6 +592,22 @@ public final class StudioManager {
         if (x > MAX_AXIS || y > MAX_AXIS || z > MAX_AXIS) throw fail("SIZE_LIMIT", "结构单轴不能超过 " + MAX_AXIS + "。");
         if ((long) x * y * z > MAX_VOLUME) throw fail("SIZE_LIMIT", "结构体积超过 " + MAX_VOLUME + "。");
         if (studioWorld != null && PLOT_ORIGIN.getY() + y - 1 > studioWorld.getTopYInclusive()) throw fail("SIZE_LIMIT", "结构高度超出虚空世界。");
+    }
+
+    /**
+     * The structure's non-air blocks with their final states, in file order. The
+     * placement transforms are identity (no rotation, no mirror), so a file
+     * position maps to the world by adding {@code targetPos}.
+     */
+    private List<RevealBlock> collectBlocks(StructureTemplate template, BlockPos targetPos) {
+        List<RevealBlock> blocks = new ArrayList<>();
+        for (StructureTemplate.StructureBlockInfo info : template.getInfosForBlock(targetPos, placement(false), Blocks.AIR)) {
+            BlockState state = info.state();
+            if (state.isAir()) continue;
+            BlockPos pos = info.pos();
+            blocks.add(new RevealBlock(pos.getX(), pos.getY(), pos.getZ(), state, info.nbt()));
+        }
+        return blocks;
     }
 
     private StructurePlacementData placement(boolean updateNeighbors) {
@@ -605,6 +746,18 @@ public final class StudioManager {
             out.put("canCommit", true);
         }
         out.put("undoCount", undoStack.size());
+        if (reveal != null) {
+            Map<String, Object> progress = new LinkedHashMap<>();
+            progress.put("active", true);
+            progress.put("total", reveal.blocks.size());
+            progress.put("placed", Math.min(reveal.cursor, reveal.blocks.size()));
+            progress.put("percent", reveal.blocks.isEmpty() ? 100 : (int) Math.round(100.0 * reveal.cursor / reveal.blocks.size()));
+            progress.put("blocksPerTick", reveal.blocksPerTick);
+            progress.put("intervalTicks", reveal.intervalTicks);
+            out.put("reveal", progress);
+        } else {
+            out.put("reveal", Map.of("active", false));
+        }
         if (lastCommitHash != null) out.put("lastCommit", Map.of("hash", lastCommitHash, "at", lastCommitAt));
         if (lastError != null) out.put("lastError", lastError);
         ServerPlayerEntity player = currentPlayer();
@@ -640,6 +793,37 @@ public final class StudioManager {
     }
 
     private record Scan(int count, String samples) {}
+
+    private record RevealBlock(int x, int y, int z, BlockState state, NbtCompound nbt) {}
+
+    /**
+     * Parameters of one reveal. Validated by the HTTP layer before it gets here.
+     * `revealMs` is the total duration; `blocksPerTick` overrides it when set.
+     * `order` is the raw parsed `order` array from reveal.json, or null to use the
+     * geometric fallback.
+     */
+    public record StudioRevealOptions(Integer blocksPerTick, Integer revealMs, Object order) {}
+
+    /** Mutable queue advanced by {@link #advanceReveal()} on the server tick. */
+    private static final class RevealJob {
+        final ServerWorld world;
+        final List<RevealBlock> blocks;
+        final int[] order;
+        final UUID playerId;
+        final int blocksPerTick;
+        final int intervalTicks;
+        int cursor;
+        int tickCounter;
+
+        private RevealJob(ServerWorld world, List<RevealBlock> blocks, int[] order, UUID playerId, int blocksPerTick, int intervalTicks) {
+            this.world = world;
+            this.blocks = blocks;
+            this.order = order;
+            this.playerId = playerId;
+            this.blocksPerTick = Math.max(1, blocksPerTick);
+            this.intervalTicks = Math.max(1, intervalTicks);
+        }
+    }
 
     public static final class StudioException extends RuntimeException {
         public final String code;

@@ -1,5 +1,15 @@
 # 归档索引
 
+- [2026-12-04] [逐步搭建：按编译顺序回放建筑](./2026-12-04-reveal-replay.md) — 编译期为每格记下首次写入顺序并写成 `reveal.json`；builder mod 的 `apply` 加 `reveal: true` 后按该顺序在 tick 上逐批放块（过期 sidecar 回退几何顺序，任何写操作可取消）；工作台新增 `搭建回放` 面板，用 `three` 的 InstancedMesh 回放同一顺序，纹理只从本地客户端缓存内联；工具数保持 47；typecheck、builder compileJava、24+10+10+20 项定向测试与 556 项回归通过，真实游戏内回放与面板点击未验收。触发：大功能自动归档。
+
+- [2026-12-04] [设计规范与参数化生成器](./2026-12-04-design-guide-and-generators.md) — 新增六个生成器（cottage/tower/cone/wall/arch/roof，四种材质风格），`generate` 直接产出完整且零警告的 BuildSpec；`template` 返回设计指南与调色板含义；设计检查补 `NO_PLINTH`/`ROOF_SHALLOW`/`LOW_STOREY`/`WINDOW_MISALIGNED`，并修掉平墙统计内部面、片段被报悬空、拱门/城墙被报缺屋顶三处误报；typecheck、20 项建筑测试与 549 项回归通过，真实游戏内验收未执行。触发：大功能自动归档。
+
+- [2026-12-03] [离线建筑工作区：BuildSpec → 结构 NBT → 游戏内工位](./2026-12-03-offline-build-workspace.md) — 新增 `fabric_build_workspace`：Agent 不开游戏就能写 BuildSpec、做设计检查（平墙/缺屋顶/悬空）、渲染 PNG 预览，并确定性编译为原版结构 NBT 保存到 `.modcrafting/builds/`，`structurePath` 直接交给 `minecraft_build_studio`；工具数 46 → 47，技能与 agent pack 改为先离线编译再进工作室；typecheck、16 项新测试与 544 项回归、47 工具冒烟通过，真实游戏内 open/apply 未验收。触发：大功能自动归档。
+
+- [2026-12-02] [开发前方案优化：集中确认、分级证据与开发交接](./2026-12-02-predevelopment-planning-refinement.md) — 保留逐条需求核对并集中确认；区分只读调研与确认后源码生成/探针；补充证据级别、缺口验证与已有方案续做；底座启动与核心切片分开验收，取消模组数量和启动时长硬指标。触发：方案主流程优化。
+
+- [2026-12-02] [方案工作流 v2：双文件、源码复盘、底座包迭代](./2026-12-02-detailed-modpack-plan.md) — `modcrafting-plan` 改为两份方案文件：`plan.md` 用户版大白话摘要 + `plan.agent.md` Agent 版完整开发指导；新增开发前源码复盘（类/注册表/数据路径证据）、粗糙底座包（性能/界面基础 + 核心玩法 5–10 个 + 最小配置）、垂直切片、内容波次、Beta 冻结、决策日志与测试矩阵；调研 Fabric Wiki、FTB、GGServers 与通用逆向工程做法并写入参考；40/40 宿主测试、Claude 副本、插件与 agent-pack 校验通过，真实宿主重载与游戏内底座包验收未执行。触发：主流程修复自动归档。
+
 - [2026-12-01] [批量游戏测试：一次调用多个用例与单 JVM 无头执行](./2026-12-01-test-batch-speed.md) — 新增 `minecraft_test_batch`（1–20 个场景）：live 在同一测试世界顺序执行，无头把全部场景交给同一个 `runGameTest` JVM 并逐场景重置/采集/判定；返回紧凑结论表、完整报告写 `reportPath`，缺失场景仍为 INCONCLUSIVE；typecheck、529 项回归、46 工具冒烟、宿主/WorkBuddy 检查通过，真实 Gradle 双场景探针 PASS，真实图形客户端 live 批量未验收。触发：主流程与测试链路调整自动归档。
 
 - [2026-12-01] [无头 GameTest、Quick Play 与安全资源重载](./2026-12-01-headless-gametest-and-reload.md) — 已有测试世界用 Quick Play 跳过标题；测试世界内 `/v2/reload` 同时刷新服务端数据包与客户端资源；`minecraft_test_start` 增加 `mode` auto/live/headless，服务端可验证用例走 `runGameTest`，真实 Gradle 探针报告 PASS；typecheck、525 项回归、45 工具冒烟、宿主/版本/Claude 检查通过，真实客户端 Quick Play 与完整 MCP 无头链路未验收。触发：主流程与测试链路调整自动归档。

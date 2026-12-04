@@ -3,8 +3,11 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema, textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook, discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema, transformAction, transformActionRequestSchema, workspaceRevisions } from '../../../packages/modcrafting-core/src/index.ts'
+import { FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema, textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook, discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema, transformAction, transformActionRequestSchema, workspaceRevisions, buildWorkspace } from '../../../packages/modcrafting-core/src/index.ts'
 import { guiWorkspace, guiRequestSchema } from '../../../packages/modcrafting-core/src/gui-workspace.ts'
+import { readBuildForReplay } from '../../../packages/modcrafting-core/src/build-workspace.ts'
+import { previewBlockTexture, previewColorResolver } from '../../../packages/modcrafting-core/src/build-preview.ts'
+import { encodePng, pngDataUrl } from '../../../packages/modcrafting-core/src/texture-png.ts'
 import { visualAssets } from '../../../packages/modcrafting-core/src/visual-assets.ts'
 import { discoveryReaderFor } from './registry-reader.ts'
 import { gameTestTemplate, gameTestSpecSchema, testProfileSchema, type GameFeatureType } from '../../../packages/modcrafting-core/src/domain.ts'
@@ -39,7 +42,11 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('pack_baseline'), request: packBaselineRequestSchema }).strict(),
   z.object({ operation: z.literal('pack_workspace'), request: packActionRequestSchema }).strict(),
   z.object({ operation: z.literal('bridge_scaffold'), request: bridgeScaffoldRequestSchema }).strict(),
-  z.object({ operation: z.literal('transform'), request: transformActionRequestSchema }).strict()
+  z.object({ operation: z.literal('transform'), request: transformActionRequestSchema }).strict(),
+  /** Saved builds for the replay panel; the path is always the session project. */
+  z.object({ operation: z.literal('builds'), projectPath }).strict(),
+  /** One saved build's blocks in replay order, plus its op labels. */
+  z.object({ operation: z.literal('build_replay'), projectPath, buildId: z.string().regex(/^[a-z0-9_]{1,64}$/) }).strict()
 ])
 export type BrowserAction = z.input<typeof actionSchema>
 export type BrowserAssets = { html: string; js: string; css: string }
@@ -286,6 +293,39 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
         case 'pack_workspace': value = await packWorkspaceAction(discovery(), action.request); break
         case 'bridge_scaffold': value = await bridgeScaffold(action.request); break
         case 'transform': value = await transformAction(action.request); break
+        case 'builds': {
+          // The replay panel reads saved builds of the project this session owns.
+          // buildId is validated against the same id rule the build workspace uses,
+          // so the request cannot name a directory of its own.
+          const project = inspectFabricProject(resolveProjectPath(action.projectPath))
+          if (!project.valid) throw new CoreError('PROJECT_UNAVAILABLE', '回放需要一个有效的 Fabric 工程。')
+          runtime.updateSession(sessionId, { projectPath: project.path })
+          const listed = buildWorkspace(runtime.paths, { action: 'list', projectPath: project.path }) as { builds?: Array<{ buildId: string; name?: string; revision?: string; blockCount?: number; size?: [number, number, number] }> }
+          const builds = (listed.builds ?? []).filter(build => build.blockCount !== undefined)
+          value = { ok: true, builds: builds.map(build => ({ buildId: build.buildId, name: build.name, revision: build.revision, blockCount: build.blockCount, size: build.size })) }
+          break
+        }
+        case 'build_replay': {
+          const project = inspectFabricProject(resolveProjectPath(action.projectPath))
+          if (!project.valid) throw new CoreError('PROJECT_UNAVAILABLE', '回放需要一个有效的 Fabric 工程。')
+          runtime.updateSession(sessionId, { projectPath: project.path })
+          const replay = readBuildForReplay(project.path, action.buildId)
+          // Textures come from the local client jar cache (extracted by
+          // prepareVisualAssets) and are inlined only for this response. They are
+          // never written into the project, the plugin or the repository.
+          const color = previewColorResolver(runtime.paths, project.minecraftVersion)
+          const textures: Record<number, string> = {}
+          replay.palette.forEach((state, index) => {
+            if (state.id === 'minecraft:air') return
+            const tile = previewBlockTexture(runtime.paths, state, project.minecraftVersion)
+            if (tile) {
+              try { textures[index] = pngDataUrl(encodePng({ width: tile.width, height: tile.height, data: tile.data })) } catch { /* fall through to colour */ }
+            }
+          })
+          const colors = replay.palette.map(state => color(state))
+          value = { ok: true, ...replay, textures, colors, textured: Object.keys(textures).length > 0 }
+          break
+        }
         case 'snapshot': value = await runtime.snapshot(action.instanceId, undefined, sessionId); break
         case 'test': await runtime.assertNoManualTakeover(action.instanceId, sessionId); value = runtime.startTest(action.spec, action.instanceId, sessionId); break
         case 'takeover': value = await runtime.control(action.action, action.instanceId, sessionId); break

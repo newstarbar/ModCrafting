@@ -8,6 +8,7 @@ description: Help a beginner use the ModCrafting plugin. Use for how to use this
 新制作请求先定方案：
 - 用户提出“做模组/整合包/复刻/还原/加玩法”时，先读取 modcrafting-plan，完成需求确认、MC 翻译和现成模组复用判断；用户确认方案前不写代码、不建工程、不装模组。
 - 如果已经加载了通用 brainstorming/planning 技能，不要继续它的流程；改用 modcrafting-plan。
+- 已有确认方案时先读 `.modcrafting/plan.md` 和 `.modcrafting/plan.agent.md`，核对本轮变更并沿用已有授权；用户让继续且范围未变时直接推进下一阶段，不重问整套需求。小功能使用精简双文件方案。
 - 方案确认后：单模组走 fabric-mod-development；整合包走 modcrafting_pack_discover → modcrafting_pack_workspace / modcrafting_pack_baseline / modcrafting_bridge_scaffold / modcrafting_transform。
 
 首次使用：
@@ -21,7 +22,7 @@ description: Help a beginner use the ModCrafting plugin. Use for how to use this
 7. 已有明确制作请求时继续完成，不要以介绍工具或推荐步骤结束。新建工程只在空目录进行；安全的名称和 ID 可依据用户需求推导，避免重复追问。
 
 建筑与地图：
-- 建筑、场景、地图、撤离点布局、基地、副本，一律走 `minecraft_build_studio`，不要用 setblock/fill 在测试世界硬搭。
+- 建筑、场景、地图、撤离点布局、基地、副本，先用 `fabric_build_workspace` 离线写 spec 编译成结构，再用 `minecraft_build_studio` 导入、微调并 apply；不要用 setblock/fill 在测试世界硬搭。
 - 从零新建用 `open` 的 `buildId` + `size: [x,y,z]` 开空白工位；改造已有结构传绝对 `structurePath`。
 - 玩家想自己动手时用 `minecraft_control` 交出控制权，玩家搭完再 `commit`。
 

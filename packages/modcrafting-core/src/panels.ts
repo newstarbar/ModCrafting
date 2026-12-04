@@ -23,6 +23,8 @@ export const PANEL_IDS = [
   'gui',
   'model',
   'build',
+  /** Watch a saved BuildSpec go up block by block in the compiler's own op order. */
+  'replay',
   'game',
   'tests',
   'reports',

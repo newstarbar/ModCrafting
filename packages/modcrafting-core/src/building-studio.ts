@@ -151,8 +151,30 @@ export function prepareStudioInbox(gameDirectory: string, buildId: string, struc
   refuseLink(target)
   refuseLink(manifest)
   writeAtomic(target, bytes)
+  // The reveal order travels with the structure so the builder mod can replay the
+  // compiler's op order. It is advisory: the mod ignores it unless it lists exactly
+  // the positions in this structure, so a stale copy cannot place phantom blocks.
+  const reveal = path.join(directory, 'reveal.json')
+  refuseLink(reveal)
+  const revealSource = path.join(path.dirname(source), 'reveal.json')
+  const revealBytes = readRevealSidecar(revealSource)
+  if (revealBytes) writeAtomic(reveal, revealBytes)
+  else if (existsSync(reveal)) unlinkSync(reveal)
   writeAtomic(manifest, Buffer.from(JSON.stringify({ version: 1, buildId, sha256, size: bytes.length, createdAt: new Date().toISOString() }, null, 2) + '\n', 'utf8'))
   return { directory, structurePath: target, manifestPath: manifest, sha256, size: bytes.length }
+}
+
+/** A sibling `reveal.json` is only copied when it is a small regular file. */
+function readRevealSidecar(file: string): Buffer | null {
+  try {
+    const value = lstatSync(file)
+    if (value.isSymbolicLink() || !value.isFile() || value.size <= 0 || value.size > 32 * 1024 * 1024) return null
+    const bytes = readFileSync(file)
+    JSON.parse(bytes.toString('utf8'))
+    return bytes
+  } catch {
+    return null
+  }
 }
 
 export function readStudioOutbox(gameDirectory: string, buildId: string): StudioOutbox | null {
