@@ -22,7 +22,7 @@ description: Help a beginner use the ModCrafting plugin. Use for how to use this
 7. 已有明确制作请求时继续完成，不要以介绍工具或推荐步骤结束。新建工程只在空目录进行；安全的名称和 ID 可依据用户需求推导，避免重复追问。
 
 建筑与地图：
-- 建筑、场景、地图、撤离点布局、基地、副本，一律走 `minecraft_build_studio`，不要用 setblock/fill 在测试世界硬搭。
+- 建筑、场景、地图、撤离点布局、基地、副本，先用 `fabric_build_workspace` 离线写 spec 编译成结构，再用 `minecraft_build_studio` 导入、微调并 apply；不要用 setblock/fill 在测试世界硬搭。
 - 从零新建用 `open` 的 `buildId` + `size: [x,y,z]` 开空白工位；改造已有结构传绝对 `structurePath`。
 - 玩家想自己动手时用 `minecraft_control` 交出控制权，玩家搭完再 `commit`。
 
