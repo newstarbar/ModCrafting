@@ -4,6 +4,30 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.4.0] - 2026-12-04
+
+让 AI 真正"会盖房子"：不开游戏就能把 BuildSpec 编译成结构、看图、按规范挑毛病，并看着它按写下的顺序一块块搭起来。
+
+### 新增
+
+- **离线建筑工作区 `fabric_build_workspace`** — Agent 不开游戏就能写紧凑的 BuildSpec（11 种操作：box / line / cylinder / sphere / dome / roof / carve / blocks / layers / replace / mirror），做设计检查、渲染 iso/top/front/side/sheet PNG 预览，并确定性编译为原版结构 NBT（`DataVersion=4189`，同一份 spec 永远字节一致）。`save` 原子写入 `.modcrafting/builds/<buildId>/`，`structurePath` 直接交给建筑工作室。工具数 46 → 47。
+- **设计规范与比例检查** — `template` 返回设计指南（剪影 → 明暗 → 色相 → 纵深 → 纹理 → 细部）与调色板含义；新增 `NO_PLINTH`、`ROOF_SHALLOW`、`LOW_STOREY`、`WINDOW_MISALIGNED` 四条比例警告，每条都带改法。
+- **六个参数化生成器** — cottage / tower / cone / wall / arch / roof，四种材质风格。`generate` 直接产出一份带台基、墙角柱、腰线、对齐窗户和正确屋顶坡度的完整 spec，测试对每个生成器断言零警告。
+- **逐步搭建（游戏内）** — 编译期记下每格"第一次被写入"的顺序并写成 `reveal.json`；`minecraft_build_studio` 的 `apply` 加 `reveal: true`（可选 `revealMs` / `blocksPerTick`）后，builder mod 在服务端 tick 上按该顺序逐批放方块，`action=status` 轮询 `reveal.progress`。
+- **搭建回放面板（工作台）** — 新增 `搭建回放` 面板，用 `three` 的 InstancedMesh 按同一顺序逐块显形，支持播放 / 暂停 / 下一步 / 按操作停 / 速度与进度拖动；纹理只从本地客户端缓存内联，缺失时用平均色。
+
+### 变更
+
+- **建筑工作流** — `fabric-mod-development` 与 `modcrafting-plan` 改为"先 generate，再 validate，警告清零再 save"，不再从空白 spec 或空白工位硬写；Claude 插件技能镜像同步重新生成。
+- **工具数 46 → 47** — 新增 `fabric_build_workspace`，其余 46 个工具签名不变。
+
+### 修复
+
+- **平墙提示无法消除** — `FLAT_WALL` 只统计朝向外部空气的面，柱梁凸出后提示即消失；此前把空心墙内表面也算作立面。
+- **片段被误报悬空** — 整份 spec 都在 y>0 时视为待合并片段，不报 `FLOATING`。
+- **拱门 / 城墙 / 圆锥塔被误报缺屋顶** — `NO_ROOF` 改为"存在围合壳体且几何顶部敞开"才触发。
+- **窗户错位误报** — 按立面 + 2D 连通玻璃团块统计，2×2 的窗是一扇窗而不是四个错误。
+
 ## [0.2.10] - 2026-12-01
 
 把多个游戏测试用例收敛为一次调用，并让无头通道共享一个 GameTest JVM。
@@ -212,7 +236,8 @@ tag `v0.2.0` 已创建，但 Release 工作流在验证阶段失败（干净 Win
 
 `v1.0.0`、`v1.0.1` 属于已归档的 Electron 桌面应用，源码保留在 `main` 分支，不在本发布主线中维护。安装包与自动更新链路已废弃。
 
-[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.2.10...release
+[Unreleased]: https://github.com/newstarbar/ModCrafting/compare/v0.4.0...release
+[0.4.0]: https://github.com/newstarbar/ModCrafting/compare/v0.3.0...v0.4.0
 [0.2.10]: https://github.com/newstarbar/ModCrafting/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/newstarbar/ModCrafting/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/newstarbar/ModCrafting/compare/v0.2.7...v0.2.8

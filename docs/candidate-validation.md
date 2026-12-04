@@ -2,7 +2,36 @@
 
 该清单区分源码构建、插件接口、浏览器、Minecraft 运行和宿主聊天。每次正式交付均记录分支基线、插件版本、候选目录和 SHA-256 manifest。
 
-## 当前分支
+## v0.4.0 候选（2026-12-04）
+
+`release` @ `4cd69f6`，产品版本 `0.4.0`。本版内容是离线建筑工作区、设计规范与生成器、逐步搭建回放（三个独立提交，已合并到 `release`）。
+
+| 项目 | 结果 |
+|---|---|
+| Core / 工作台类型检查 | 通过（`pnpm run typecheck`，plugin / widget / view 三段） |
+| 插件回归 | 通过 556/556（`pnpm test`） |
+| 插件结构校验与 MCP Smoke | `plugin:validate` 通过；`plugin:smoke` 注册 47 个工具，`plan: PASS` |
+| CLI 回归 | 249 通过 / 1 跳过（`pnpm run cli:test`） |
+| 宿主矩阵与 Claude 副本 | `hosts:check` 一致；`claude:check` 通过 |
+| builder mod 编译 | `compileJava`（JDK 21，`--offline --no-daemon`）BUILD SUCCESSFUL |
+| 完整候选构建 | 通过：Observer V2 `2.0.0`（协议 2）+ Builder `0.1.0`，同次源码构建 |
+| 产品与三宿主分发 | `product:stage` / `host:stage` 通过，bundle 指纹一致 |
+| 发布资产 | `release:package` 生成 8 个资产与 SHA256SUMS |
+| 真实游戏内逐步搭建（`apply` + `reveal`） | **未执行** |
+| 工作台回放面板点击验收 | **未执行** |
+| 空目录首次启动与真实玩法 | 本候选上未重跑 |
+| 真实宿主登录聊天 | 未执行 |
+
+本轮候选产物（均在本地 `temp/`，不提交到仓库）：
+
+- 候选目录：`temp/candidate-artifacts/run-dln72P`（`candidate.json`）
+- 产品目录：`temp/product-artifacts/modcrafting-ra4ozw`
+- 宿主分发：`temp/host-artifacts/modcrafting-kT3v5H`
+- 发布资产：`temp/release-output/modcrafting-release-Gqa6Gm/`
+
+本次候选 bundle SHA-256：`eacff0a8fe06ef7263ca2dc93037e5515a68d7780cba2b7e1c0b6a2324e6c187`；Builder `0.1.0` SHA-256：`431470119a022a67a7cbd5d39d83b3b13611d48f9b30bc41654b8dc888caedbd`；Observer V2 `2.0.0`（协议 2）SHA-256：`4c9561f137a1ccd5a9a664c754fdacd36c84332dad0f44d332120347de031ea3`。离线包 SHA-256：`a9d0b56635eab8990fed8cb3463297500a00ddb4cd152b2a06c731f3dbb84bb7`。
+
+## 历史：v0.1.6 候选
 
 `release` 基于 `61428f6`（GitHub Actions 验收记录），本地已合入 AI 物品纹理工作台、构建工作台、AI 3D 体素模型（0.1.5），并以本地实现为主整合 PR #5 的生物外观编辑器、通用 GUI 纹理、JDK 工具链与知识检索改进，产品版本升为 `0.1.6`。版本号语义见 AGENTS.md：Z（第三位）= 本地开发/测试验证更新，Y（第二位）= GitHub 发行版变更，X（第一位）= 大版本更新。该发布线已移除旧 Electron/Desktop 源码、旧 Harness、旧 Windows 安装/发布链与 Desktop 迁移工具；原 `main` 保留历史记录。
 
