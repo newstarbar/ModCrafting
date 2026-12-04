@@ -56,11 +56,14 @@
 
 ## 离线建筑工作区
 
-`fabric_build_workspace` 的动作是 `template`、`validate`、`compile`、`preview`、`list`、`read`、`save`、`preview_structure`；`template`/`validate`/`compile`/`preview` 不需要 `projectPath`。BuildSpec 由 `size`（每轴 1–192、体积 ≤4,000,000）、`palette`（1–64 个小写符号，值为方块状态）、`ops`（最多 256 个）与可选的 `fix` 组成。
+`fabric_build_workspace` 的动作是 `template`、`generate`、`validate`、`compile`、`preview`、`list`、`read`、`save`、`preview_structure`；`template`/`generate`/`validate`/`compile`/`preview` 不需要 `projectPath`。BuildSpec 由 `size`（每轴 1–192、体积 ≤4,000,000）、`palette`（1–64 个小写符号，值为方块状态）、`ops`（最多 256 个）与可选的 `fix` 组成。
+
+- `generate` 接受 `generator: { generator, ...参数 }`，返回一份完整的 spec（不含文件）：`cottage`（width/depth/storeys/style/roof/door/chimney）、`tower`、`cone`、`wall`、`arch`、`roof`。生成器输出台基、墙角柱、腰线、对齐的窗、正确坡度的屋顶与烟囱，并且必须通过 `lintBuild`（测试里对每个生成器断言零警告）。生成器只是拼 `BuildOp`，Agent 可以继续改 ops 或接自己的操作。
+- `template` 同时返回生成器清单、调色板含义（`paletteLegend`）与设计指南（`BUILD_GUIDE`：剪影 → 明暗 → 色相 → 纵深 → 纹理 → 细部，加台基/层高/屋顶/门窗/墙角/对齐规则和“业余错误 → 专家修法”对照）。
 
 - 操作：`box`（hollow/walls/inner/mask）、`line`、`cylinder`、`sphere`、`dome`、`roof`（gable/hip/flat，`ridge`、`overhang`、`parapet`、`ends: closed|open`）、`carve`、`layers`（RLE 层字符串）、`blocks`（显式坐标）、`replace`（`chance` 默认 1，>0.5 拒绝）、`mirror`（x/z/xz）。
 - `roof` 按台阶模型写 `facing`：该属性表示楼梯抬高的一侧，即上升方向；只写有 `facing` 属性的方向性方块。门、床、高植物放置单半时由同一调色板符号补出另一半。
-- 校验分层：schema（严格模式，拒绝未知键）→ 方块状态存在性（需要工程或 `minecraft-data`，否则 `blockStatesChecked: false`）→ 设计检查 `NO_ROOF`、`FLAT_WALL`、`PALETTE_NOISE`、`FLOATING`、`GRAVITY_UNSUPPORTED`、`UNSUPPORTED`。警告不阻塞保存，Agent 应逐条处理后再交付。
+- 校验分层：schema（严格模式，拒绝未知键）→ 方块状态存在性（需要工程或 `minecraft-data`，否则 `blockStatesChecked: false`）→ 设计检查。机械问题：`NO_ROOF`（围合墙体但顶部敞开）、`FLAT_WALL`（只看朝向外部空气的面，柱梁凸出后即消失）、`PALETTE_NOISE`、`FLOATING`（整份 spec 都在 y>0 时视为片段，不报）、`GRAVITY_UNSUPPORTED`、`UNSUPPORTED`。比例问题：`NO_PLINTH`、`ROOF_SHALLOW`、`LOW_STOREY`、`WINDOW_MISALIGNED`（同一面墙的窗底差 1–2 格）。警告不阻塞保存，Agent 应逐条处理后再交付。
 - 编译输出原版结构 NBT（根 `DataVersion=4189`、`size`、`palette`、`blocks`、`entities`），未压缩 NBT 与 gzip 文件分开返回；同一 spec 总是字节一致，`sha256` 即 revision 的基础。
 - 保存写入 `.modcrafting/builds/<buildId>/spec.json` 与 `structure.nbt`，先 spec 后结构、各自原子替换；`expectedRevision` 为上次读取的 spec 哈希，新建筑必须传 `null`，不匹配返回 `BUILD_CONFLICT`。`buildId` 只允许 `[a-z0-9_]{1,64}`，不允许经过符号链接。
 - `preview`/`preview_structure` 返回 `data:image/png;base64` 与宽高；纹理取本地客户端缓存，缺失时按方块名推断颜色并标记 `textured: false`。

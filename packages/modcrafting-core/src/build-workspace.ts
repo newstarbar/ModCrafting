@@ -6,6 +6,8 @@ import {
   buildAsciiViews, buildLimits, buildSpecSchema, evaluateBuild, formatBuildIssues, lintBuild,
   validateBlockStates, validateBuild, type BuildSpec
 } from './build-spec.ts'
+import { BUILD_GUIDE, GENERATOR_HINTS } from './build-guide.ts'
+import { generateBuild, generatorSchema, PALETTE_LEGEND } from './build-generators.ts'
 import { renderBuildPreview, type PreviewView } from './build-preview.ts'
 import { buildToStructureNbt, blockTableFromIndex, readStructureNbt, structureToBuild, STRUCTURE_DATA_VERSION } from './structure-nbt.ts'
 import { inspectFabricProject } from './node.ts'
@@ -38,6 +40,13 @@ const previewView = z.enum(['iso', 'top', 'front', 'side', 'sheet'])
 export const buildRequestSchema = z.discriminatedUnion('action', [
   /** Example spec + JSON schema + limits. No project needed, so an Agent can start immediately. */
   z.object({ action: z.literal('template') }).strict(),
+  /**
+   * Expand a parametric generator into a complete BuildSpec. This is the answer to
+   * "an LLM cannot invent a building": it fills in a preset and then adjusts, instead
+   * of starting from an empty box. Nested under `generator` so the union stays
+   * discriminated on `action` (a spread of the generator union would flatten it).
+   */
+  z.object({ action: z.literal('generate'), generator: generatorSchema }).strict(),
   /** Pure validation: schema, block-state existence, and design lint. */
   z.object({ action: z.literal('validate'), spec: z.unknown() }).strict(),
   /** Compile to structure NBT bytes and report the hash without writing anything. */
@@ -155,7 +164,23 @@ export function buildWorkspace(paths: RuntimePaths, raw: BuildRequest): Record<s
       schema: buildSpecSchema.toJSONSchema(),
       limits: buildLimits,
       dataVersion: STRUCTURE_DATA_VERSION,
+      generators: Object.entries(GENERATOR_HINTS).map(([generator, note]) => ({ generator, note })),
+      paletteLegend: PALETTE_LEGEND,
+      guide: BUILD_GUIDE,
       hint: HINT
+    }
+  }
+
+  if (request.action === 'generate') {
+    // `generate` returns a complete spec body, not a saved file: the Agent is meant
+    // to edit it (move a window, change a material) and only then save.
+    const generated = generateBuild(request.generator)
+    return {
+      ok: true,
+      generator: generated.generator,
+      spec: { version: 1, size: generated.size, palette: generated.palette, ops: generated.ops },
+      note: generated.note,
+      hint: '这份 spec 可以直接 validate/preview，也可以改完再 save。先用 preview 看图，再决定改哪里。'
     }
   }
 

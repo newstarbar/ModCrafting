@@ -730,11 +730,15 @@ export function lintBuild(spec: BuildSpec, build: EvaluatedBuild): BuildWarning[
   const nameOf = (value: number) => value ? build.states[value - 1].id.split(':')[1] : ''
   const isEmpty = (x: number, y: number, z: number) => !inBounds(build.size, x, y, z) || build.cells[index(build.size, x, y, z)] === 0
 
-  // 1. A single box with no roof: the classic "cube with a door" failure.
-  const hasRoof = spec.ops.some(op => op.op === 'roof')
-  const boxes = spec.ops.filter(op => op.op === 'box').length
-  if (!hasRoof && boxes <= 2) {
-    warnings.push({ code: 'NO_ROOF', message: '没有 roof 操作：平顶或薄顶是最明显的业余特征', fix: '加一个 roof 操作（style: gable，overhang 1–2），传统风格屋顶高度应接近墙高' })
+  // 1. No roof on an enclosing shell: the classic "cube with a door" failure.
+  // Deliberately keyed to a hollow/walled box plus the absence of any roof-like op.
+  // A geometric "is the top open" test flags arches (a hole in a wall), walls (an
+  // open walkway) and cone towers, which are all correct as built — crying wolf on
+  // those is worse than missing a shell built from `layers`.
+  const hasRoof = spec.ops.some(op => ['roof', 'dome', 'sphere'].includes(op.op))
+  const hasShell = spec.ops.some(op => op.op === 'box' && (op.hollow || op.walls))
+  if (!hasRoof && hasShell && isOpenTopped(build)) {
+    warnings.push({ code: 'NO_ROOF', message: '墙体围合但顶部敞开：从上面能直接看到室内，这是最明显的业余特征', fix: '加一个 roof 操作（style: gable，overhang 1–2），传统风格屋顶高度应接近墙高' })
   }
 
   // 2. Flat walls: a large exposed rectangle of one block with no relief.
@@ -748,8 +752,10 @@ export function lintBuild(spec: BuildSpec, build: EvaluatedBuild): BuildWarning[
     warnings.push({ code: 'PALETTE_NOISE', message: `用了 ${distinct.size} 种方块，相对体积过于分散`, fix: '每个区域 3–5 种，整体 60-30-10：主体 60%、次要 30%、点缀 10%' })
   }
 
-  // 4. Floating blocks that never connect to the ground.
-  const floating = countFloating(build)
+  // 4. Floating blocks that never connect to the ground. Skipped when the whole
+  // spec sits above y=0: that is a fragment (a roof or a facade) meant to be merged
+  // into a larger build, and "everything floats" is not actionable advice there.
+  const floating = lowestOccupiedY(build) === 0 ? countFloating(build) : 0
   if (floating > 0) warnings.push({ code: 'FLOATING', message: `${floating} 个方块悬空，没有任何向下的支撑链`, fix: '检查 roof 的 overhang 和装饰块；阳台/挑檐下方补托架或柱', cells: floating })
 
   // 5. Gravity blocks without support.
@@ -778,12 +784,220 @@ export function lintBuild(spec: BuildSpec, build: EvaluatedBuild): BuildWarning[
   }
   if (unsupported) warnings.push({ code: 'UNSUPPORTED', message: `${unsupported} 个需要依附的方块（火把/告示牌/植物/门）没有支撑`, fix: '在下方或 facing 指向的一侧补实心块', cells: unsupported })
 
+  // 7–10 are the proportion rules from `build-guide.ts`. They only apply to
+  // building-shaped specs (a roof or enclosing walls); a wall segment, a road or a
+  // pixel-art board must not be told to grow a plinth.
+  const roofOps = spec.ops.filter((op): op is Extract<BuildOp, { op: 'roof' }> => op.op === 'roof')
+  const building = roofOps.length > 0 || spec.ops.some(op => op.op === 'box' && (op.hollow || op.walls))
+  if (building) {
+    const plinth = lowestStoneShare(build)
+    if (plinth !== null && plinth < 0.5) {
+      warnings.push({ code: 'NO_PLINTH', message: '底层几乎没有石质台基，建筑像是直接压在地面上', fix: '底部 1–2 层改用石质材料（cobblestone / stone_bricks / deepslate），并比墙体宽 1 格' })
+    }
+
+    const roofOp = roofOps[0]
+    if (roofOp && roofOp.style !== 'flat') {
+      // Rise measured from the roof base to the highest roof cell, so an overhang
+      // or a parapet does not inflate it.
+      const baseY = Math.max(roofOp.from[1], roofOp.to[1])
+      let topY = baseY
+      for (let y = sy - 1; y > baseY; y -= 1) {
+        let any = false
+        for (let z = 0; z < sz && !any; z += 1) for (let x = 0; x < sx; x += 1) {
+          if (build.cells[index(build.size, x, y, z)]) { any = true; break }
+        }
+        if (any) { topY = y; break }
+      }
+      const rise = topY - baseY
+      // A shed with 3-high walls is fine; the rule matters once the walls are tall.
+      if (baseY >= 5 && rise * 3 < baseY) {
+        warnings.push({ code: 'ROOF_SHALLOW', message: `屋顶只抬高 ${rise} 格，而墙高约 ${baseY} 格，比例上像一顶扁帽子`, fix: '坡屋顶抬高接近墙高（至少 1/3），并把 roof 的 overhang 设为 1–2' })
+      }
+      if (baseY <= 3) {
+        warnings.push({ code: 'LOW_STOREY', message: `屋顶压在 y=${baseY}，室内净高不足 3 格`, fix: '墙体至少 3 格高再收顶；2 格高的房间看起来像箱子' })
+      }
+    }
+
+    const strayWindows = strayWindowCount(build)
+    if (strayWindows > 0) {
+      warnings.push({ code: 'WINDOW_MISALIGNED', message: `${strayWindows} 扇窗和同一面墙上的其他窗差了 1–2 格高度`, fix: '同一面墙的窗共用同一个 y；差 1 格比缺 1 格更明显。换楼层时按层高整体平移', cells: strayWindows })
+    }
+  }
+
   return warnings
+}
+
+/**
+ * Empty cells reachable from the build's border without passing through a block.
+ * Anything else that is empty is an interior, and its faces are not facades.
+ */
+function outsideAir(build: EvaluatedBuild): Uint8Array {
+  const [sx, sy, sz] = build.size
+  const out = new Uint8Array(sx * sy * sz)
+  const stack: number[] = []
+  const push = (x: number, y: number, z: number) => {
+    if (!inBounds(build.size, x, y, z)) return
+    const position = index(build.size, x, y, z)
+    if (out[position] || build.cells[position]) return
+    out[position] = 1; stack.push(position)
+  }
+  for (let y = 0; y < sy; y += 1) for (let z = 0; z < sz; z += 1) { push(0, y, z); push(sx - 1, y, z) }
+  for (let y = 0; y < sy; y += 1) for (let x = 0; x < sx; x += 1) { push(x, y, 0); push(x, y, sz - 1) }
+  for (let z = 0; z < sz; z += 1) for (let x = 0; x < sx; x += 1) { push(x, 0, z); push(x, sy - 1, z) }
+  while (stack.length) {
+    const position = stack.pop()!
+    const x = position % sx
+    const z = Math.floor(position / sx) % sz
+    const y = Math.floor(position / (sx * sz))
+    push(x + 1, y, z); push(x - 1, y, z); push(x, y + 1, z); push(x, y - 1, z); push(x, y, z + 1); push(x, y, z - 1)
+  }
+  return out
+}
+
+/** Lowest y that contains a block, or -1 for an empty build. */
+function lowestOccupiedY(build: EvaluatedBuild): number {
+  for (let y = 0; y < build.size[1]; y += 1) {
+    for (let position = y * build.size[0] * build.size[2]; position < (y + 1) * build.size[0] * build.size[2]; position += 1) {
+      if (build.cells[position]) return y
+    }
+  }
+  return -1
+}
+
+/**
+ * True when the interior of an enclosing shell is visible from above: some empty
+ * cell has nothing above it. A filled solid, a closed dome or a roofed cottage all
+ * fail this; a four-walled shell passes.
+ */
+function isOpenTopped(build: EvaluatedBuild): boolean {
+  const [sx, sy, sz] = build.size
+  // An "interior" cell is one enclosed on all four horizontal sides *at its own
+  // height*: scan each row and column of every layer and mark cells that have a
+  // block somewhere to their left and right (and front and back). This is O(cells)
+  // per axis, unlike testing each cell's immediate neighbours, which mistakes a
+  // two-block-thick wall for an opening.
+  const leftOk = new Uint8Array(sx * sy * sz)
+  const rightOk = new Uint8Array(sx * sy * sz)
+  const backOk = new Uint8Array(sx * sy * sz)
+  const frontOk = new Uint8Array(sx * sy * sz)
+  for (let y = 0; y < sy; y += 1) {
+    for (let z = 0; z < sz; z += 1) {
+      let seen = false
+      for (let x = 0; x < sx; x += 1) { const position = index(build.size, x, y, z); if (build.cells[position]) seen = true; else if (seen) leftOk[position] = 1 }
+      seen = false
+      for (let x = sx - 1; x >= 0; x -= 1) { const position = index(build.size, x, y, z); if (build.cells[position]) seen = true; else if (seen) rightOk[position] = 1 }
+    }
+    for (let x = 0; x < sx; x += 1) {
+      let seen = false
+      for (let z = 0; z < sz; z += 1) { const position = index(build.size, x, y, z); if (build.cells[position]) seen = true; else if (seen) backOk[position] = 1 }
+      seen = false
+      for (let z = sz - 1; z >= 0; z -= 1) { const position = index(build.size, x, y, z); if (build.cells[position]) seen = true; else if (seen) frontOk[position] = 1 }
+    }
+  }
+  for (let z = 0; z < sz; z += 1) for (let x = 0; x < sx; x += 1) {
+    // Does any layer have an enclosed interior cell in this column? If not, this is
+    // an open structure (a wall, an arch, a ruin) and a missing top is not a defect.
+    let enclosed = false
+    for (let y = 0; y < sy && !enclosed; y += 1) {
+      const position = index(build.size, x, y, z)
+      if (build.cells[position]) continue
+      enclosed = leftOk[position] === 1 && rightOk[position] === 1 && backOk[position] === 1 && frontOk[position] === 1
+    }
+    if (!enclosed) continue
+    for (let y = 0; y < sy; y += 1) {
+      if (build.cells[index(build.size, x, y, z)]) continue
+      // An empty interior cell with nothing above it is a hole in the roof.
+      let covered = false
+      for (let above = y + 1; above < sy && !covered; above += 1) covered = build.cells[index(build.size, x, above, z)] !== 0
+      if (!covered) return true
+    }
+  }
+  return false
+}
+
+/** Share of the bottom two layers that reads as stone. `null` when there is no ground layer. */
+const PLINTH = /^(cobblestone|mossy_cobblestone|stone|smooth_stone|stone_bricks|mossy_stone_bricks|cracked_stone_bricks|chiseled_stone_bricks|deepslate|deepslate_bricks|deepslate_tiles|cobbled_deepslate|polished_deepslate|bricks|mud_bricks|andesite|polished_andesite|diorite|granite|tuff|polished_tuff|blackstone|polished_blackstone|polished_blackstone_bricks|basalt|smooth_basalt|sandstone|smooth_sandstone|red_sandstone|terracotta|calcite|quartz_block|smooth_quartz|prismarine|prismarine_bricks|nether_bricks|red_nether_bricks|end_stone_bricks)$/
+
+function lowestStoneShare(build: EvaluatedBuild): number | null {
+  const [sx, , sz] = build.size
+  let total = 0, stone = 0
+  for (const y of [0, 1]) {
+    if (y >= build.size[1]) break
+    for (let z = 0; z < sz; z += 1) for (let x = 0; x < sx; x += 1) {
+      const value = build.cells[index(build.size, x, y, z)]
+      if (!value) continue
+      total += 1
+      const name = build.states[value - 1].id.split(':')[1]
+      if (PLINTH.test(name)) stone += 1
+    }
+  }
+  return total === 0 ? null : stone / total
+}
+
+/**
+ * Windows that do not share a height band with at least one other window. A single
+ * glass block on a facade is the most common "looks wrong but hard to name" tell, so
+ * it gets its own warning rather than being folded into FLAT_WALL.
+ */
+function strayWindowCount(build: EvaluatedBuild): number {
+  const [sx, sy, sz] = build.size
+  const isGlass = (x: number, y: number, z: number) => {
+    if (!inBounds(build.size, x, y, z)) return false
+    const value = build.cells[index(build.size, x, y, z)]
+    return value !== 0 && /^(glass|glass_pane|tinted_glass)$/.test(build.states[value - 1].id.split(':')[1])
+  }
+  const exposed = (x: number, y: number, z: number, dx: number, dz: number) =>
+    !inBounds(build.size, x + dx, y, z + dz) || build.cells[index(build.size, x + dx, y, z + dz)] === 0
+  // One "window" is a 2-D connected blob of glass on one facade, so a 2×2 window is
+  // one window and a 1×2 arrow slit is one window. Counting blocks would call every
+  // multi-block window a stray.
+  const windows = new Map<string, Array<{ bottom: number }>>()
+  const visited = new Set<string>()
+  for (let z = 0; z < sz; z += 1) for (let x = 0; x < sx; x += 1) for (let y = 0; y < sy; y += 1) {
+    if (!isGlass(x, y, z)) continue
+    const plane = exposed(x, y, z, 0, 1) || exposed(x, y, z, 0, -1) ? 'z' : exposed(x, y, z, 1, 0) || exposed(x, y, z, -1, 0) ? 'x' : null
+    if (!plane) continue
+    const fixed = plane === 'z' ? z : x
+    // Flood the blob in the facade plane. `u` is the in-plane horizontal axis, so
+    // for an x-facing wall it is z — using x here would test the wrong cell and
+    // split one window into two blobs.
+    const world = (u: number, v: number): [number, number, number] => plane === 'z' ? [u, v, fixed] : [fixed, v, u]
+    const mark = (u: number, v: number) => `${plane}:${fixed}:${world(u, v).join(',')}`
+    const seedU = plane === 'z' ? x : z
+    if (visited.has(mark(seedU, y))) continue
+    const stack: Array<[number, number]> = [[seedU, y]]
+    let bottom = y
+    while (stack.length) {
+      const [u, v] = stack.pop()!
+      if (visited.has(mark(u, v))) continue
+      const cell = world(u, v)
+      if (!isGlass(cell[0], cell[1], cell[2])) continue
+      visited.add(mark(u, v))
+      bottom = Math.min(bottom, v)
+      stack.push([u + 1, v], [u - 1, v], [u, v + 1], [u, v - 1])
+    }
+    windows.set(`${plane}:${fixed}`, [...(windows.get(`${plane}:${fixed}`) ?? []), { bottom }])
+  }
+  // The defect is a near miss: two windows on one facade whose bottoms differ by
+  // 1–2 blocks. Storeys apart is intentional; a lone arrow slit per face is a
+  // design choice, so a facade with a single window is never flagged.
+  let stray = 0
+  for (const list of windows.values()) {
+    if (list.length < 2) continue
+    for (const window of list) {
+      if (list.some(other => other !== window && Math.abs(other.bottom - window.bottom) > 0 && Math.abs(other.bottom - window.bottom) <= 2)) stray += 1
+    }
+  }
+  return stray
 }
 
 function findFlatWall(build: EvaluatedBuild): { width: number; height: number } | null {
   const [sx, sy, sz] = build.size
   let best: { width: number; height: number } | null = null
+  // Only faces that look at *outside* air count. A hollow shell has an inner surface
+  // too, and a pilaster on the outside cannot break it — flagging it would make the
+  // warning impossible to clear without filling the building in.
+  const outside = outsideAir(build)
   // Vertical planes: x-facing and z-facing.
   for (const plane of ['x', 'z'] as const) {
     const slices = plane === 'x' ? sx : sz
@@ -799,9 +1013,13 @@ function findFlatWall(build: EvaluatedBuild): { width: number; height: number } 
           const nx = plane === 'x' ? x + dir : x
           const nz = plane === 'x' ? z : z + dir
           if (!inBounds(build.size, nx, y, nz) || build.cells[index(build.size, nx, y, nz)] !== 0) continue
+          if (!outside[index(build.size, nx, y, nz)]) continue
           mask[y * uSize + u] = value
         }
-        // Largest all-same rectangle per run of identical values (greedy, row by row).
+        // Largest all-same rectangle (greedy, row by row). The width scan must also
+        // match the *block*, not just the column height: a pilaster or belt course
+        // is the fix this warning asks for, so treating it as part of the same
+        // rectangle would keep the warning alive no matter what the Agent does.
         const heights = new Int32Array(uSize)
         for (let y = 0; y < sy; y += 1) {
           for (let u = 0; u < uSize; u += 1) {
@@ -812,8 +1030,9 @@ function findFlatWall(build: EvaluatedBuild): { width: number; height: number } 
           for (let u = 0; u < uSize; u += 1) {
             const height = heights[u]
             if (height < 3) continue
+            const value = mask[y * uSize + u]
             let width = 1
-            while (u + width < uSize && heights[u + width] >= height) width += 1
+            while (u + width < uSize && heights[u + width] >= height && mask[y * uSize + u + width] === value) width += 1
             if (width >= 4 && (!best || width * height > best.width * best.height)) best = { width, height }
           }
         }

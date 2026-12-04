@@ -9,7 +9,11 @@ import {
 } from '../../packages/modcrafting-core/src/build-spec.ts'
 import { blockTableFromIndex, buildToStructureNbt, readStructureNbt, structureToBuild } from '../../packages/modcrafting-core/src/structure-nbt.ts'
 import { buildWorkspace } from '../../packages/modcrafting-core/src/build-workspace.ts'
+import { GENERATOR_NAMES } from '../../packages/modcrafting-core/src/build-generators.ts'
 import { createRuntimePaths, ensureRuntimePaths } from '../../packages/modcrafting-core/src/node.ts'
+
+/** `generate`/`template` need runtime paths only for the texture cache, so one throwaway root is enough. */
+const workspacePaths = createRuntimePaths(path.join(os.tmpdir(), 'modcrafting-build-generate'))
 
 function spec(overrides: Partial<Record<string, unknown>> = {}): BuildSpec {
   const parsed = buildSpecSchema.parse({
@@ -334,4 +338,87 @@ test('Preview an existing structure file on disk', () => {
     assert.equal((value.preview as { view: string }).view, 'front')
     assert.match(String(value.image), /^data:image\/png;base64,/)
   } finally { f.cleanup() }
+})
+
+// ---------------------------------------------------------------------------
+// Generators and the design guide
+// ---------------------------------------------------------------------------
+
+test('Every generator produces a valid, clean, deterministic spec', () => {
+  for (const generator of GENERATOR_NAMES) {
+    const first = buildWorkspace(workspacePaths, { action: 'generate', generator: { generator } as never }) as { ok: boolean; spec: unknown }
+    assert.equal(first.ok, true, generator)
+    const parsed = buildSpecSchema.parse(first.spec)
+    const build = evaluateBuild(parsed)
+    assert.ok(build.blockCount > 0, `${generator} should place blocks`)
+    // A generated build is the reference for "acceptable": if a generator trips a
+    // design warning, the warning is wrong or the generator is.
+    assert.deepEqual(lintBuild(parsed, build).map(warning => warning.code), [], `${generator} must lint clean`)
+    const second = buildWorkspace(workspacePaths, { action: 'generate', generator: { generator } as never }) as { spec: unknown }
+    assert.deepEqual(second.spec, first.spec, `${generator} must be deterministic`)
+  }
+})
+
+test('Generators accept parameters and reject values outside their range', () => {
+  const cottage = buildWorkspace(workspacePaths, { action: 'generate', generator: { generator: 'cottage', width: 15, depth: 11, storeys: 2, style: 'classic', roof: 'hip' } }) as { spec: { size: number[]; palette: Record<string, string> } }
+  assert.ok(cottage.spec.size[0] > 11)
+  assert.equal(cottage.spec.palette.a, 'stone_bricks')
+  assert.throws(() => buildWorkspace(workspacePaths, { action: 'generate', generator: { generator: 'cottage', width: 2 } }), (error: unknown) => (error as { name?: string }).name === 'ZodError')
+  assert.throws(() => buildWorkspace(workspacePaths, { action: 'generate', generator: { generator: 'tower', storeys: 99 } }), (error: unknown) => (error as { name?: string }).name === 'ZodError')
+})
+
+test('Template advertises the generators and the design guide', () => {
+  const value = buildWorkspace(workspacePaths, { action: 'template' }) as { generators: Array<{ generator: string }>; guide: { order: string[]; rules: string[] } }
+  assert.deepEqual(value.generators.map(entry => entry.generator).sort(), [...GENERATOR_NAMES].sort())
+  assert.ok(value.guide.order.length >= 5)
+  assert.ok(value.guide.rules.length >= 5)
+})
+
+test('Design lint catches proportions but leaves fragments alone', () => {
+  // Walls with no plinth and a shallow roof: two of the new proportion rules.
+  const bad = spec({
+    size: [9, 12, 9],
+    palette: { b: 'oak_planks', r: 'oak_stairs' },
+    ops: [
+      { op: 'box', from: [0, 0, 0], to: [8, 5, 8], block: 'b', hollow: true },
+      { op: 'box', from: [0, 5, 0], to: [8, 5, 8], block: 'b' },
+      { op: 'roof', from: [0, 5, 0], to: [8, 5, 8], style: 'gable', block: 'r', overhang: 0 }
+    ]
+  })
+  const codes = lintBuild(bad, evaluateBuild(bad)).map(warning => warning.code)
+  assert.ok(codes.includes('NO_PLINTH'), codes.join(','))
+  // A roof fragment that sits above y=0 is not "floating": it is waiting to be merged.
+  const fragment = spec({
+    size: [9, 12, 9],
+    palette: { e: 'oak_planks', r: 'oak_stairs' },
+    ops: [
+      { op: 'box', from: [0, 6, 0], to: [8, 6, 8], block: 'e' },
+      { op: 'roof', from: [0, 6, 0], to: [8, 6, 8], style: 'gable', block: 'r', overhang: 0 }
+    ]
+  })
+  assert.equal(lintBuild(fragment, evaluateBuild(fragment)).some(warning => warning.code === 'FLOATING'), false)
+})
+
+test('A pilaster breaks the flat-wall rectangle', () => {
+  const bare = spec({
+    size: [11, 6, 11],
+    palette: { a: 'stone_bricks' },
+    ops: [{ op: 'box', from: [1, 0, 1], to: [9, 5, 9], block: 'a', hollow: true }]
+  })
+  assert.ok(lintBuild(bare, evaluateBuild(bare)).some(warning => warning.code === 'FLAT_WALL'))
+  // The lint reports the largest bare face, so the fix has to break every face —
+  // that is exactly what "四面加柱" means. Before the block-type check in the width
+  // scan, a pilaster did not count as relief and the warning was unfixable.
+  const braced = spec({
+    size: [11, 6, 11],
+    palette: { a: 'stone_bricks', c: 'oak_log[axis=y]' },
+    ops: [
+      { op: 'box', from: [1, 0, 1], to: [9, 5, 9], block: 'a', hollow: true },
+      // Two bays per face, protruding one block: each remaining bare panel is
+      // 2–3 wide, below the 24-block threshold.
+      ...[[0, 3], [0, 6], [10, 3], [10, 6]].map(([x, z]) => ({ op: 'box', from: [x, 0, z], to: [x, 5, z], block: 'c' })),
+      ...[[3, 0], [6, 0], [3, 10], [6, 10]].map(([x, z]) => ({ op: 'box', from: [x, 0, z], to: [x, 5, z], block: 'c' }))
+    ]
+  })
+  assert.equal(lintBuild(braced, evaluateBuild(braced)).some(warning => warning.code === 'FLAT_WALL'), false)
 })

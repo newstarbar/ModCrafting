@@ -166,7 +166,7 @@ description: Use first to plan a new or changed Minecraft mod or modpack before 
 
 流程：
 
-1. **离线写结构（不需要开游戏）**：`fabric_build_workspace` 的 `template` 拿示例和 schema，然后写一份 BuildSpec（palette + ops），依次 `validate`（schema、方块状态、设计提示）、`preview`（iso/top/front/side/sheet PNG）、`save`（写入 `.modcrafting/builds/<buildId>/`，返回 `structurePath`）。同一 spec 编译出的 NBT 字节完全一致，所以 revision 有意义。
+1. **离线写结构（不需要开游戏）**：`fabric_build_workspace` 先用 `generate` 挑一个生成器（cottage / tower / cone / wall / arch / roof），拿到的是一份带台基、墙角柱、对齐窗户和正确屋顶坡度的完整 BuildSpec，再调参数（尺寸、层数、材质风格、屋顶）和 ops；不要从空白 JSON 硬写。然后依次 `validate`（schema、方块状态、设计提示，每条都带改法）、`preview`（iso/top/front/side/sheet PNG）、`save`（写入 `.modcrafting/builds/<buildId>/`，返回 `structurePath`）。设计提示清零再交付。同一 spec 编译出的 NBT 字节完全一致，所以 revision 有意义。
 2. 游戏进入测试世界（`canRunTests=true`）后，`minecraft_build_studio` 的 `open` 开工位：
    - 导入刚保存的结构：传 `buildId` + 上一步的绝对 `structurePath`。
    - 从零新建空白工位：传 `buildId` + `size: [x, y, z]`（单轴 1–192）。

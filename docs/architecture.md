@@ -57,8 +57,8 @@ DSL 随 content 对象走 `.modcrafting/content/` 的 revision / 冲突检查 / 
 
 宿主 Agent 通过 `fabric_build_workspace` 写紧凑的 BuildSpec（调色板 + `box`/`line`/`cylinder`/`sphere`/`dome`/`roof`/`carve`/`layers`/`blocks`/`replace`/`mirror`），Core 在不开游戏的情况下确定性编译为原版结构 NBT：
 
-1. `template` 返回示例、JSON Schema 与上限，不需要工程。
-2. `validate` 依次做 schema、方块状态（有 minecraft-data 时）与设计检查（平墙、缺屋顶、悬空、无支撑方块、调色板噪声）。
+1. `generate` 用参数化生成器（cottage / tower / cone / wall / arch / roof）直接产出一份完整 spec；生成器只拼 `BuildOp`，所以产物可读、可改、可继续接手工操作。`template` 返回示例、JSON Schema、上限、生成器清单与设计指南（`build-guide.ts`），都不需要工程。
+2. `validate` 依次做 schema、方块状态（有 minecraft-data 时）与设计检查：机械问题（缺屋顶、平墙、悬空、无支撑、调色板噪声）与比例问题（无台基、屋顶过平、层高不足、窗户错位）。平墙只统计朝向外部空气的面，柱梁一凸出提示就消失。
 3. `compile` / `preview` 生成未压缩 NBT 与 sha256，或渲染 iso/top/front/side/sheet PNG；预览用本地客户端纹理缓存取色，缺纹理时退化为按方块名推断的颜色。
 4. `save` 把 `spec.json` 与 `structure.nbt` 原子写入 `.modcrafting/builds/<buildId>/`，返回 `structurePath`；再次保存必须带上次的 `expectedRevision`。
 
