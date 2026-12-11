@@ -1,0 +1,272 @@
+.bd-root {
+  position: absolute;
+  inset: 0;
+  color: #e9f1fa;
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* -------------------------------- top bar -------------------------------- */
+.bd-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 0 36px;
+  border-bottom: 1px solid rgba(127, 230, 255, 0.14);
+  background: linear-gradient(180deg, rgba(6, 10, 16, 0.95), rgba(6, 10, 16, 0.15));
+  z-index: 12;
+}
+
+.bd-logo {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #041018;
+  background: linear-gradient(135deg, #bdf4ff, #3d8fd6);
+  box-shadow: 0 0 18px rgba(77, 159, 255, 0.4);
+}
+
+.bd-brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.bd-brand b {
+  font-size: 14px;
+  letter-spacing: 1px;
+}
+
+.bd-brand span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 2px;
+  color: #587084;
+}
+
+.bd-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 16px;
+  font-size: 11px;
+  color: #71879a;
+}
+
+.bd-crumbs i {
+  font-style: normal;
+  color: #354b5c;
+}
+
+.bd-crumbs .hot {
+  color: #8fe4ff;
+}
+
+.bd-top-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bd-chip {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 1px;
+  color: #8ba4b7;
+  border: 1px solid #1f313f;
+  border-radius: 4px;
+  padding: 5px 9px;
+}
+
+.bd-chip.hot {
+  color: #bdf4ff;
+  border-color: rgba(127, 230, 255, 0.45);
+  background: rgba(77, 159, 255, 0.1);
+  box-shadow: 0 0 16px rgba(77, 159, 255, 0.14);
+}
+
+/* ------------------------------ right edge ------------------------------- */
+.bd-edge {
+  position: absolute;
+  right: 26px;
+  top: 210px;
+  height: 440px;
+  width: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  z-index: 11;
+}
+
+.bd-edge span {
+  writing-mode: vertical-rl;
+  font-size: 10px;
+  letter-spacing: 3px;
+  color: #7391a5;
+}
+
+.bd-edge i {
+  flex: 1;
+  width: 1px;
+  background: linear-gradient(180deg, rgba(127, 230, 255, 0.1), rgba(127, 230, 255, 0.8), rgba(127, 230, 255, 0.1));
+  box-shadow: 0 0 14px rgba(127, 230, 255, 0.5);
+}
+
+.bd-edge b {
+  writing-mode: vertical-rl;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9px;
+  letter-spacing: 2.5px;
+  color: #8fe4ff;
+}
+
+/* --------------------------------- log ----------------------------------- */
+.bd-log {
+  position: absolute;
+  left: 36px;
+  bottom: 104px;
+  width: 308px;
+  padding: 13px 15px;
+  border: 1px solid #1e303e;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(9, 16, 23, 0.9), rgba(6, 10, 15, 0.9));
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.45);
+  z-index: 12;
+}
+
+.bd-log-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-bottom: 8px;
+  margin-bottom: 7px;
+  border-bottom: 1px solid #1a2a37;
+  font-size: 10.5px;
+  color: #a7c1d2;
+}
+
+.bd-log-head small {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 1.4px;
+  color: #526b7c;
+}
+
+.bd-log-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9.5px;
+}
+
+.bd-log-line i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-size: 8px;
+  color: #052018;
+  background: #6ee06e;
+}
+
+.bd-log-line .tag {
+  color: #8fe4ff;
+  letter-spacing: 1px;
+}
+
+.bd-log-line .text {
+  color: #8ba4b7;
+}
+
+/* -------------------------------- speed ---------------------------------- */
+.bd-speed {
+  position: absolute;
+  inset: -10% -5%;
+  z-index: 9;
+  overflow: hidden;
+}
+
+.bd-speed span {
+  position: absolute;
+  height: 2px;
+  transform: skewX(-24deg);
+  background: linear-gradient(90deg, rgba(143, 228, 255, 0), rgba(143, 228, 255, 0.75));
+  box-shadow: 0 0 10px rgba(127, 230, 255, 0.4);
+}
+
+/* -------------------------------- footer --------------------------------- */
+.bd-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 94px;
+  text-align: center;
+  font-size: 23px;
+  letter-spacing: 2.4px;
+  color: #f0f8ff;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9);
+  z-index: 11;
+}
+
+.bd-foot {
+  position: absolute;
+  left: 36px;
+  right: 36px;
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.8px;
+  color: #546c7c;
+  z-index: 11;
+}
+
+.bd-foot .tag {
+  color: #8fe4ff;
+  border: 1px solid rgba(127, 230, 255, 0.35);
+  background: rgba(77, 159, 255, 0.08);
+  border-radius: 4px;
+  padding: 4px 7px;
+  font-size: 8px;
+  letter-spacing: 1.2px;
+}
+
+.bd-foot .spacer {
+  flex: 1;
+}
+
+/* -------------------------------- flashes -------------------------------- */
+.bd-flash {
+  position: absolute;
+  inset: 0;
+  background: #d6f8ff;
+  mix-blend-mode: screen;
+  z-index: 30;
+}
+
+.bd-white {
+  position: absolute;
+  inset: 0;
+  background: #f4fbff;
+  z-index: 32;
+}

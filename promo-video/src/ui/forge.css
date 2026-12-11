@@ -1,0 +1,703 @@
+.fg-root {
+  position: absolute;
+  inset: 0;
+  color: #eef0f7;
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  pointer-events: none;
+}
+
+/* ------------------------------- top bar ------------------------------- */
+.fg-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 36px;
+  border-bottom: 1px solid rgba(255, 207, 92, 0.14);
+  background: linear-gradient(180deg, rgba(9, 8, 11, 0.95), rgba(9, 8, 11, 0.25));
+  z-index: 12;
+}
+
+.fg-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #1a1003;
+  background: linear-gradient(135deg, #ffe6a6, #ffb52e);
+  box-shadow: 0 0 20px rgba(255, 190, 60, 0.45);
+}
+
+.fg-brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.fg-brand b {
+  font-size: 15px;
+  letter-spacing: 1px;
+}
+
+.fg-brand span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 2.2px;
+  color: #7a6a50;
+}
+
+.fg-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: 18px;
+  font-size: 11.5px;
+  color: #857a6a;
+}
+
+.fg-crumbs i {
+  font-style: normal;
+  color: #4a4134;
+}
+
+.fg-crumbs .hot {
+  color: #ffd27a;
+}
+
+.fg-top-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.fg-live {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  color: #a29483;
+}
+
+.fg-live i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6ee06e;
+  box-shadow: 0 0 10px #6ee06e;
+}
+
+.fg-chip {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  color: #a3988a;
+  border: 1px solid #352f27;
+  border-radius: 4px;
+  padding: 5px 9px;
+}
+
+.fg-chip.hot {
+  color: #ffe1a6;
+  border-color: rgba(255, 207, 92, 0.45);
+  background: rgba(255, 190, 60, 0.09);
+}
+
+.fg-chip.gold {
+  color: #ffd8a1;
+  border-color: rgba(255, 176, 60, 0.35);
+  background: rgba(255, 176, 60, 0.07);
+}
+
+/* ------------------------------- panels -------------------------------- */
+.fg-recipe,
+.fg-stats {
+  position: absolute;
+  top: 88px;
+  width: 336px;
+  padding: 16px;
+  border: 1px solid #2e2921;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(17, 15, 12, 0.93), rgba(10, 9, 8, 0.92));
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.5);
+  z-index: 10;
+}
+
+.fg-recipe {
+  left: 36px;
+}
+
+.fg-stats {
+  right: 36px;
+  width: 326px;
+}
+
+.fg-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-bottom: 11px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #2a251e;
+}
+
+.fg-card-head b {
+  font-size: 14px;
+  letter-spacing: 1px;
+}
+
+.fg-card-head span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 1.4px;
+  color: #6f6352;
+}
+
+.fg-recipe-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: #2a241c;
+  overflow: hidden;
+}
+
+.fg-recipe-progress span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #b97a12, #ffd27a);
+  box-shadow: 0 0 12px rgba(255, 190, 60, 0.5);
+}
+
+.fg-recipe-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 8px 0 12px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9px;
+  letter-spacing: 0.6px;
+  color: #8c7d68;
+}
+
+.fg-recipe-meta b {
+  color: #ffd27a;
+  font-weight: 500;
+}
+
+/* -------------------------------- items -------------------------------- */
+.fg-items {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.fg-item {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  grid-template-rows: auto 3px;
+  column-gap: 10px;
+  row-gap: 0;
+  align-items: center;
+  padding: 8px 9px 9px;
+  border-radius: 6px;
+  border: 1px solid #282319;
+  background: rgba(255, 255, 255, 0.014);
+  transition: none;
+}
+
+.fg-item.active {
+  border-color: rgba(255, 207, 92, 0.4);
+  background: linear-gradient(90deg, rgba(255, 190, 60, 0.11), rgba(255, 190, 60, 0.02));
+}
+
+.fg-item.done {
+  border-color: rgba(127, 230, 255, 0.2);
+  background: linear-gradient(90deg, rgba(77, 159, 255, 0.07), rgba(77, 159, 255, 0.01));
+}
+
+.fg-item-icon {
+  grid-row: 1 / span 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6d6151;
+  border: 1px solid #332d23;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.fg-item.active .fg-item-icon {
+  color: #ffe1a6;
+  border-color: rgba(255, 207, 92, 0.45);
+  background: rgba(255, 190, 60, 0.12);
+  box-shadow: 0 0 18px rgba(255, 190, 60, 0.12);
+}
+
+.fg-item.done .fg-item-icon {
+  color: #bdf4ff;
+  border-color: rgba(127, 230, 255, 0.35);
+  background: rgba(77, 159, 255, 0.1);
+}
+
+.fg-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+}
+
+.fg-item-text b {
+  font-size: 12px;
+  font-weight: 500;
+  color: #cfc5b4;
+}
+
+.fg-item.active .fg-item-text b {
+  color: #fff0cf;
+}
+
+.fg-item.done .fg-item-text b {
+  color: #e4f6ff;
+}
+
+.fg-item-text span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 0.5px;
+  color: #776b59;
+}
+
+.fg-item-state {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 0.5px;
+  color: #5e5446;
+  align-self: start;
+  padding-top: 2px;
+}
+
+.fg-item.active .fg-item-state {
+  color: #ffd27a;
+}
+
+.fg-item.done .fg-item-state {
+  color: #8fe4ff;
+}
+
+.fg-item-bar {
+  grid-column: 2 / span 2;
+  height: 3px;
+  border-radius: 2px;
+  background: #26211a;
+  overflow: hidden;
+}
+
+.fg-item-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #c07d14, #ffe1a6);
+}
+
+.fg-item.done .fg-item-bar span {
+  background: linear-gradient(90deg, #3d8fd6, #bdf4ff);
+}
+
+/* ------------------------------ materials ------------------------------ */
+.fg-materials {
+  margin-top: 13px;
+  padding-top: 11px;
+  border-top: 1px solid #2a251e;
+}
+
+.fg-materials-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+  font-size: 10.5px;
+  color: #9d907d;
+}
+
+.fg-materials-head small {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 1.2px;
+  color: #605646;
+}
+
+.fg-material {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 3px 0;
+  font-size: 10.5px;
+  color: #a99c88;
+}
+
+.fg-material i {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+}
+
+.fg-material b {
+  margin-left: auto;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: #cfc3ac;
+}
+
+/* ------------------------------- defense ------------------------------- */
+.fg-defense {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 4px 0 12px;
+}
+
+.fg-defense-num {
+  display: block;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 46px;
+  font-weight: 600;
+  line-height: 0.9;
+  color: #ffe1a6;
+  text-shadow: 0 0 26px rgba(255, 190, 60, 0.35);
+}
+
+.fg-defense-label {
+  display: block;
+  margin-top: 7px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 1.4px;
+  color: #7a6b56;
+}
+
+.fg-defense-bars {
+  display: flex;
+  gap: 3px;
+  padding-bottom: 6px;
+}
+
+.fg-defense-bars i {
+  width: 7px;
+  height: 19px;
+  border-radius: 2px;
+  background: #292319;
+}
+
+.fg-defense-bars i.on {
+  background: linear-gradient(180deg, #ffe1a6, #d08d18);
+  box-shadow: 0 0 8px rgba(255, 190, 60, 0.45);
+}
+
+.fg-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.fg-stat-grid div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 8px;
+  border: 1px solid #2a251e;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.fg-stat-grid span {
+  font-size: 8.5px;
+  color: #7c705e;
+}
+
+.fg-stat-grid b {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #d8cebc;
+}
+
+.fg-stat-grid b.good {
+  color: #8fe4ff;
+}
+
+.fg-enchants {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.fg-enchant {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid #262119;
+  font-size: 10.5px;
+  color: #b7ab97;
+}
+
+.fg-enchant i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #c18df2;
+  box-shadow: 0 0 8px #a855f7;
+}
+
+.fg-enchant b {
+  margin-left: auto;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: #d9c4ff;
+}
+
+.fg-slots {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.fg-slot {
+  width: 44px;
+  height: 44px;
+  border-radius: 5px;
+  border: 1px solid #2b261d;
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4e4639;
+}
+
+.fg-slot.filled {
+  color: #c8f8ff;
+  border-color: rgba(127, 230, 255, 0.4);
+  background: rgba(77, 159, 255, 0.09);
+  box-shadow: 0 0 16px rgba(127, 230, 255, 0.08);
+}
+
+.fg-apply {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid #3a3225;
+  font-size: 11.5px;
+  letter-spacing: 1px;
+  color: #9a8d78;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.fg-apply span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 1px;
+  color: #6d6250;
+}
+
+.fg-apply.ready {
+  border-color: rgba(127, 230, 255, 0.45);
+  color: #d6f8ff;
+  background: linear-gradient(90deg, rgba(38, 119, 166, 0.25), rgba(20, 60, 90, 0.16));
+  box-shadow: 0 0 24px rgba(77, 159, 255, 0.12);
+}
+
+.fg-apply.ready span {
+  color: #8fe4ff;
+}
+
+.fg-apply-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 0.5px;
+  color: #5b5244;
+}
+
+/* -------------------------------- exit --------------------------------- */
+.fg-exit {
+  position: absolute;
+  right: 36px;
+  top: 556px;
+  width: 326px;
+  padding: 18px 18px 15px;
+  border: 1px solid rgba(127, 230, 255, 0.4);
+  border-radius: 9px;
+  background: linear-gradient(160deg, rgba(10, 24, 33, 0.96), rgba(7, 11, 16, 0.96));
+  box-shadow: 0 28px 66px rgba(0, 0, 0, 0.55), 0 0 50px rgba(77, 159, 255, 0.1);
+  z-index: 18;
+}
+
+.fg-exit-kicker {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 2px;
+  color: #8fe4ff;
+}
+
+.fg-exit b {
+  display: block;
+  margin-top: 8px;
+  font-size: 23px;
+  letter-spacing: 7px;
+  color: #eafcff;
+}
+
+.fg-exit p {
+  margin: 7px 0 14px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #87a3b5;
+}
+
+.fg-exit-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 13px;
+  border-radius: 6px;
+  border: 1px solid rgba(127, 230, 255, 0.5);
+  background: rgba(77, 159, 255, 0.14);
+  font-size: 12.5px;
+  letter-spacing: 1.6px;
+  color: #d6f8ff;
+}
+
+.fg-exit-btn i {
+  font-style: normal;
+  font-size: 17px;
+}
+
+.fg-exit-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 11px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 0.7px;
+  color: #5d7686;
+}
+
+/* ------------------------------- footer -------------------------------- */
+.fg-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 92px;
+  text-align: center;
+  font-size: 23px;
+  letter-spacing: 2.4px;
+  color: #fdf4e3;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9);
+  z-index: 11;
+}
+
+.fg-code {
+  position: absolute;
+  left: 36px;
+  bottom: 30px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  z-index: 11;
+}
+
+.fg-code .tag {
+  font-size: 9px;
+  letter-spacing: 1.4px;
+  color: #ffd27a;
+  border: 1px solid rgba(255, 207, 92, 0.4);
+  background: rgba(255, 190, 60, 0.1);
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+
+.fg-code .line {
+  font-size: 11px;
+  color: #93866f;
+}
+
+.fg-modes {
+  position: absolute;
+  right: 36px;
+  bottom: 30px;
+  display: flex;
+  gap: 7px;
+  z-index: 11;
+}
+
+.fg-modes span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 1px;
+  color: #6a6051;
+  border: 1px solid #2a251e;
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+
+.fg-modes span.hot {
+  color: #ffe1a6;
+  border-color: rgba(255, 207, 92, 0.4);
+  background: rgba(255, 190, 60, 0.09);
+}
+
+.fg-scan {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent 0px,
+    transparent 3px,
+    rgba(255, 214, 130, 0.025) 3px,
+    rgba(255, 214, 130, 0.025) 4px
+  );
+  z-index: 9;
+}
+
+.fg-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff6e2;
+  mix-blend-mode: screen;
+  z-index: 30;
+}
+
+/* --------------------------- responsive frame -------------------------- */
+@media (max-width: 1500px) {
+  .fg-recipe {
+    width: 300px;
+  }
+  .fg-stats {
+    width: 290px;
+  }
+  .fg-exit {
+    width: 290px;
+  }
+}

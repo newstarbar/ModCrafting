@@ -1,0 +1,858 @@
+.dg-root {
+  position: absolute;
+  inset: 0;
+  color: #e8eef8;
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  pointer-events: none;
+}
+
+.dg-hud {
+  position: absolute;
+  inset: 0;
+}
+
+.dg-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 36px;
+  border-bottom: 1px solid rgba(192, 132, 252, 0.16);
+  background: linear-gradient(180deg, rgba(7, 9, 15, 0.94), rgba(7, 9, 15, 0.2));
+  z-index: 12;
+}
+
+.dg-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #12061f;
+  background: linear-gradient(135deg, #e0b3ff, #a855f7);
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.45);
+}
+
+.dg-brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.dg-brand b {
+  font-size: 15px;
+  letter-spacing: 1px;
+}
+
+.dg-brand span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9px;
+  letter-spacing: 2.2px;
+  color: #6d5d80;
+}
+
+.dg-crumbs {
+  margin-left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11.5px;
+  color: #7e718f;
+}
+
+.dg-crumbs i {
+  font-style: normal;
+  color: #3f354d;
+}
+
+.dg-crumbs .hot {
+  color: #d8b4fe;
+}
+
+.dg-top-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dg-live {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  color: #9bb0c6;
+}
+
+.dg-live i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6ee06e;
+  box-shadow: 0 0 10px #6ee06e;
+  animation: none;
+}
+
+.dg-chip {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9.5px;
+  letter-spacing: 1px;
+  color: #93a6bb;
+  border: 1px solid #2a2238;
+  border-radius: 4px;
+  padding: 5px 9px;
+}
+
+.dg-chip.hot {
+  color: #e2c4ff;
+  border-color: rgba(192, 132, 252, 0.5);
+  background: rgba(168, 85, 247, 0.1);
+}
+
+.dg-chip.danger {
+  color: #ff97a1;
+  border-color: rgba(255, 93, 108, 0.55);
+  background: rgba(255, 60, 80, 0.12);
+  box-shadow: 0 0 18px rgba(255, 60, 80, 0.18);
+}
+
+/* ---------------- side panels ---------------- */
+.dg-species,
+.dg-params {
+  position: absolute;
+  top: 88px;
+  width: 300px;
+  padding: 16px;
+  border: 1px solid #292036;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(15, 12, 21, 0.92), rgba(9, 8, 13, 0.9));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  z-index: 10;
+}
+
+.dg-species {
+  left: 36px;
+}
+
+.dg-params {
+  right: 36px;
+  width: 310px;
+}
+
+.dg-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-bottom: 11px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #241c30;
+}
+
+.dg-card-head b {
+  font-size: 14px;
+  letter-spacing: 1px;
+}
+
+.dg-card-head span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 1.5px;
+  color: #5f5273;
+}
+
+.dg-spec {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+}
+
+.dg-spec.active {
+  border-color: rgba(192, 132, 252, 0.35);
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.14), rgba(168, 85, 247, 0.03));
+}
+
+.dg-spec-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(168, 85, 247, 0.1);
+  border: 1px solid rgba(192, 132, 252, 0.3);
+}
+
+.dg-spec-icon.dim {
+  opacity: 0.35;
+  filter: grayscale(0.7);
+}
+
+.dg-spec-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.dg-spec-name b {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #d6c6e8;
+}
+
+.dg-spec.active .dg-spec-name b {
+  color: #f2e4ff;
+}
+
+.dg-spec-name span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 0.8px;
+  color: #61546f;
+}
+
+.dg-spec em {
+  margin-left: auto;
+  font-style: normal;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 0.8px;
+  color: #d8b4fe;
+  border: 1px solid rgba(192, 132, 252, 0.35);
+  border-radius: 3px;
+  padding: 2px 5px;
+}
+
+.dg-spec-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid #241c30;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9px;
+  color: #5f5273;
+}
+
+.dg-spec-foot b {
+  color: #8ee6a1;
+  font-weight: 500;
+}
+
+/* ---------------- sliders ---------------- */
+.dg-slider {
+  margin-bottom: 14px;
+}
+
+.dg-slider-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 7px;
+}
+
+.dg-slider-label .l {
+  font-size: 12px;
+  color: #d4c4e6;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.dg-slider-label .l em {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-style: normal;
+  font-size: 8px;
+  letter-spacing: 1.2px;
+  color: #665877;
+}
+
+.dg-slider-label .v {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 13px;
+  color: #e9d5ff;
+}
+
+.dg-slider.danger .v {
+  color: #ff8b96;
+}
+
+.dg-track {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: #241c30;
+  overflow: visible;
+}
+
+.dg-track-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #7c3aed, #d8b4fe);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.4);
+}
+
+.dg-slider.danger .dg-track-fill {
+  background: linear-gradient(90deg, #b91c1c, #ff5d6c);
+  box-shadow: 0 0 12px rgba(255, 60, 80, 0.4);
+}
+
+.dg-track-knob {
+  position: absolute;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #f3e8ff;
+  border: 2px solid #a855f7;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 12px rgba(192, 132, 252, 0.55);
+}
+
+.dg-slider.danger .dg-track-knob {
+  background: #ffe1e4;
+  border-color: #ff5d6c;
+  box-shadow: 0 0 12px rgba(255, 60, 80, 0.6);
+}
+
+.dg-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 16px 0;
+}
+
+.dg-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid #241c30;
+}
+
+.dg-stats span {
+  font-size: 9px;
+  color: #6f607e;
+}
+
+.dg-stats b {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: #cbb8df;
+}
+
+.dg-spawn {
+  height: 34px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  letter-spacing: 1.5px;
+  color: #f3e8ff;
+  background: linear-gradient(90deg, #7c3aed, #a855f7);
+  box-shadow: 0 0 24px rgba(168, 85, 247, 0.28);
+}
+
+.dg-spawn.danger {
+  background: linear-gradient(90deg, #991b1b, #ef4444);
+  box-shadow: 0 0 26px rgba(239, 68, 68, 0.35);
+  color: #ffecee;
+}
+
+.dg-warn-line {
+  margin-top: 9px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.4px;
+  color: #ff8b96;
+  text-align: center;
+}
+
+/* ---------------- pod frame ---------------- */
+.dg-pod-frame {
+  position: absolute;
+  left: 436px;
+  top: 184px;
+  width: 748px;
+  height: 604px;
+  border: 1px dashed rgba(127, 230, 255, 0.24);
+  border-radius: 16px;
+  z-index: 8;
+}
+
+.dg-pod-frame::before {
+  content: "";
+  position: absolute;
+  inset: 14px;
+  border-radius: 10px;
+  background: radial-gradient(60% 55% at 50% 45%, rgba(168, 85, 247, 0.045), transparent 70%);
+}
+
+.dg-pod-frame .corner {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border-color: rgba(192, 132, 252, 0.75);
+  border-style: solid;
+  border-width: 0;
+}
+
+.dg-pod-frame .corner.tl {
+  left: -2px;
+  top: -2px;
+  border-left-width: 2px;
+  border-top-width: 2px;
+  border-top-left-radius: 12px;
+}
+
+.dg-pod-frame .corner.tr {
+  right: -2px;
+  top: -2px;
+  border-right-width: 2px;
+  border-top-width: 2px;
+  border-top-right-radius: 12px;
+}
+
+.dg-pod-frame .corner.bl {
+  left: -2px;
+  bottom: -2px;
+  border-left-width: 2px;
+  border-bottom-width: 2px;
+  border-bottom-left-radius: 12px;
+}
+
+.dg-pod-frame .corner.br {
+  right: -2px;
+  bottom: -2px;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+  border-bottom-right-radius: 12px;
+}
+
+.dg-pod-label {
+  position: absolute;
+  left: 22px;
+  top: -12px;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 3px 10px;
+  background: rgba(8, 8, 13, 0.92);
+  border: 1px solid rgba(127, 230, 255, 0.18);
+  border-radius: 4px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 1.4px;
+  color: #6f8298;
+}
+
+.dg-pod-label b {
+  font-weight: 500;
+}
+
+.dg-pod-read {
+  position: absolute;
+  right: 20px;
+  bottom: -11px;
+  display: flex;
+  gap: 14px;
+  padding: 3px 10px;
+  background: rgba(8, 8, 13, 0.92);
+  border: 1px solid rgba(127, 230, 255, 0.18);
+  border-radius: 4px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 1.1px;
+  color: #6f8298;
+}
+
+/* ---------------- bottom ---------------- */
+.dg-code {
+  position: absolute;
+  left: 36px;
+  bottom: 30px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  z-index: 11;
+}
+
+.dg-code .tag {
+  font-size: 9px;
+  letter-spacing: 1.4px;
+  color: #c084fc;
+  border: 1px solid rgba(192, 132, 252, 0.4);
+  background: rgba(168, 85, 247, 0.12);
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+
+.dg-code .tag.danger {
+  color: #ff97a1;
+  border-color: rgba(255, 93, 108, 0.5);
+  background: rgba(255, 60, 80, 0.14);
+}
+
+.dg-code .line {
+  font-size: 11px;
+  color: #8b97a8;
+}
+
+.dg-code .line.danger {
+  color: #ff8b96;
+}
+
+.dg-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 92px;
+  text-align: center;
+  font-size: 23px;
+  letter-spacing: 2.4px;
+  color: #f2e9fb;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.85);
+  z-index: 11;
+}
+
+.dg-modes {
+  position: absolute;
+  right: 36px;
+  bottom: 30px;
+  display: flex;
+  gap: 7px;
+  z-index: 11;
+}
+
+.dg-modes span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 1px;
+  color: #6b5d7c;
+  border: 1px solid #241c30;
+  border-radius: 4px;
+  padding: 5px 8px;
+}
+
+.dg-modes span.hot {
+  color: #d8b4fe;
+  border-color: rgba(192, 132, 252, 0.4);
+  background: rgba(168, 85, 247, 0.1);
+}
+
+.dg-corners span {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: rgba(127, 230, 255, 0.28);
+  border-style: solid;
+  border-width: 0;
+  z-index: 9;
+}
+
+.dg-corners .tl {
+  left: 16px;
+  top: 78px;
+  border-left-width: 1px;
+  border-top-width: 1px;
+}
+
+.dg-corners .tr {
+  right: 16px;
+  top: 78px;
+  border-right-width: 1px;
+  border-top-width: 1px;
+}
+
+.dg-corners .bl {
+  left: 16px;
+  bottom: 16px;
+  border-left-width: 1px;
+  border-bottom-width: 1px;
+}
+
+.dg-corners .br {
+  right: 16px;
+  bottom: 16px;
+  border-right-width: 1px;
+  border-bottom-width: 1px;
+}
+
+/* ---------------- warning ---------------- */
+.dg-cracks {
+  position: absolute;
+  left: 810px;
+  top: 486px;
+  width: 0;
+  height: 0;
+  z-index: 14;
+}
+
+.dg-cracks i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.95), rgba(255, 140, 160, 0.15));
+  transform-origin: 0 50%;
+  box-shadow: 0 0 10px rgba(255, 120, 140, 0.7);
+}
+
+.dg-warning-veil {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(65% 60% at 50% 50%, transparent 55%, rgba(255, 40, 60, 0.22) 100%),
+    linear-gradient(180deg, rgba(255, 40, 60, 0.08), transparent 30%, transparent 70%, rgba(255, 40, 60, 0.1));
+  z-index: 13;
+}
+
+/* ---------------- alerts ---------------- */
+.dg-alerts {
+  position: absolute;
+  right: 36px;
+  top: 88px;
+  width: 336px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  z-index: 15;
+}
+
+.dg-alert {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 93, 108, 0.35);
+  border-left: 3px solid #ff5d6c;
+  background: rgba(28, 10, 14, 0.88);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), 0 0 30px rgba(255, 60, 80, 0.08);
+}
+
+.dg-alert > i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-weight: 700;
+  font-size: 12px;
+  color: #ffd7db;
+  background: rgba(255, 60, 80, 0.25);
+  border: 1px solid rgba(255, 93, 108, 0.5);
+}
+
+.dg-alert div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dg-alert b {
+  font-size: 12.5px;
+  letter-spacing: 0.5px;
+  color: #ffe2e5;
+}
+
+.dg-alert span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 1.1px;
+  color: #b07c84;
+}
+
+.dg-alert.calm {
+  border-color: rgba(192, 132, 252, 0.32);
+  border-left-color: #a855f7;
+  background: rgba(20, 12, 28, 0.88);
+}
+
+.dg-alert.calm > i {
+  color: #e9d5ff;
+  background: rgba(168, 85, 247, 0.22);
+  border-color: rgba(192, 132, 252, 0.45);
+  font-size: 8px;
+}
+
+.dg-alert.calm b {
+  color: #e9d5ff;
+}
+
+.dg-alert.calm span {
+  color: #8d789f;
+}
+
+/* ---------------- report ---------------- */
+.dg-report {
+  position: absolute;
+  left: 36px;
+  bottom: 64px;
+  width: 348px;
+  padding: 16px 18px;
+  border: 1px solid rgba(255, 93, 108, 0.28);
+  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(24, 12, 16, 0.92), rgba(10, 8, 11, 0.94));
+  box-shadow: 0 26px 60px rgba(0, 0, 0, 0.55);
+  z-index: 15;
+}
+
+.dg-report-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #33202a;
+}
+
+.dg-report-head b {
+  font-size: 13px;
+  letter-spacing: 1.2px;
+  color: #ffcdd2;
+}
+
+.dg-report-head span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8px;
+  letter-spacing: 1.2px;
+  color: #7c5560;
+}
+
+.dg-report-main {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 14px 0 10px;
+}
+
+.dg-report-main .big {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
+  color: #ff5d6c;
+  text-shadow: 0 0 24px rgba(255, 60, 80, 0.35);
+}
+
+.dg-report-main .meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dg-report-main .meta b {
+  font-size: 11px;
+  color: #ffb3bb;
+  font-weight: 500;
+}
+
+.dg-report-main .meta span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.6px;
+  color: #8f6870;
+}
+
+.dg-report-foot {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid #33202a;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.8px;
+  color: #8f6870;
+}
+
+/* ---------------- forge prompt ---------------- */
+.dg-forge {
+  position: absolute;
+  right: 90px;
+  bottom: 140px;
+  width: 336px;
+  padding: 20px 22px;
+  border: 1px solid rgba(255, 207, 92, 0.4);
+  border-radius: 10px;
+  background: linear-gradient(160deg, rgba(36, 27, 12, 0.94), rgba(14, 11, 7, 0.95));
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55), 0 0 50px rgba(255, 190, 70, 0.08);
+  z-index: 16;
+}
+
+.dg-forge .kicker {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9px;
+  letter-spacing: 2px;
+  color: #ffcf5c;
+}
+
+.dg-forge b {
+  display: block;
+  margin-top: 10px;
+  font-size: 25px;
+  letter-spacing: 1.5px;
+  color: #fff3d6;
+}
+
+.dg-forge p {
+  margin: 8px 0 16px;
+  font-size: 12px;
+  letter-spacing: 0.6px;
+  color: #b9a582;
+  line-height: 1.7;
+}
+
+.dg-forge-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 207, 92, 0.5);
+  background: rgba(255, 207, 92, 0.12);
+  font-size: 13px;
+  letter-spacing: 1.4px;
+  color: #ffe1a6;
+}
+
+.dg-forge-btn i {
+  font-style: normal;
+  font-size: 16px;
+}
+
+.dg-forge-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.8px;
+  color: #8a7752;
+}
+
+.dg-flash {
+  position: absolute;
+  inset: 0;
+  background: #f6ecff;
+  mix-blend-mode: screen;
+  z-index: 30;
+  pointer-events: none;
+}

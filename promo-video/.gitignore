@@ -1,0 +1,6 @@
+node_modules/
+build/
+out/
+.remotion/
+public/audio/score.wav
+*.log

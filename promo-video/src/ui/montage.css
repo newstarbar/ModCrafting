@@ -1,0 +1,907 @@
+.mg-root {
+  position: absolute;
+  inset: 0;
+  background: #05080d;
+  overflow: hidden;
+  color: #e8eef8;
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mg-bg {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 90% at 18% 8%, rgba(31, 81, 129, 0.34) 0%, rgba(5, 8, 13, 0) 55%),
+    radial-gradient(90% 80% at 88% 92%, rgba(84, 43, 119, 0.26) 0%, rgba(5, 8, 13, 0) 60%),
+    linear-gradient(180deg, #060a10 0%, #05080d 55%, #04070b 100%);
+}
+
+.mg-grid {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  top: -20%;
+  bottom: -20%;
+  background-image:
+    linear-gradient(rgba(77, 159, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(77, 159, 255, 0.08) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(70% 65% at 50% 45%, #000 0%, transparent 100%);
+  -webkit-mask-image: radial-gradient(70% 65% at 50% 45%, #000 0%, transparent 100%);
+}
+
+.mg-scan {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 4px);
+  pointer-events: none;
+}
+
+.mg-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(75% 70% at 50% 50%, transparent 40%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+.mg-ghost {
+  position: absolute;
+  top: 42%;
+  font-size: 420px;
+  font-weight: 800;
+  letter-spacing: 24px;
+  color: rgba(127, 230, 255, 0.035);
+  white-space: nowrap;
+  line-height: 1;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.mg-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 40px;
+  border-bottom: 1px solid rgba(77, 159, 255, 0.13);
+  background: linear-gradient(180deg, rgba(7, 11, 17, 0.95), rgba(7, 11, 17, 0.25));
+  z-index: 20;
+}
+
+.mg-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #06121c;
+  background: linear-gradient(135deg, #7fe6ff, #4d9fff);
+  box-shadow: 0 0 18px rgba(77, 159, 255, 0.4);
+}
+
+.mg-brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.mg-brand b {
+  font-size: 15px;
+  letter-spacing: 1.2px;
+}
+
+.mg-brand span {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9px;
+  letter-spacing: 2.4px;
+  color: #607287;
+}
+
+.mg-top-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mg-counter {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: #7fe6ff;
+}
+
+.mg-counter i {
+  font-style: normal;
+  color: #3f4d60;
+}
+
+.mg-chip {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9.5px;
+  letter-spacing: 1px;
+  color: #93a6bb;
+  border: 1px solid #25303d;
+  border-radius: 4px;
+  padding: 5px 9px;
+}
+
+.mg-card {
+  position: absolute;
+  inset: 68px 0 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 76px;
+  padding: 0 110px;
+  z-index: 5;
+}
+
+.mg-text {
+  width: 540px;
+  flex: 0 0 540px;
+}
+
+.mg-kicker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 11px;
+  letter-spacing: 2.4px;
+  color: #7fe6ff;
+  text-transform: uppercase;
+  margin-bottom: 18px;
+}
+
+.mg-kicker .no {
+  border: 1px solid rgba(127, 230, 255, 0.4);
+  border-radius: 3px;
+  padding: 3px 6px;
+  color: #bfeeff;
+}
+
+.mg-title {
+  font-size: 76px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  line-height: 1.08;
+  margin: 0 0 14px;
+  text-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+}
+
+.mg-title small {
+  display: block;
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: 3px;
+  color: #8fa4ba;
+  margin-top: 12px;
+}
+
+.mg-sub {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 12px;
+  letter-spacing: 1.2px;
+  color: #6f8298;
+  line-height: 1.9;
+}
+
+.mg-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.mg-tag {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 10px;
+  letter-spacing: 0.8px;
+  color: #9fb2c6;
+  border: 1px solid #263140;
+  background: rgba(16, 22, 31, 0.8);
+  border-radius: 4px;
+  padding: 6px 10px;
+}
+
+.mg-tag.lit {
+  color: #a9f0ff;
+  border-color: rgba(127, 230, 255, 0.45);
+  background: rgba(77, 159, 255, 0.1);
+  box-shadow: 0 0 18px rgba(77, 159, 255, 0.18);
+}
+
+.mg-note {
+  margin-top: 28px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 11px;
+  color: #5d7085;
+  border-left: 2px solid rgba(127, 230, 255, 0.4);
+  padding: 6px 0 6px 12px;
+}
+
+/* ---------------- texture card ---------------- */
+.mg-tex-stage {
+  position: relative;
+  width: 560px;
+  height: 520px;
+  border: 1px solid #22303f;
+  border-radius: 14px;
+  background:
+    radial-gradient(60% 60% at 50% 40%, rgba(36, 92, 122, 0.22), transparent 70%),
+    linear-gradient(180deg, rgba(13, 19, 27, 0.95), rgba(8, 12, 18, 0.95));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.mg-tex-head {
+  position: absolute;
+  left: 22px;
+  top: 18px;
+  right: 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  color: #69809a;
+  z-index: 3;
+}
+
+.mg-tex-head b {
+  color: #9fe8ff;
+  font-weight: 500;
+}
+
+.mg-armor-wrap {
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  width: 300px;
+  height: 300px;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 26px 44px rgba(0, 0, 0, 0.55));
+}
+
+.mg-armor-wrap img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.mg-armor-base {
+  opacity: 0.42;
+  filter: saturate(0.35) brightness(0.7);
+}
+
+.mg-armor-paint {
+  filter: saturate(1.5) brightness(1.25) drop-shadow(0 0 18px rgba(127, 230, 255, 0.45));
+}
+
+.mg-brush-line {
+  position: absolute;
+  top: 10%;
+  bottom: 10%;
+  width: 4px;
+  background: linear-gradient(180deg, transparent, #d8fbff 18%, #7fe6ff 50%, #d8fbff 82%, transparent);
+  box-shadow: 0 0 26px 6px rgba(127, 230, 255, 0.5);
+  border-radius: 3px;
+}
+
+.mg-brush {
+  position: absolute;
+  width: 190px;
+  height: 54px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #2b3a4b 0%, #141d28 60%, #0b1118 100%);
+  border: 1px solid #3d5268;
+  box-shadow: 0 18px 30px rgba(0, 0, 0, 0.5);
+  transform: rotate(-32deg);
+  transform-origin: 100% 50%;
+}
+
+.mg-brush::after {
+  content: "";
+  position: absolute;
+  right: -8px;
+  top: -5px;
+  bottom: -5px;
+  width: 30px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #8ff2ff, #35a9cc);
+  box-shadow: 0 0 24px rgba(127, 230, 255, 0.65);
+}
+
+.mg-res-badge {
+  position: absolute;
+  right: 22px;
+  bottom: 22px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: #bfeeff;
+  border: 1px solid rgba(127, 230, 255, 0.4);
+  background: rgba(23, 52, 66, 0.65);
+  border-radius: 5px;
+  padding: 7px 12px;
+  box-shadow: 0 0 26px rgba(127, 230, 255, 0.16);
+}
+
+.mg-palette {
+  position: absolute;
+  left: 22px;
+  bottom: 22px;
+  display: flex;
+  gap: 6px;
+}
+
+.mg-palette i {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* ---------------- recipe card ---------------- */
+.mg-craft-scene {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+
+.mg-craft-panel {
+  position: relative;
+  padding: 26px;
+  border: 1px solid #22303f;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(13, 19, 27, 0.96), rgba(8, 12, 18, 0.96));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+}
+
+.mg-craft-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 108px);
+  grid-template-rows: repeat(3, 108px);
+  gap: 9px;
+}
+
+.mg-cell {
+  position: relative;
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(33, 44, 58, 0.55), rgba(16, 23, 32, 0.8));
+  border: 1px solid #2b3949;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mg-cell.filled {
+  border-color: rgba(127, 230, 255, 0.28);
+  box-shadow: inset 0 0 22px rgba(77, 159, 255, 0.08);
+}
+
+.mg-cell .glyph {
+  width: 46%;
+  height: 46%;
+  border-radius: 4px;
+}
+
+.mg-cell .glyph.ingot {
+  background: linear-gradient(180deg, #e1edf5, #8fa4b5 60%, #66788a);
+  transform: skewX(-18deg);
+}
+
+.mg-cell .glyph.gem {
+  background: linear-gradient(160deg, #b9fff8, #49d6e8 55%, #1f8ea8);
+  transform: rotate(45deg);
+  border-radius: 6px;
+  box-shadow: 0 0 18px rgba(73, 214, 232, 0.5);
+}
+
+.mg-cell .glyph.stick {
+  width: 14%;
+  height: 64%;
+  background: linear-gradient(180deg, #b78a5b, #6d4a2a);
+  transform: rotate(38deg);
+  border-radius: 3px;
+}
+
+.mg-cell .glyph.dust {
+  width: 54%;
+  height: 54%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #cfa6ff, #7a4fd1 65%, #3e2470);
+  box-shadow: 0 0 18px rgba(160, 110, 255, 0.45);
+}
+
+.mg-count {
+  position: absolute;
+  right: 7px;
+  bottom: 3px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e8f3fb;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.mg-craft-arrow {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 30px;
+  color: #4d6a83;
+  letter-spacing: 2px;
+}
+
+.mg-result {
+  position: relative;
+  width: 190px;
+  height: 190px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 210, 122, 0.45);
+  background: radial-gradient(65% 65% at 50% 45%, rgba(255, 210, 122, 0.16), rgba(10, 15, 21, 0.9) 70%);
+  box-shadow: 0 0 50px rgba(255, 210, 122, 0.16), inset 0 0 40px rgba(255, 210, 122, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mg-result svg {
+  filter: drop-shadow(0 0 18px rgba(159, 232, 255, 0.5));
+}
+
+.mg-craft-caption {
+  margin-top: 18px;
+  display: flex;
+  justify-content: space-between;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 10px;
+  color: #647a90;
+  letter-spacing: 0.8px;
+}
+
+/* ---------------- gui card ---------------- */
+.mg-gui-scene {
+  position: relative;
+  width: 900px;
+  height: 480px;
+}
+
+.mg-hud {
+  position: absolute;
+  inset: 0;
+  border: 1px solid #243140;
+  border-radius: 14px;
+  background:
+    radial-gradient(70% 80% at 50% 20%, rgba(46, 92, 124, 0.24), transparent 65%),
+    linear-gradient(180deg, rgba(12, 18, 26, 0.7), rgba(7, 11, 16, 0.92));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.mg-hud-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(77, 159, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(77, 159, 255, 0.06) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+.mg-hearts {
+  position: absolute;
+  left: 28px;
+  top: 24px;
+  display: flex;
+  gap: 5px;
+}
+
+.mg-hearts svg {
+  filter: drop-shadow(0 0 6px rgba(255, 85, 85, 0.4));
+}
+
+.mg-hunger {
+  position: absolute;
+  right: 28px;
+  top: 24px;
+  display: flex;
+  gap: 5px;
+}
+
+.mg-hunger i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50% 50% 50% 2px;
+  background: linear-gradient(160deg, #ffc879, #c07a33);
+  transform: rotate(-45deg);
+  box-shadow: 0 0 7px rgba(255, 190, 100, 0.3);
+}
+
+.mg-hotbar {
+  position: absolute;
+  left: 28px;
+  bottom: 26px;
+  display: flex;
+  gap: 6px;
+  padding: 7px;
+  border-radius: 8px;
+  background: rgba(8, 12, 17, 0.82);
+  border: 1px solid #2a3746;
+}
+
+.mg-slot {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #1b2531, #121922);
+  border: 1px solid #314052;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mg-slot.sel {
+  border-color: #dff8ff;
+  box-shadow: 0 0 16px rgba(127, 230, 255, 0.4), inset 0 0 12px rgba(127, 230, 255, 0.12);
+}
+
+.mg-slot .item {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+}
+
+.mg-quest {
+  position: absolute;
+  right: 26px;
+  bottom: 26px;
+  width: 284px;
+  padding: 16px 18px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 210, 122, 0.35);
+  background: linear-gradient(180deg, rgba(30, 27, 19, 0.94), rgba(15, 14, 11, 0.94));
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+}
+
+.mg-quest h4 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  letter-spacing: 1px;
+  color: #ffe1a6;
+}
+
+.mg-quest p {
+  margin: 0 0 12px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 10px;
+  color: #8f8062;
+  letter-spacing: 0.6px;
+}
+
+.mg-quest-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: #2a2318;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.mg-quest-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ffcf5c, #ffe9ad);
+  box-shadow: 0 0 12px rgba(255, 207, 92, 0.5);
+}
+
+.mg-quest-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 210, 122, 0.45);
+  background: rgba(255, 207, 92, 0.12);
+  color: #ffe1a6;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+
+.mg-click-ring {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  margin-top: -22px;
+  border-radius: 50%;
+  border: 2px solid rgba(127, 230, 255, 0.8);
+  box-shadow: 0 0 20px rgba(127, 230, 255, 0.5);
+}
+
+.mg-cursor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-left: 12px solid #f2fbff;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  transform: rotate(-32deg);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+
+.mg-gui-label {
+  position: absolute;
+  left: 28px;
+  bottom: 100px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: #5c7288;
+}
+
+.mg-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 26px;
+  height: 26px;
+  transform: translate(-50%, -50%);
+  opacity: 0.4;
+}
+
+.mg-crosshair i {
+  position: absolute;
+  background: #cfe9f7;
+  box-shadow: 0 0 6px rgba(127, 230, 255, 0.5);
+}
+
+.mg-crosshair i:first-child {
+  left: 12px;
+  top: 0;
+  width: 2px;
+  height: 26px;
+}
+
+.mg-crosshair i:last-child {
+  left: 0;
+  top: 12px;
+  width: 26px;
+  height: 2px;
+}
+
+/* ---------------- versions card ---------------- */
+.mg-version-scene {
+  position: relative;
+  width: 980px;
+  height: 480px;
+  border: 1px solid #22303f;
+  border-radius: 14px;
+  background:
+    radial-gradient(60% 70% at 50% 30%, rgba(48, 92, 128, 0.2), transparent 70%),
+    linear-gradient(180deg, rgba(13, 19, 27, 0.95), rgba(8, 12, 18, 0.96));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  padding: 34px 38px;
+  overflow: hidden;
+}
+
+.mg-version-head {
+  display: flex;
+  justify-content: space-between;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  color: #647c93;
+}
+
+.mg-version-strip {
+  position: relative;
+  height: 130px;
+  margin: 24px 0 18px;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+
+.mg-version-row {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  display: flex;
+  gap: 34px;
+  transform: translateY(-50%);
+}
+
+.mg-version {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 56px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: #3d4d60;
+  white-space: nowrap;
+  padding: 6px 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  transition: none;
+}
+
+.mg-version.on {
+  color: #dff8ff;
+  border-color: rgba(127, 230, 255, 0.45);
+  background: rgba(77, 159, 255, 0.1);
+  box-shadow: 0 0 34px rgba(77, 159, 255, 0.25);
+  text-shadow: 0 0 24px rgba(127, 230, 255, 0.5);
+}
+
+.mg-loaders {
+  display: flex;
+  gap: 12px;
+}
+
+.mg-loader {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  border-radius: 7px;
+  border: 1px solid #26313f;
+  background: rgba(13, 19, 27, 0.8);
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 12px;
+  letter-spacing: 1.2px;
+  color: #55687d;
+}
+
+.mg-loader .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #2a3746;
+}
+
+.mg-loader.on {
+  color: #d9f7e0;
+  border-color: rgba(110, 224, 110, 0.4);
+  background: rgba(110, 224, 110, 0.08);
+  box-shadow: 0 0 26px rgba(110, 224, 110, 0.12);
+}
+
+.mg-loader.on .dot {
+  background: #6ee06e;
+  box-shadow: 0 0 10px #6ee06e;
+}
+
+.mg-matrix {
+  margin-top: 22px;
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  gap: 7px;
+}
+
+.mg-matrix i {
+  height: 12px;
+  border-radius: 3px;
+  background: #16202b;
+  border: 1px solid #22303f;
+}
+
+.mg-matrix i.on {
+  background: linear-gradient(90deg, #2e7fb8, #7fe6ff);
+  border-color: rgba(127, 230, 255, 0.5);
+  box-shadow: 0 0 10px rgba(127, 230, 255, 0.3);
+}
+
+.mg-version-foot {
+  margin-top: 22px;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  font-size: 24px;
+  letter-spacing: 2px;
+  color: #cfeeff;
+}
+
+.mg-version-foot small {
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  color: #5d7389;
+}
+
+.mg-version-meta {
+  position: absolute;
+  left: 38px;
+  right: 38px;
+  bottom: 20px;
+  display: flex;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 1px solid #1b2531;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9.5px;
+  letter-spacing: 1.2px;
+  color: #415367;
+}
+
+/* ---------------- chrome ---------------- */
+.mg-progress {
+  position: absolute;
+  left: 40px;
+  right: 40px;
+  bottom: 24px;
+  display: flex;
+  gap: 10px;
+  z-index: 20;
+}
+
+.mg-progress-seg {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: #1b2531;
+  overflow: hidden;
+}
+
+.mg-progress-seg i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #4d9fff, #7fe6ff);
+  box-shadow: 0 0 10px rgba(127, 230, 255, 0.4);
+}
+
+.mg-label-bottom {
+  position: absolute;
+  left: 40px;
+  bottom: 36px;
+  font-family: "Cascadia Code", "Consolas", monospace;
+  font-size: 9.5px;
+  letter-spacing: 1.6px;
+  color: #45566a;
+  z-index: 21;
+}
+
+.mg-label-bottom b {
+  color: #7fe6ff;
+  font-weight: 500;
+}
+
+.mg-flash {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 38%,
+    rgba(223, 248, 255, 0.5) 47%,
+    rgba(255, 255, 255, 0.95) 50%,
+    rgba(223, 248, 255, 0.5) 53%,
+    transparent 62%
+  );
+  mix-blend-mode: screen;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.mg-speedlines {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+  pointer-events: none;
+}
+
+.mg-speedlines i {
+  position: absolute;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #bff4ff, transparent);
+  border-radius: 2px;
+}
