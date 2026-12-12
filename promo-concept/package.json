@@ -1,0 +1,24 @@
+{
+  "name": "modcrafting-concept-film",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "ModCrafting 概念宣传片《一句话，造一个世界》：three.js + Canvas 逐帧渲染，128 BPM 卡点",
+  "scripts": {
+    "stills": "node scripts/stills.mjs",
+    "render": "node scripts/render.mjs",
+    "audio": "python scripts/audio.py"
+  },
+  "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/noto-sans-sc": "^5.3.2",
+    "@fontsource/silkscreen": "^5.2.8",
+    "@fontsource/unbounded": "^5.3.1",
+    "@fontsource/zcool-qingke-huangyou": "^5.3.1",
+    "playwright-core": "1.55.0",
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}
