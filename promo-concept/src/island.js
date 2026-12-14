@@ -69,7 +69,7 @@ export class Island {
     this.layers = [];
     for (const [kind, list] of Object.entries(groups)) {
       if (!list.length) continue;
-      const mat = mcBlockMaterial(kind, { emissiveIntensity: kind === 'snow' ? 0.2 : 0.14, roughness: kind === 'snow' ? 0.65 : 0.84 });
+      const mat = mcBlockMaterial(kind, { emissiveIntensity: 0, roughness: kind === 'snow' ? 0.65 : 0.88 });
       const mesh = new THREE.InstancedMesh(boxGeo, mat, list.length);
       mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
       this.group.add(mesh);
@@ -78,7 +78,7 @@ export class Island {
     this.update(0);
 
     // ── 水面：带像素水波纹理的半透明方块水 ──
-    this.waterMat = mcBlockMaterial('water', { emissiveIntensity: 0.35, roughness: 0.18, metalness: 0.2, transparent: true, opacity: 0.84 });
+    this.waterMat = mcBlockMaterial('water', { emissiveIntensity: 0.14, roughness: 0.16, metalness: 0.22, transparent: true, opacity: 0.86 });
     const wcells = [];
     for (let z = 3; z < n - 3; z++) for (let x = 3; x < n - 3; x++) if (h[z * n + x] < this.sea) wcells.push([x - n / 2 + 0.5, z - n / 2 + 0.5]);
     this.water = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.72, 1), this.waterMat, Math.max(1, wcells.length));
@@ -100,8 +100,8 @@ export class Island {
       if (spots.some((s) => Math.hypot(s.x - x, s.z - z) < 5)) continue;
       spots.push({ x, z, hh });
     }
-    const leafMat = mcBlockMaterial('leaves', { emissiveIntensity: 0.14, roughness: 0.85 });
-    const woodMat = mcBlockMaterial('oak_log', { emissiveIntensity: 0.1, roughness: 0.9 });
+    const leafMat = mcBlockMaterial('leaves', { emissiveIntensity: 0, roughness: 0.90 });
+    const woodMat = mcBlockMaterial('oak_log', { emissiveIntensity: 0, roughness: 0.92 });
     spots.forEach((s, ti) => {
       const th = 3 + ((rnd() * 2) | 0);
       const woods = [], leaves = [];
@@ -209,6 +209,8 @@ export class Island {
       c.scale.setScalar(Math.max(0.0001, backOut(p, 3)));
     }
     const pp = sat(pick);
+    this.pick.visible = pp > 0.001;
+    this.halo.visible = pp > 0.001;
     const s = backOut(pp, 1.8) * this.pickScale;
     this.pick.scale.setScalar(Math.max(0.0001, s));
     const py = this.pickHome.y + Math.sin(t * 1.7) * 0.5 + (1 - eout(pp, 3)) * 10;

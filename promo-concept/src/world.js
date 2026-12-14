@@ -1,18 +1,18 @@
-// 共享 3D 资产：星空、4 套电影级背景系统（暗室聚光展台 / MC 方块云海 / 低对比蓝图空间 / 柔和星轨）、3D 体素火花、灯光与文字贴图。
+// 共享 3D 资产 v12：程序化 GLSL 大气天空穹顶（晴空/暖金/黄昏/满月/深空）、三点电影布光、日光体积方块云海、体素火花、星尘与光速线。
 
 import * as THREE from 'three';
 import { mulberry32, TAU } from './gfx.js';
 
-/** 星空：远处一层点，缓慢旋转 */
-export function makeStars(count = 3500, radius = 420, seed = 7) {
+/** 星空：仅用于月夜与深空场景 */
+export function makeStars(count = 2200, radius = 420, seed = 7) {
   const rnd = mulberry32(seed);
   const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), size = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    const u = rnd() * 2 - 1, th = rnd() * TAU, s = Math.sqrt(1 - u * u), r = radius * (0.75 + rnd() * 0.25);
+    const u = rnd() * 2 - 1, th = rnd() * TAU, s = Math.sqrt(1 - u * u), r = radius * (0.78 + rnd() * 0.22);
     pos[i * 3] = Math.cos(th) * s * r; pos[i * 3 + 1] = u * r; pos[i * 3 + 2] = Math.sin(th) * s * r;
     const tint = rnd();
-    const c = tint < 0.2 ? [0.62, 0.78, 1.0] : tint < 0.35 ? [1.0, 0.9, 0.7] : [0.92, 0.95, 1.0];
-    const b = 0.28 + Math.pow(rnd(), 3) * 1.9;
+    const c = tint < 0.22 ? [0.68, 0.84, 1.0] : tint < 0.38 ? [1.0, 0.92, 0.74] : [0.95, 0.97, 1.0];
+    const b = 0.30 + Math.pow(rnd(), 3) * 1.8;
     col[i * 3] = c[0] * b; col[i * 3 + 1] = c[1] * b; col[i * 3 + 2] = c[2] * b;
     size[i] = 0.8 + Math.pow(rnd(), 5) * 3.0;
   }
@@ -40,44 +40,242 @@ export function makeStars(count = 3500, radius = 420, seed = 7) {
   return pts;
 }
 
-/** 低对比工程蓝图网格（克制透明，不刺眼、不切穿主体） */
-export function makeGrid(size = 600, divisions = 120, color = '#243c78', opacity = 0.14) {
-  const g = new THREE.GridHelper(size, divisions, new THREE.Color(color), new THREE.Color(color));
-  g.material.transparent = true; g.material.opacity = opacity; g.material.depthWrite = false;
-  g.material.blending = THREE.AdditiveBlending;
-  g.material.toneMapped = false;
+/**
+ * 程序化 GLSL 电影大气穹顶（支持 day / forge / sunset / moon / studio 五种氛围）
+ * 包含 Rayleigh 天顶渐变、地平线暖/冷大气散射雾带、太阳/满月圆盘与 Mie 光晕。
+ */
+const SKY_PRESETS = {
+  day: {
+    zenith: '#1e6bd6',
+    mid: '#5fb4fa',
+    horizon: '#d8f0ff',
+    ground: '#8ab8d8',
+    sunDir: [0.42, 0.44, -0.78],
+    sunColor: '#fff5d4',
+    haloColor: '#ffd996',
+    sunSize: 0.048,
+    haloPower: 7.0,
+    haloStrength: 0.55,
+    fogColor: '#bfe3ff',
+  },
+  forge: {
+    zenith: '#1d468c',
+    mid: '#5280bd',
+    horizon: '#f7c586',
+    ground: '#5e4c44',
+    sunDir: [-0.45, 0.28, -0.84],
+    sunColor: '#ffe7b3',
+    haloColor: '#ff9d47',
+    sunSize: 0.056,
+    haloPower: 5.5,
+    haloStrength: 0.72,
+    fogColor: '#d9b58f',
+  },
+  sunset: {
+    zenith: '#122459',
+    mid: '#3b4f8c',
+    horizon: '#f7954f',
+    ground: '#2b243d',
+    sunDir: [0.0, 0.16, -0.98],
+    sunColor: '#fff0c4',
+    haloColor: '#ff8a3d',
+    sunSize: 0.068,
+    haloPower: 5.0,
+    haloStrength: 0.92,
+    fogColor: '#80576b',
+  },
+  moon: {
+    zenith: '#050a1a',
+    mid: '#0e1d3d',
+    horizon: '#1e3a66',
+    ground: '#081226',
+    sunDir: [0.06, 0.34, -0.93],
+    sunColor: '#eef6ff',
+    haloColor: '#6fa4ff',
+    sunSize: 0.072,
+    haloPower: 9.0,
+    haloStrength: 0.58,
+    fogColor: '#132645',
+  },
+  studio: {
+    zenith: '#04060d',
+    mid: '#091021',
+    horizon: '#142342',
+    ground: '#04060c',
+    sunDir: [0.0, 0.65, -0.75],
+    sunColor: '#86b9fe',
+    haloColor: '#3658a6',
+    sunSize: 0.0,
+    haloPower: 4.0,
+    haloStrength: 0.26,
+    fogColor: '#091124',
+  },
+};
+
+export function makeCinemaSky(preset = 'day', overrides = {}) {
+  const cfg = { ...(SKY_PRESETS[preset] || SKY_PRESETS.day), ...overrides };
+  const sunDir = new THREE.Vector3(...cfg.sunDir).normalize();
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uZenith: { value: new THREE.Color(cfg.zenith) },
+      uMid: { value: new THREE.Color(cfg.mid) },
+      uHorizon: { value: new THREE.Color(cfg.horizon) },
+      uGround: { value: new THREE.Color(cfg.ground) },
+      uSunDir: { value: sunDir },
+      uSunColor: { value: new THREE.Color(cfg.sunColor) },
+      uHaloColor: { value: new THREE.Color(cfg.haloColor) },
+      uSunSize: { value: cfg.sunSize },
+      uHaloPower: { value: cfg.haloPower },
+      uHaloStrength: { value: cfg.haloStrength },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vDir;
+      uniform vec3 uZenith, uMid, uHorizon, uGround, uSunDir, uSunColor, uHaloColor;
+      uniform float uSunSize, uHaloPower, uHaloStrength;
+      void main() {
+        vec3 d = normalize(vDir);
+        float y = d.y;
+        vec3 col;
+        if (y >= 0.0) {
+          vec3 lo = mix(uHorizon, uMid, pow(clamp(y * 2.2, 0.0, 1.0), 0.72));
+          col = mix(lo, uZenith, pow(clamp((y - 0.14) / 0.86, 0.0, 1.0), 0.85));
+        } else {
+          col = mix(uHorizon, uGround, pow(clamp(-y * 3.2, 0.0, 1.0), 0.75));
+        }
+        float sd = max(0.0, dot(d, normalize(uSunDir)));
+        col += uHaloColor * pow(sd, uHaloPower) * uHaloStrength;
+        if (uSunSize > 0.001) {
+          float ang = acos(clamp(sd, -1.0, 1.0));
+          float disc = smoothstep(uSunSize, uSunSize * 0.74, ang);
+          col = mix(col, uSunColor * 1.45, disc);
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+    side: THREE.BackSide,
+    depthWrite: false,
+    toneMapped: false,
+    fog: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(920, 40, 28), mat);
+  mesh.renderOrder = -10;
+  mesh.userData = { mat, fogColor: cfg.fogColor, sunDir };
+  return mesh;
+}
+
+/** 兼容旧调用 */
+export function makeBackdrop({ top = '#04060d', bottom = '#0a1226', glow = '#11224a' } = {}) {
+  return makeCinemaSky('studio', { zenith: top, mid: bottom, horizon: glow, ground: top });
+}
+
+/**
+ * 三点电影光照（紧贴场景软阴影视锥 + 物理半球天光 + 独立 Rim 轮廓光）
+ */
+const LIGHT_PRESETS = {
+  day: {
+    hemiSky: '#a8dcff', hemiGround: '#4e6340', hemiI: 1.05,
+    keyCol: '#fff4dc', keyI: 2.85, keyPos: [26, 38, 22],
+    rimCol: '#a6d8ff', rimI: 0.75, rimPos: [-22, 16, -26],
+  },
+  forge: {
+    hemiSky: '#98c2f5', hemiGround: '#523420', hemiI: 0.85,
+    keyCol: '#ffe2b0', keyI: 2.75, keyPos: [-18, 28, 22],
+    rimCol: '#ff9e44', rimI: 1.05, rimPos: [20, 14, -20],
+  },
+  sunset: {
+    hemiSky: '#7d9ae6', hemiGround: '#4a2b20', hemiI: 0.82,
+    keyCol: '#ffbe78', keyI: 2.9, keyPos: [10, 18, -32],
+    rimCol: '#74a8ff', rimI: 1.0, rimPos: [-18, 22, 24],
+  },
+  moon: {
+    hemiSky: '#6b94d9', hemiGround: '#101c2b', hemiI: 0.78,
+    keyCol: '#cfe4ff', keyI: 2.35, keyPos: [12, 34, -28],
+    rimCol: '#b774ff', rimI: 1.25, rimPos: [-20, 16, 20],
+  },
+  studio: {
+    hemiSky: '#8cb4f5', hemiGround: '#101420', hemiI: 0.65,
+    keyCol: '#fff5e6', keyI: 2.45, keyPos: [16, 26, 20],
+    rimCol: '#66b8ff', rimI: 1.15, rimPos: [-18, 12, -16],
+  },
+};
+
+export function makeCinemaLights(preset = 'day', { shadow = true, shadowRange = 34 } = {}) {
+  const c = LIGHT_PRESETS[preset] || LIGHT_PRESETS.day;
+  const g = new THREE.Group();
+  const hemi = new THREE.HemisphereLight(c.hemiSky, c.hemiGround, c.hemiI);
+  const key = new THREE.DirectionalLight(c.keyCol, c.keyI);
+  key.position.set(...c.keyPos);
+  if (shadow) {
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    const sc = key.shadow.camera;
+    sc.left = -shadowRange; sc.right = shadowRange; sc.top = shadowRange; sc.bottom = -shadowRange;
+    sc.near = 1; sc.far = 140;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.035;
+    key.shadow.radius = 2.5;
+  }
+  const rim = new THREE.DirectionalLight(c.rimCol, c.rimI);
+  rim.position.set(...c.rimPos);
+  g.add(hemi, key, rim);
+  g.userData = { hemi, key, rim, fill: rim };
   return g;
 }
 
-/** 电影级背景系统 A：Minecraft 标志性 3D 扁平方块云海（S1 / S6 / S8） */
-export function makeVoxelClouds({ count = 26, y = 26, spread = 240, zMin = -220, zMax = 60, color = '#8fb4e8', opacity = 0.22, seed = 42 } = {}) {
+/** 兼容旧调用 */
+export function makeLights({ key = '#fff8ee', keyI = 2.6, fill = '#5b8cff', fillI = 0.95, amb = '#a8c0ff', ambI = 0.65, shadow = true } = {}) {
+  const g = new THREE.Group();
+  const hemi = new THREE.HemisphereLight(amb, '#141a29', ambI);
+  const k = new THREE.DirectionalLight(key, keyI);
+  k.position.set(16, 28, 20);
+  if (shadow) {
+    k.castShadow = true;
+    k.shadow.mapSize.set(2048, 2048);
+    const c = k.shadow.camera;
+    c.left = -40; c.right = 40; c.top = 40; c.bottom = -40; c.near = 1; c.far = 120;
+    k.shadow.bias = -0.0004; k.shadow.normalBias = 0.035;
+  }
+  const f = new THREE.DirectionalLight(fill, fillI);
+  f.position.set(-18, 10, -16);
+  g.add(hemi, k, f);
+  g.userData = { hemi, key: k, fill: f, rim: f };
+  return g;
+}
+
+/** Minecraft 经典 3D 方块云海（日光纯白蓬松 / 黄昏金边 / 月夜银蓝） */
+export function makeVoxelClouds({ count = 24, y = 32, spread = 240, zMin = -240, zMax = 40, color = '#ffffff', emissive = '#d8ebff', emissiveIntensity = 0.25, opacity = 0.88, seed = 42 } = {}) {
   const rnd = mulberry32(seed);
   const group = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({
     color,
-    emissive: color,
-    emissiveIntensity: 0.28,
-    roughness: 0.9,
+    emissive,
+    emissiveIntensity,
+    roughness: 0.95,
     metalness: 0,
-    transparent: true,
+    transparent: opacity < 0.99,
     opacity,
-    depthWrite: false,
+    depthWrite: opacity >= 0.95,
   });
   const boxes = [];
   for (let i = 0; i < count; i++) {
     const cx = (rnd() - 0.5) * spread * 2;
-    const cy = y + (rnd() - 0.5) * 14;
+    const cy = y + (rnd() - 0.5) * 10;
     const cz = zMin + rnd() * (zMax - zMin);
     const parts = 2 + ((rnd() * 3) | 0);
     for (let k = 0; k < parts; k++) {
       boxes.push({
-        x: cx + (k - (parts - 1) / 2) * (9 + rnd() * 6),
-        y: cy + (rnd() - 0.5) * 1.4,
+        x: cx + (k - (parts - 1) / 2) * (10 + rnd() * 7),
+        y: cy + (rnd() - 0.5) * 1.1,
         z: cz + (rnd() - 0.5) * 8,
-        sx: 12 + rnd() * 18,
-        sy: 2.2 + rnd() * 1.6,
-        sz: 8 + rnd() * 12,
-        speed: 0.8 + rnd() * 1.1,
+        sx: 14 + rnd() * 20,
+        sy: 2.6 + rnd() * 1.4,
+        sz: 10 + rnd() * 12,
+        speed: 0.9 + rnd() * 1.2,
       });
     }
   }
@@ -87,7 +285,7 @@ export function makeVoxelClouds({ count = 26, y = 26, spread = 240, zMin = -220,
   const update = (t) => {
     for (let i = 0; i < boxes.length; i++) {
       const b = boxes[i];
-      let x = b.x + t * b.speed * 2.2;
+      let x = b.x + t * b.speed * 2.4;
       if (x > spread) x -= spread * 2;
       p.set(x, b.y, b.z);
       s.set(b.sx, b.sy, b.sz);
@@ -102,23 +300,21 @@ export function makeVoxelClouds({ count = 26, y = 26, spread = 240, zMin = -220,
   return group;
 }
 
-/** 电影级背景系统 B：暗室聚光展台（顶部体积光束 + 微弱暗面展台，用于 S0 / S5） */
-export function makeSpotlightStage({ floorY = -0.05, beamColor = '#6fa3ff', beamOpacity = 0.11, floorColor = '#0b101d' } = {}) {
+/** 暗室聚光展台（用于 S0 / S5） */
+export function makeSpotlightStage({ floorY = -0.05, beamColor = '#6fa3ff', beamOpacity = 0.08, floorColor = '#0b101d' } = {}) {
   const g = new THREE.Group();
-  // 极简暗室展台平面
-  const floorMat = new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.42, metalness: 0.35 });
+  const floorMat = new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.36, metalness: 0.42 });
   const floor = new THREE.Mesh(new THREE.CircleGeometry(95, 64), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = floorY;
   floor.receiveShadow = true;
   g.add(floor);
 
-  // 柔和顶部聚光体积光束（God Ray 锥形渐变）
   const c = document.createElement('canvas'); c.width = 64; c.height = 256;
   const ctx = c.getContext('2d');
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, 'rgba(255,255,255,0.65)');
-  grad.addColorStop(0.55, 'rgba(255,255,255,0.18)');
+  grad.addColorStop(0, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.14)');
   grad.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = grad; ctx.fillRect(0, 0, 64, 256);
   const beamTex = new THREE.CanvasTexture(c);
@@ -126,7 +322,7 @@ export function makeSpotlightStage({ floorY = -0.05, beamColor = '#6fa3ff', beam
     map: beamTex, color: beamColor, transparent: true, opacity: beamOpacity,
     blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
   });
-  const cone = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 22, 46, 32, 1, true), beamMat);
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(5.0, 24, 48, 32, 1, true), beamMat);
   cone.position.set(0, 22, 0);
   g.add(cone);
 
@@ -134,9 +330,18 @@ export function makeSpotlightStage({ floorY = -0.05, beamColor = '#6fa3ff', beam
   return g;
 }
 
-/** 3D 体素火花粒子系统（用于 S1 / S5 / S8 锤击瞬间炸出带重力抛物线的发光小方块） */
+/** 低对比工程蓝图网格 */
+export function makeGrid(size = 600, divisions = 120, color = '#243c78', opacity = 0.10) {
+  const g = new THREE.GridHelper(size, divisions, new THREE.Color(color), new THREE.Color(color));
+  g.material.transparent = true; g.material.opacity = opacity; g.material.depthWrite = false;
+  g.material.blending = THREE.AdditiveBlending;
+  g.material.toneMapped = false;
+  return g;
+}
+
+/** 3D 体素火花粒子系统 */
 export class VoxelSparks {
-  constructor(count = 48, { seed = 77, size = 0.42 } = {}) {
+  constructor(count = 56, { seed = 77, size = 0.38 } = {}) {
     this.count = count;
     this.mat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
     this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(size, size, size), this.mat, count);
@@ -145,15 +350,15 @@ export class VoxelSparks {
     this.particles = [];
     for (let i = 0; i < count; i++) {
       const ang = rnd() * TAU;
-      const spd = 7 + rnd() * 16;
+      const spd = 6 + rnd() * 17;
       this.particles.push({
         vx: Math.cos(ang) * spd,
-        vy: 6 + rnd() * 14,
+        vy: 5 + rnd() * 15,
         vz: Math.sin(ang) * spd,
         rx: (rnd() - 0.5) * 14,
         ry: (rnd() - 0.5) * 14,
         sc: 0.55 + rnd() * 0.9,
-        hot: rnd() > 0.45,
+        hot: rnd() > 0.42,
       });
     }
     this._m = new THREE.Matrix4();
@@ -164,8 +369,7 @@ export class VoxelSparks {
     this._c = new THREE.Color();
     this.update(-1, [0, 0, 0]);
   }
-  /** age: 距撞击秒数（<0 或 >dur 隐藏）；origin: [x,y,z]；colA/colB: 双色火花 */
-  update(age, origin, { dur = 0.72, colA = '#ffd36b', colB = '#86b9fe', gravity = 28 } = {}) {
+  update(age, origin, { dur = 0.72, colA = '#ffd25a', colB = '#7cc4ff', gravity = 26 } = {}) {
     if (age < 0 || age > dur) {
       this.mesh.visible = false;
       return;
@@ -185,7 +389,7 @@ export class VoxelSparks {
       this._s.set(sc, sc, sc);
       this._m.compose(this._p, this._q, this._s);
       this.mesh.setMatrixAt(i, this._m);
-      this._c.set(pt.hot ? colA : colB).multiplyScalar(0.8 + life * 1.1);
+      this._c.set(pt.hot ? colA : colB).multiplyScalar(0.85 + life * 1.1);
       this.mesh.setColorAt(i, this._c);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
@@ -193,43 +397,23 @@ export class VoxelSparks {
   }
 }
 
-/** 通用灯光组：半球光 + 主平行光（投影）+ 轮廓光 */
-export function makeLights({ key = '#fff8ee', keyI = 2.6, fill = '#5b8cff', fillI = 0.95, amb = '#a8c0ff', ambI = 0.65, shadow = true } = {}) {
-  const g = new THREE.Group();
-  const hemi = new THREE.HemisphereLight(amb, '#0d1220', ambI);
-  const k = new THREE.DirectionalLight(key, keyI);
-  k.position.set(14, 26, 18);
-  if (shadow) {
-    k.castShadow = true;
-    k.shadow.mapSize.set(2048, 2048);
-    const c = k.shadow.camera;
-    c.left = -46; c.right = 46; c.top = 46; c.bottom = -46; c.near = 1; c.far = 120;
-    k.shadow.bias = -0.0006; k.shadow.normalBias = 0.04;
-  }
-  const f = new THREE.DirectionalLight(fill, fillI);
-  f.position.set(-18, 8, -14);
-  g.add(hemi, k, f);
-  g.userData = { hemi, key: k, fill: f };
-  return g;
-}
-
-/** 柔光圆片贴图（粒子 / 光斑用） */
+/** 柔光圆片贴图 */
 let _glowTex = null;
 export function glowTexture() {
   if (_glowTex) return _glowTex;
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const x = c.getContext('2d');
   const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.18, 'rgba(255,255,255,0.75)');
-  g.addColorStop(0.45, 'rgba(255,255,255,0.22)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.2, 'rgba(255,255,255,0.72)');
+  g.addColorStop(0.48, 'rgba(255,255,255,0.2)'); g.addColorStop(1, 'rgba(255,255,255,0)');
   x.fillStyle = g; x.fillRect(0, 0, 128, 128);
   _glowTex = new THREE.CanvasTexture(c);
   return _glowTex;
 }
 
-/** 发光尘埃 */
+/** 氛围浮尘 / 萤火虫 / 火星 */
 export class Dust {
-  constructor(count, { px = 300, max = 16, seed = 99 } = {}) {
+  constructor(count, { px = 260, max = 14, seed = 99 } = {}) {
     this.count = count;
     this.pos = new Float32Array(count * 3);
     this.col = new Float32Array(count * 3);
@@ -253,8 +437,8 @@ export class Dust {
         void main(){
           float d = length(gl_PointCoord - 0.5);
           float a = smoothstep(0.5, 0.1, d);
-          float core = smoothstep(0.2, 0.0, d);
-          gl_FragColor = vec4(vC * (a * 0.45 + core * 0.8), 1.0);
+          float core = smoothstep(0.22, 0.0, d);
+          gl_FragColor = vec4(vC * (a * 0.45 + core * 0.85), 1.0);
         }`,
       blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
     });
@@ -278,7 +462,7 @@ export class Dust {
   }
 }
 
-/** 光速线条（柔和星轨） */
+/** 速度星轨线 */
 export class WarpLines {
   constructor(count, seed = 5) {
     this.count = count;
@@ -308,7 +492,7 @@ export class WarpLines {
   }
 }
 
-/** 3D 空间里的文字贴图 */
+/** 3D 空间文字贴图 */
 export function textPlane(w, h, draw, { pxPerUnit = 128, transparent = false } = {}) {
   const c = document.createElement('canvas');
   c.width = Math.round(w * pxPerUnit); c.height = Math.round(h * pxPerUnit);
@@ -325,21 +509,6 @@ export function textPlane(w, h, draw, { pxPerUnit = 128, transparent = false } =
   return mesh;
 }
 
-/** 柔和渐变的背景穹顶（支持平滑色温切换） */
-export function makeBackdrop({ top = '#04060d', bottom = '#0a1226', glow = '#11224a' } = {}) {
-  const c = document.createElement('canvas'); c.width = 16; c.height = 512;
-  const x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 0, 512);
-  g.addColorStop(0, top); g.addColorStop(0.45, bottom); g.addColorStop(0.5, glow); g.addColorStop(0.56, bottom); g.addColorStop(1, top);
-  x.fillStyle = g; x.fillRect(0, 0, 16, 512);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 24), new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false, toneMapped: false, fog: false }));
-  mesh.renderOrder = -10;
-  return mesh;
-}
-
-/** 世界坐标 → 屏幕像素 */
 const _pv = new THREE.Vector3();
 export function project(cam, x, y, z) {
   cam.updateMatrixWorld();

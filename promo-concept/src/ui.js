@@ -1,8 +1,7 @@
-// 2D 绘制工具：文字、HUD、聊天界面、代码行、像素图标。
-// 所有函数都接收 ctx，可画到任意画布（主叠加层或离屏缓存）。
+// 2D 电影级排版工具 v12（极简少字大片风）：
+// 全面采用厚重锐利思源黑体 900 + Unbounded 900，使用干净偏移软阴影替代糊屏霓虹青色大光晕，移除冗余底部字幕与进度条。
 
-import { clamp, lerp, sat, eout, backOut, expoOut, decay, rgba, mixHex, FONT, PAL, TAU } from './gfx.js';
-import { B, BP, EV, SECTIONS, sectionAt, beats } from './timeline.js';
+import { lerp, sat, expoOut, backOut, mixHex, FONT, PAL, TAU } from './gfx.js';
 
 export function rr(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
@@ -15,28 +14,18 @@ export function rr(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-export function glowText(ctx, text, x, y, { size = 60, font = FONT.display, color = PAL.ink, glow = PAL.azure, blur = 24, align = 'left', alpha = 1, weight = 400, ls = 0, base = 'alphabetic' } = {}) {
+export function text(ctx, str, x, y, { size = 60, font = FONT.sans, color = PAL.ink, align = 'left', alpha = 1, weight = 900, ls = 0, base = 'alphabetic' } = {}) {
   ctx.save();
   ctx.font = `${weight} ${size}px ${font}`;
   ctx.textAlign = align; ctx.textBaseline = base;
   try { ctx.letterSpacing = `${ls}px`; } catch {}
   ctx.globalAlpha = alpha;
-  if (blur > 0) { ctx.shadowColor = glow; ctx.shadowBlur = Math.min(18, blur * 0.42); ctx.fillStyle = color; ctx.fillText(text, x, y); ctx.shadowBlur = 0; }
-  ctx.fillStyle = color; ctx.fillText(text, x, y);
-  ctx.restore();
-}
-
-export function text(ctx, str, x, y, { size = 24, font = FONT.mono, color = PAL.ink, align = 'left', alpha = 1, weight = 400, ls = 0, base = 'alphabetic' } = {}) {
-  ctx.save();
-  ctx.font = `${weight} ${size}px ${font}`;
-  ctx.textAlign = align; ctx.textBaseline = base;
-  try { ctx.letterSpacing = `${ls}px`; } catch {}
-  ctx.globalAlpha = alpha; ctx.fillStyle = color;
+  ctx.fillStyle = color;
   ctx.fillText(str, x, y);
   ctx.restore();
 }
 
-export function measure(ctx, str, { size = 24, font = FONT.mono, weight = 400, ls = 0 } = {}) {
+export function measure(ctx, str, { size = 60, font = FONT.sans, weight = 900, ls = 0 } = {}) {
   ctx.save();
   ctx.font = `${weight} ${size}px ${font}`;
   try { ctx.letterSpacing = `${ls}px`; } catch {}
@@ -45,141 +34,144 @@ export function measure(ctx, str, { size = 24, font = FONT.mono, weight = 400, l
   return w;
 }
 
-/** 逐字入场：每个字从下方弹入，可带解码乱码 */
-export function charReveal(ctx, str, x, y, t, { size = 120, font = FONT.display, color = PAL.ink, glow = PAL.azure, blur = 30, align = 'center', gap = 0, stagger = 0.045, dur = 0.32, weight = 400, ls = 0, alpha = 1, rise = 60 } = {}) {
+/**
+ * 电影级锐利巨字标题（无糊屏青色光晕！采用柔和深色立体投影 + 清晰外轮廓保护，确保晴空/暗夜都如刀刻般清晰）
+ */
+export function cinemaTitle(ctx, str, x, y, {
+  size = 84, font = FONT.display, weight = 900, color = PAL.ink, accent = null,
+  align = 'center', base = 'middle', alpha = 1, ls = 3, scale = 1,
+  shadowAlpha = 0.58, strokeWidth = 0,
+} = {}) {
+  if (alpha <= 0.005) return;
   ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  if (scale !== 1) ctx.scale(scale, scale);
   ctx.font = `${weight} ${size}px ${font}`;
-  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = align;
+  ctx.textBaseline = base;
   try { ctx.letterSpacing = `${ls}px`; } catch {}
-  const widths = [...str].map((ch) => ctx.measureText(ch).width + gap);
-  const total = widths.reduce((a, b) => a + b, 0);
-  let cx = align === 'center' ? x - total / 2 : align === 'right' ? x - total : x;
-  [...str].forEach((ch, i) => {
-    const p = sat((t - i * stagger) / dur);
-    if (p > 0) {
-      const e = backOut(p, 1.9);
-      const a = sat(p * 2.2) * alpha;
-      ctx.globalAlpha = a;
-      ctx.shadowColor = glow; ctx.shadowBlur = blur * (0.4 + 0.6 * (1 - p));
-      ctx.fillStyle = color;
-      ctx.fillText(ch, cx, y + (1 - e) * rise);
-      ctx.shadowBlur = 0;
-    }
-    cx += widths[i];
+
+  // 深色柔和物理投影（确保亮蓝天背景下白字依然有极强可读性）
+  ctx.shadowColor = `rgba(4, 9, 20, ${shadowAlpha})`;
+  ctx.shadowBlur = Math.max(12, size * 0.22);
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = Math.max(4, size * 0.08);
+  if (strokeWidth > 0) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = 'rgba(6, 11, 24, 0.72)';
+    ctx.strokeText(str, 0, 0);
+  }
+  ctx.fillStyle = color;
+  ctx.fillText(str, 0, 0);
+
+  // 可选微弱精致主题色内辉
+  if (accent) {
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 0;
+    ctx.globalAlpha = alpha * 0.25;
+    ctx.fillText(str, 0, 0);
+  }
+  ctx.restore();
+}
+
+/** 兼容别称 */
+export function glowText(ctx, str, x, y, opts = {}) {
+  return cinemaTitle(ctx, str, x, y, {
+    ...opts,
+    weight: opts.weight || 900,
+    base: opts.base || 'alphabetic',
+    accent: opts.glow || null,
   });
-  ctx.restore();
 }
 
-/** 四角取景框 */
-export function brackets(ctx, x, y, w, h, len = 26, { color = PAL.ink, alpha = 0.6, lw = 2, inset = 0 } = {}) {
+/** 精致暗色磨砂玻璃输入框（S0 开场专用） */
+export function glassPrompt(ctx, x, y, w, h, typed, { caret = true, t = 0, pulse = 0, placeholder = '' } = {}) {
   ctx.save();
-  ctx.strokeStyle = color; ctx.globalAlpha = alpha; ctx.lineWidth = lw; ctx.lineCap = 'square';
-  const x0 = x + inset, y0 = y + inset, x1 = x + w - inset, y1 = y + h - inset;
-  ctx.beginPath();
-  ctx.moveTo(x0, y0 + len); ctx.lineTo(x0, y0); ctx.lineTo(x0 + len, y0);
-  ctx.moveTo(x1 - len, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + len);
-  ctx.moveTo(x1, y1 - len); ctx.lineTo(x1, y1); ctx.lineTo(x1 - len, y1);
-  ctx.moveTo(x0 + len, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - len);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** 十字准星 */
-export function crosshair(ctx, x, y, r, { color = PAL.ink, alpha = 0.5, lw = 1.5, gap = 6 } = {}) {
-  ctx.save();
-  ctx.strokeStyle = color; ctx.globalAlpha = alpha; ctx.lineWidth = lw;
-  ctx.beginPath();
-  ctx.moveTo(x - r, y); ctx.lineTo(x - gap, y); ctx.moveTo(x + gap, y); ctx.lineTo(x + r, y);
-  ctx.moveTo(x, y - r); ctx.lineTo(x, y - gap); ctx.moveTo(x, y + gap); ctx.lineTo(x, y + r);
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** 胶片时间码 */
-export function timecode(t) {
-  const fr = Math.floor(t * 60 + 1e-6);
-  const s = Math.floor(fr / 60), f = fr % 60;
-  return `00:${String(s).padStart(2, '0')}:${String(f).padStart(2, '0')}`;
-}
-
-/** 全片常驻 HUD：章节、拍号、时间码、进度条。alpha 可被镜头压低 */
-export function hud(ctx, t, { alpha = 1, showChapter = true, bar = true } = {}) {
-  if (alpha <= 0.001 || !bar) return;
-  const W = 1920, H = 1080;
-  const bt = beats(t);
-  ctx.save();
-  ctx.globalAlpha = alpha * 0.75;
-  // 极简底部 32 小节纯视觉进度条（零小字干扰）
-  if (bar) {
-    const x0 = 64, x1 = W - 64, y = H - 30;
-    const n = 32, seg = (x1 - x0) / n;
-    for (let i = 0; i < n; i++) {
-      const on = i < Math.floor(bt / 4), cur = i === Math.floor(bt / 4);
-      ctx.fillStyle = cur ? PAL.blue : on ? 'rgba(238,243,255,0.55)' : 'rgba(238,243,255,0.14)';
-      const hgt = cur ? 4 : 2;
-      ctx.fillRect(x0 + i * seg, y - hgt / 2, seg - 5, hgt);
-      if (cur) {
-        const f = (bt / 4) % 1;
-        ctx.fillStyle = PAL.ink;
-        ctx.fillRect(x0 + i * seg, y - 2, (seg - 5) * f, 4);
-      }
-    }
-  }
-  ctx.restore();
-}
-
-/** 聊天输入框：逐字敲入 + 光标 */
-export function promptBox(ctx, x, y, w, h, typed, { caret = true, t = 0, glow = 0, placeholder = '', focus = 1 } = {}) {
-  ctx.save();
+  // 柔和外投影
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+  ctx.shadowBlur = 42;
+  ctx.shadowOffsetY = 16;
   rr(ctx, x, y, w, h, h / 2);
-  ctx.fillStyle = 'rgba(10,14,24,0.82)';
+  ctx.fillStyle = 'rgba(10, 15, 28, 0.84)';
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = mixHex('#2a3550', PAL.blue, glow);
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+  // 精致双层描边（顶部微亮金属反光感）
+  const borderGrad = ctx.createLinearGradient(x, y, x, y + h);
+  borderGrad.addColorStop(0, mixHex('#7aa8ff', '#ffd25a', pulse));
+  borderGrad.addColorStop(1, 'rgba(122, 168, 255, 0.25)');
+  ctx.lineWidth = 2.5 + pulse * 1.5;
+  ctx.strokeStyle = borderGrad;
   ctx.stroke();
-  if (glow > 0.01) { ctx.shadowColor = PAL.azure; ctx.shadowBlur = 30 * glow; ctx.stroke(); ctx.shadowBlur = 0; }
-  const fs = h * 0.4;
-  const tx = x + h * 0.62, ty = y + h / 2;
-  if (!typed && placeholder) text(ctx, placeholder, tx, ty, { size: fs, font: FONT.sans, color: PAL.dim, alpha: 0.55, base: 'middle' });
-  const tw = measure(ctx, typed, { size: fs, font: FONT.sans });
-  text(ctx, typed, tx, ty, { size: fs, font: FONT.sans, color: PAL.ink, base: 'middle' });
-  if (caret && Math.floor(t * 2.2) % 2 === 0) {
-    ctx.fillStyle = PAL.blue;
-    ctx.fillRect(tx + tw + 6, ty - fs * 0.55, 4, fs * 1.1);
+
+  const fs = 52;
+  const tx = x + 64, ty = y + h / 2 + 2;
+  if (!typed && placeholder) {
+    text(ctx, placeholder, tx, ty, { size: fs, font: FONT.sans, weight: 700, color: PAL.dim, alpha: 0.45, base: 'middle' });
   }
-  // 回车键帽
-  const kx = x + w - h * 0.86, ks = h * 0.56;
-  rr(ctx, kx, y + (h - ks) / 2, ks, ks, 12);
-  ctx.fillStyle = mixHex('#1b2438', PAL.azure, glow);
+  const tw = measure(ctx, typed, { size: fs, font: FONT.sans, weight: 700 });
+  text(ctx, typed, tx, ty, { size: fs, font: FONT.sans, weight: 700, color: PAL.ink, base: 'middle' });
+
+  if (caret && Math.floor(t * 2.5) % 2 === 0) {
+    ctx.fillStyle = PAL.gold;
+    ctx.fillRect(tx + tw + 8, ty - fs * 0.5, 4.5, fs * 1.0);
+  }
+
+  // 右侧回车键帽
+  const ks = h * 0.58;
+  const kx = x + w - ks - (h - ks) / 2 - 4;
+  const ky = y + (h - ks) / 2;
+  rr(ctx, kx, ky, ks, ks, 18);
+  ctx.fillStyle = mixHex('#1a2540', '#ffd25a', pulse);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(134,185,254,0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
-  ctx.strokeStyle = PAL.ink; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  ctx.strokeStyle = pulse > 0.4 ? '#08101f' : PAL.ink;
+  ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath();
-  const ax = kx + ks * 0.66, ay = y + h / 2;
-  ctx.moveTo(ax, ay - ks * 0.2); ctx.lineTo(ax, ay + ks * 0.16); ctx.lineTo(ax - ks * 0.44, ay + ks * 0.16);
-  ctx.moveTo(ax - ks * 0.28, ay); ctx.lineTo(ax - ks * 0.44, ay + ks * 0.16); ctx.lineTo(ax - ks * 0.28, ay + ks * 0.32);
+  const ax = kx + ks * 0.65, ay = ky + ks * 0.5;
+  ctx.moveTo(ax, ay - ks * 0.18); ctx.lineTo(ax, ay + ks * 0.14); ctx.lineTo(ax - ks * 0.40, ay + ks * 0.14);
+  ctx.moveTo(ax - ks * 0.25, ay - ks * 0.02); ctx.lineTo(ax - ks * 0.40, ay + ks * 0.14); ctx.lineTo(ax - ks * 0.25, ay + ks * 0.30);
   ctx.stroke();
   ctx.restore();
   return tx + tw;
 }
 
-/** 工具名小标签（胶囊） */
-export function chip(ctx, x, y, label, { size = 22, padX = 16, h = 40, alpha = 1, color = PAL.blue, fill = 'rgba(12,18,32,0.85)', textColor = PAL.ice, glow = 0, align = 'left', font = FONT.mono, weight = 500 } = {}) {
-  const w = measure(ctx, label, { size, font, weight }) + padX * 2;
-  const x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+/** 极简大徽章（仅用于 S5 旗舰宿主名 / S4 实机 PASS 等 >= 56px 视觉印章） */
+export function bigBadge(ctx, x, y, label, {
+  size = 60, font = FONT.sans, weight = 900, padX = 44, h = 104,
+  borderColor = PAL.gold, fillColor = 'rgba(8, 13, 26, 0.86)', textColor = PAL.ink,
+  alpha = 1, scale = 1, align = 'center', radius = 22,
+} = {}) {
+  if (alpha <= 0.005) return 0;
+  const tw = measure(ctx, label, { size, font, weight });
+  const w = tw + padX * 2;
+  const x0 = align === 'center' ? -w / 2 : align === 'right' ? -w : 0;
   ctx.save();
   ctx.globalAlpha = alpha;
-  if (glow > 0.01) { ctx.shadowColor = color; ctx.shadowBlur = 26 * glow; }
-  rr(ctx, x0, y - h / 2, w, h, 10);
-  ctx.fillStyle = fill; ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = 1.5; ctx.strokeStyle = color; ctx.stroke();
-  text(ctx, label, x0 + padX, y + 1, { size, font, color: textColor, weight, base: 'middle' });
+  ctx.translate(x, y);
+  if (scale !== 1) ctx.scale(scale, scale);
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+  rr(ctx, x0, -h / 2, w, h, radius);
+  ctx.fillStyle = fillColor;
+  ctx.fill();
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = borderColor;
+  ctx.stroke();
+  text(ctx, label, x0 + w / 2, 3, { size, font, weight, color: textColor, align: 'center', base: 'middle' });
   ctx.restore();
   return w;
 }
 
-/** 带图标的状态点 */
+/** 圆点 */
 export function dot(ctx, x, y, r, color, glow = 0) {
   ctx.save();
   if (glow > 0) { ctx.shadowColor = color; ctx.shadowBlur = glow; }
@@ -188,16 +180,8 @@ export function dot(ctx, x, y, r, color, glow = 0) {
   ctx.restore();
 }
 
-/** 扫描线 */
-export function scanlines(ctx, x, y, w, h, { alpha = 0.08, step = 4, color = '#000' } = {}) {
-  ctx.save();
-  ctx.fillStyle = color; ctx.globalAlpha = alpha;
-  for (let yy = y; yy < y + h; yy += step) ctx.fillRect(x, yy, w, 1);
-  ctx.restore();
-}
-
-/** 像素化方块图标（字符画） */
-export function pixelArt(ctx, rows, palette, x, y, px, { alpha = 1, shadow = 0 } = {}) {
+/** 像素画绘制 */
+export function pixelArt(ctx, rows, palette, x, y, px, { alpha = 1 } = {}) {
   ctx.save();
   ctx.globalAlpha = alpha;
   rows.forEach((row, j) => {
@@ -211,52 +195,16 @@ export function pixelArt(ctx, rows, palette, x, y, px, { alpha = 1, shadow = 0 }
   ctx.restore();
 }
 
-/** 大数字滚动（老虎机式），到 target 后落定 */
-export function rollNumber(t, t0, target, { dur = 0.7, pad = 0, suffix = '', seed = 1 } = {}) {
-  const p = sat((t - t0) / dur);
-  if (p >= 1) return String(target).padStart(pad, '0') + suffix;
-  const e = eout(p, 4);
-  const v = Math.round(target * e);
-  return String(v).padStart(pad, '0') + suffix;
+/** 电影级平滑标题条入场辅助（自动计算缩放与透明） */
+export function titleInOut(bt, bStart, bEnd, fadeIn = 0.35, fadeOut = 0.35) {
+  if (bt < bStart || bt > bEnd) return { alpha: 0, scale: 1, yOff: 0 };
+  const pIn = sat((bt - bStart) / fadeIn);
+  const pOut = sat((bEnd - bt) / fadeOut);
+  const alpha = Math.min(expoOut(pIn), pOut);
+  const scale = lerp(1.08, 1.0, expoOut(pIn));
+  const yOff = (1 - expoOut(pIn)) * 18;
+  return { alpha, scale, yOff };
 }
 
-/** 故障条：在画面上随机画几条横向亮/暗条 */
-export function glitchBars(ctx, t, amount, seed = 0) {
-  if (amount <= 0.01) return;
-  const tq = Math.floor(t * 30);
-  ctx.save();
-  for (let i = 0; i < 9; i++) {
-    const n = Math.sin((i + seed) * 91.7 + tq * 12.9898) * 43758.5453;
-    const r = n - Math.floor(n);
-    if (r > amount) continue;
-    const n2 = Math.sin((i + seed) * 47.3 + tq * 78.233) * 12543.123;
-    const r2 = n2 - Math.floor(n2);
-    const y = r2 * 1080, h = 4 + (r * 97 % 1) * 46;
-    ctx.fillStyle = i % 3 === 0 ? `rgba(134,185,254,${0.22 * amount})` : i % 3 === 1 ? `rgba(238,243,255,${0.16 * amount})` : `rgba(0,0,0,${0.35 * amount})`;
-    ctx.fillRect(0, y, 1920, h);
-  }
-  ctx.restore();
-}
-
-/** 底部中文字幕条（统一安全区 y=978，深色高对比圆角胶囊底，彻底与上方主卡片/3D底座分离） */
-export function caption(ctx, t, beat, str, { y = 964, size = 52, dur = 2.0 } = {}) {
-  const p = t - B(beat);
-  if (p < 0 || p > dur) return;
-  const a = Math.min(sat(p / 0.16), sat((dur - p) / 0.22));
-  const rise = (1 - expoOut(sat(p / 0.32))) * 16;
-  const fs = Math.max(50, size);
-  ctx.save();
-  ctx.globalAlpha = a;
-  const tw = measure(ctx, str, { size: fs, font: FONT.sans, weight: 900, ls: 2 });
-  const padX = 44, h = fs + 30;
-  const bw = tw + padX * 2;
-  const cy = y + rise;
-  rr(ctx, 960 - bw / 2, cy - h / 2, bw, h, h / 2);
-  ctx.fillStyle = 'rgba(6, 10, 22, 0.88)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(134, 185, 254, 0.48)';
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-  text(ctx, str, 960, cy + 3, { size: fs, font: FONT.sans, weight: 900, color: PAL.ink, align: 'center', base: 'middle', ls: 2 });
-  ctx.restore();
-}
+/** 兼容空占位：v12 极简大片版不绘制底部细碎进度条 */
+export function hud() {}

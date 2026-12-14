@@ -18,7 +18,7 @@ for (const f of frames) {
   ms = await page.evaluate((i) => window.film.renderFrame(i), f);
   const buf = b64ToBuf(await page.evaluate(() => window.film.capture('image/png')));
   fs.writeFileSync(path.join(dir, `n${String(n++).padStart(4, '0')}.png`), buf);
-  console.log(`frame ${f} t=${(f / 60).toFixed(2)}s beat=${(f / 60 / (60 / 128)).toFixed(2)} render=${ms.toFixed(0)}ms`);
+  console.log(`frame ${f} t=${(f / 60).toFixed(2)}s beat=${(f / 60 / (60 / 120)).toFixed(2)} render=${ms.toFixed(0)}ms`);
 }
 if (logs.length) console.log(logs.slice(0, 30).join('\n'));
 await browser.close();

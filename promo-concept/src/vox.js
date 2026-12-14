@@ -593,49 +593,143 @@ export function buildFireworkCreeper() {
 }
 
 
-// ── MC 1.21+ 顶流神器：风弹星辉重锤（Heavy Core + Breeze Rod + 紫金附魔流光 + 青蓝风爆环） ──
+// ── MC 1.21+ 顶流神器：风弹星辉重锤 v12（厚重 Heavy Core + 紫金符文槽 + 旋风棒 + 双层旋转 3D 风爆环） ──
 export function buildWindMace() {
   const g = new THREE.Group();
   const steelTex = mcTexture('hammer_steel');
   const coreMat = new THREE.MeshStandardMaterial({
-    map: steelTex, color: '#2b3248', roughness: 0.28, metalness: 0.65,
-    emissive: '#6d28d9', emissiveMap: steelTex, emissiveIntensity: 0.45,
+    map: steelTex, color: '#2b344d', roughness: 0.30, metalness: 0.68,
+    emissive: '#4c1d95', emissiveMap: steelTex, emissiveIntensity: 0.32,
   });
   const trimGold = new THREE.MeshStandardMaterial({
-    color: '#ffd36b', roughness: 0.25, metalness: 0.55,
-    emissive: '#f59e0b', emissiveIntensity: 0.55,
+    color: '#ffd25a', roughness: 0.24, metalness: 0.62,
+    emissive: '#f59e0b', emissiveIntensity: 0.38,
   });
   const breezeRod = new THREE.MeshStandardMaterial({
-    color: '#93c5fd', roughness: 0.35, metalness: 0.25,
-    emissive: '#38bdf8', emissiveIntensity: 0.72,
+    color: '#93c5fd', roughness: 0.32, metalness: 0.28,
+    emissive: '#38bdf8', emissiveIntensity: 0.58,
   });
   const cap = new THREE.MeshStandardMaterial({
-    color: '#eef6ff', roughness: 0.15, metalness: 0.2,
-    emissive: '#a855f7', emissiveIntensity: 2.2,
+    color: '#f5faff', roughness: 0.16, metalness: 0.25,
+    emissive: '#8b5cf6', emissiveIntensity: 2.0,
   });
 
   const add = (geo, mat, x, y, z = 0) => {
-    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m;
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
   };
-  // 重锤核心立方体（MC 1.21 Heavy Core 厚重八角立方造型）
-  add(new THREE.BoxGeometry(10.5, 9.2, 9.2), coreMat, 0, 19.5);
-  // 紫金附魔装甲框边
-  add(new THREE.BoxGeometry(11.1, 1.4, 9.8), trimGold, 0, 23.4);
-  add(new THREE.BoxGeometry(11.1, 1.4, 9.8), trimGold, 0, 15.6);
-  add(new THREE.BoxGeometry(1.4, 9.6, 9.8), trimGold, -4.8, 19.5);
-  add(new THREE.BoxGeometry(1.4, 9.6, 9.8), trimGold, 4.8, 19.5);
+  // Heavy Core 八角重锤主体
+  add(new THREE.BoxGeometry(10.6, 9.4, 9.4), coreMat, 0, 19.5);
+  add(new THREE.BoxGeometry(8.8, 10.4, 8.8), coreMat, 0, 19.5);
+  // 紫金装甲棱框
+  add(new THREE.BoxGeometry(11.2, 1.35, 10.0), trimGold, 0, 23.5);
+  add(new THREE.BoxGeometry(11.2, 1.35, 10.0), trimGold, 0, 15.5);
+  add(new THREE.BoxGeometry(1.35, 9.8, 10.0), trimGold, -4.9, 19.5);
+  add(new THREE.BoxGeometry(1.35, 9.8, 10.0), trimGold, 4.9, 19.5);
   // 发光撞击端面
-  add(new THREE.BoxGeometry(0.8, 7.6, 7.6), cap, -5.65, 19.5);
-  add(new THREE.BoxGeometry(0.8, 7.6, 7.6), cap, 5.65, 19.5);
-  // 旋风棒握柄（Breeze Rod + 螺旋青蓝风环）
-  add(new THREE.BoxGeometry(2.3, 15.5, 2.3), breezeRod, 0, 7.8);
+  add(new THREE.BoxGeometry(0.9, 7.6, 7.6), cap, -5.75, 19.5);
+  add(new THREE.BoxGeometry(0.9, 7.6, 7.6), cap, 5.75, 19.5);
+  // 旋风棒握柄 + 螺旋金箍
+  add(new THREE.BoxGeometry(2.3, 15.6, 2.3), breezeRod, 0, 7.8);
   for (let i = 0; i < 3; i++) {
-    const ring = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.85, 3.5), trimGold);
+    const ring = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.85, 3.6), trimGold);
     ring.position.set(0, 4.2 + i * 3.6, 0);
     ring.rotation.y = i * 0.55;
+    ring.castShadow = true;
     g.add(ring);
   }
-  add(new THREE.BoxGeometry(3.2, 3.0, 3.2), coreMat, 0, 1.5);
-  g.userData = { cap, coreMat, breezeRod };
+  add(new THREE.BoxGeometry(3.3, 3.0, 3.3), coreMat, 0, 1.5);
+
+  // 可动态旋转的 3D 旋风风环
+  const vMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const vortexA = new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.28, 8, 32), vMat);
+  vortexA.position.set(0, 19.5, 0); vortexA.rotation.x = Math.PI * 0.42;
+  g.add(vortexA);
+  const vortexB = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.22, 8, 28), vMat);
+  vortexB.position.set(0, 11.5, 0); vortexB.rotation.x = Math.PI * 0.5;
+  g.add(vortexB);
+
+  g.userData = { cap, coreMat, breezeRod, vortexA, vortexB };
   return g;
+}
+
+/**
+ * 高精度双层石木龙裔工坊体素列表（用于 S2 逐层建造演化）：
+ * 包含石砖地基与门阶、橡木柱梁与木墙、暖光窗格、红棕瓦片人字双坡屋顶、圆石烟囱与门口金灯笼。
+ */
+export function buildDragonWorkshopCells() {
+  const cells = [];
+  const used = new Set();
+  const put = (x, y, z, kind) => {
+    const k = `${x},${y},${z}`;
+    if (used.has(k)) return;
+    used.add(k);
+    cells.push({ p: [x, y, z], kind });
+  };
+
+  // 1. 地基与前廊石阶 (y = 0)
+  for (let x = -4; x <= 4; x++) {
+    for (let z = -3; z <= 3; z++) {
+      const edge = Math.abs(x) === 4 || Math.abs(z) === 3;
+      put(x, 0, z, edge ? 'deepslate_brick' : 'stone_brick');
+    }
+  }
+  for (let x = -1; x <= 1; x++) put(x, 0, 4, 'cobble');
+
+  // 2. 一层与二层主墙体 (y = 1..4)
+  for (let y = 1; y <= 4; y++) {
+    for (let x = -4; x <= 4; x++) {
+      for (let z = -3; z <= 3; z++) {
+        const isWall = Math.abs(x) === 4 || Math.abs(z) === 3;
+        if (!isWall) continue;
+        // 拱形正门留空
+        if (z === 3 && Math.abs(x) <= 0 && (y === 1 || y === 2)) continue;
+        // 四角粗橡木柱 + 二层横向梁
+        if (Math.abs(x) === 4 && Math.abs(z) === 3) { put(x, y, z, 'oak_log'); continue; }
+        if (y === 1) { put(x, y, z, 'stone_brick'); continue; }
+        if (y === 4 && (Math.abs(z) === 3 || Math.abs(x) === 4)) { put(x, y, z, 'oak_log'); continue; }
+        // 暖光玻璃窗
+        if (z === 3 && Math.abs(x) === 2 && (y === 2 || y === 3)) { put(x, y, z, 'warm_window'); continue; }
+        if (Math.abs(x) === 4 && (z === -1 || z === 1) && (y === 2 || y === 3)) { put(x, y, z, 'warm_window'); continue; }
+        if (z === -3 && Math.abs(x) === 2 && (y === 2 || y === 3)) { put(x, y, z, 'warm_window'); continue; }
+        put(x, y, z, 'oak_planks');
+      }
+    }
+  }
+  // 门廊木柱 + 门口两盏暖光灯笼 + 一侧屋外星辉锻造熔炉
+  put(-2, 1, 4, 'oak_log'); put(2, 1, 4, 'oak_log');
+  put(-2, 2, 4, 'lantern'); put(2, 2, 4, 'lantern');
+  put(5, 0, 1, 'stone_brick'); put(5, 0, 0, 'stone_brick');
+  put(5, 1, 1, 'furnace'); put(5, 1, 0, 'crafting');
+
+  // 3. 山墙三角填充 (x = -4 / +4)
+  for (let l = 1; l <= 3; l++) {
+    const zMax = 3 - l;
+    for (const x of [-4, 4]) {
+      for (let z = -zMax; z <= zMax; z++) {
+        put(x, 4 + l, z, z === 0 && l === 1 ? 'warm_window' : 'oak_planks');
+      }
+    }
+  }
+
+  // 4. 人字双坡红棕瓦片屋顶（悬挑檐口，精致屋脊）
+  for (let l = 0; l <= 4; l++) {
+    const zSpan = 4 - l;
+    for (let x = -5; x <= 5; x++) {
+      const isTrim = Math.abs(x) === 5 || l === 4;
+      const mat = isTrim ? 'spruce_planks' : 'terracotta_roof';
+      if (zSpan === 0) {
+        put(x, 5 + l, 0, 'spruce_planks');
+      } else {
+        put(x, 5 + l, zSpan, mat);
+        put(x, 5 + l, -zSpan, mat);
+      }
+    }
+  }
+
+  // 5. 圆石烟囱
+  for (let y = 5; y <= 10; y++) put(3, y, -2, y === 10 ? 'deepslate_brick' : 'cobble');
+
+  // 按楼层由低到高排序，支持清脆施工节奏
+  cells.sort((a, b) => (a.p[1] - b.p[1]) || (a.p[0] - b.p[0]) || (a.p[2] - b.p[2]));
+  return cells;
 }

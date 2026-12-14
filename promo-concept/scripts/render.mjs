@@ -1,5 +1,5 @@
-// 并行渲染整片：把 3600 帧切成 N 段，每段一个无头浏览器 + 一条 ffmpeg 编码管线，最后无损拼接。
-// 用法：node scripts/render.mjs [--workers 4] [--from 0] [--to 3600] [--step 1] [--max-mb 0] [--fmt png|jpeg] [--crf 14] [--preset slow] [--out out/video.mp4]
+// 并行渲染整片 v12：把 2760 帧（46s @ 60fps）切成 N 段，每段一个无头浏览器 + 一条 ffmpeg 编码管线，最后无损拼接并可选自动混音。
+// 用法：node scripts/render.mjs [--workers 4] [--from 0] [--to 2760] [--step 2] [--max-mb 2] [--fmt jpeg] [--crf 15] [--preset fast] [--out out/v12_video.mp4] [--audio out/audio_v12_torque.wav]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,18 +9,18 @@ import { bundle, openFilm, b64ToBuf, OUT, FFMPEG, ROOT } from './lib.mjs';
 const SELF = fileURLToPath(import.meta.url);
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const WORKERS = +arg('workers', 4);
-const FROM = +arg('from', 0), TO = +arg('to', 3600);
-const STEP = +arg('step', 1);
-const MAX_MB = +arg('max-mb', 0);
-const FMT = arg('fmt', 'png');
-const CRF = arg('crf', '14'), PRESET = arg('preset', 'slow');
-const OUTFILE = path.resolve(ROOT, arg('out', 'out/video.mp4'));
+const FROM = +arg('from', 0), TO = +arg('to', 2760);
+const STEP = +arg('step', 2);
+const MAX_MB = +arg('max-mb', 2);
+const FMT = arg('fmt', 'jpeg');
+const CRF = arg('crf', '15'), PRESET = arg('preset', 'fast');
+const OUTFILE = path.resolve(ROOT, arg('out', 'out/v12_video.mp4'));
+const AUDIO = arg('audio', '');
 const FPS = Math.round(60 / STEP);
 
 if (process.argv.includes('--worker')) {
-  // ───────── 子进程：渲染 [a, b) 步进 STEP ─────────
   const a = +arg('a'), b = +arg('b'), seg = arg('seg');
-  const { browser, page, logs } = await openFilm({ bundle: false, query: MAX_MB > 0 ? `maxMb=${MAX_MB}` : "" });
+  const { browser, page, logs } = await openFilm({ bundle: false, query: MAX_MB > 0 ? `maxMb=${MAX_MB}` : '' });
   const inCodec = FMT === 'jpeg' ? 'mjpeg' : 'png';
   const mime = FMT === 'jpeg' ? 'image/jpeg' : 'image/png';
   const ff = spawn(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', inCodec, '-i', '-',
@@ -79,6 +79,18 @@ if (failed.length) { console.error('渲染失败：\n' + failed.join('\n')); pro
 
 const list = path.join(segDir, 'list.txt');
 fs.writeFileSync(list, jobs.map((j) => `file '${j.seg.replace(/\\/g, '/')}'`).join('\n') + '\n');
-const r = spawnSync(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', OUTFILE], { encoding: 'utf8' });
+const videoOnly = AUDIO ? path.join(segDir, 'video_only.mp4') : OUTFILE;
+const r = spawnSync(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', videoOnly], { encoding: 'utf8' });
 if (r.status !== 0) { console.error(r.stderr); process.exit(1); }
+
+if (AUDIO) {
+  const audioPath = path.resolve(ROOT, AUDIO);
+  const mux = spawnSync(FFMPEG, [
+    '-y', '-hide_banner', '-loglevel', 'error',
+    '-i', videoOnly, '-i', audioPath,
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', OUTFILE,
+  ], { encoding: 'utf8' });
+  if (mux.status !== 0) { console.error(mux.stderr); process.exit(1); }
+}
+
 console.log(`完成 ${frames.length} 帧 (${FPS}fps)，用时 ${((Date.now() - t0) / 1000).toFixed(0)}s → ${OUTFILE}`);

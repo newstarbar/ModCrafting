@@ -1,12 +1,10 @@
-// 入口：注册字体与官方 Logo 资源、组装镜头、暴露 window.film = { ready, renderFrame(i), capture() }。
+// 入口：注册厚重电影字体与官方 Logo 资源、组装 6 幕镜头、暴露 window.film。
 
 import { Engine, W, H } from './engine.js';
 import { buildShots } from './shots/index.js';
 import { setLogoImage } from './vox.js';
 import logoUrl from '../../promo-video/public/modcrafting.png';
 
-import f0 from '@fontsource/zcool-qingke-huangyou/files/zcool-qingke-huangyou-chinese-simplified-400-normal.woff';
-import f1 from '@fontsource/zcool-qingke-huangyou/files/zcool-qingke-huangyou-latin-400-normal.woff';
 import f2 from '@fontsource/noto-sans-sc/files/noto-sans-sc-chinese-simplified-400-normal.woff';
 import f3 from '@fontsource/noto-sans-sc/files/noto-sans-sc-chinese-simplified-500-normal.woff';
 import f4 from '@fontsource/noto-sans-sc/files/noto-sans-sc-chinese-simplified-700-normal.woff';
@@ -24,8 +22,6 @@ import f15 from '@fontsource/silkscreen/files/silkscreen-latin-400-normal.woff';
 import f16 from '@fontsource/silkscreen/files/silkscreen-latin-700-normal.woff';
 
 const FONTS = [
-  ['MCDisplay', f0, { weight: '400' }],
-  ['MCDisplay', f1, { weight: '400' }],
   ['MCSans', f2, { weight: '400' }],
   ['MCSans', f3, { weight: '500' }],
   ['MCSans', f4, { weight: '700' }],
@@ -62,9 +58,11 @@ async function loadFonts() {
   });
   await Promise.all(jobs);
   await document.fonts.ready;
-  // 预热：让所有字形真正栅格化一次，避免首帧回退字体
   const c = document.createElement('canvas').getContext('2d');
-  for (const [family, , desc] of FONTS) { c.font = `${desc.weight} 40px ${family}`; c.fillText('ModCrafting 一句话造一个世界 0123', 0, 0); }
+  for (const [family, , desc] of FONTS) {
+    c.font = `${desc.weight} 72px ${family}`;
+    c.fillText('ModCrafting 一句话造一个世界星辉重锤龙裔工坊末影龙实机验证宿主0123456789', 0, 0);
+  }
 }
 
 async function boot() {
