@@ -1,124 +1,113 @@
-// 体素内容：星辉镐（16×16 像素画 → 3D 体素）、Logo 方块与锤、锤子模型、随机地形。
-// 像素画是手工排的字符画，和 Minecraft 物品贴图同一尺寸（16×16）。
+// 体素内容：经典 MC 比例 16×16 像素物品、官方 Logo 立体徽章、3D 角色与苦力怕实体、锤子、地形。
 
 import * as THREE from 'three';
 import { mulberry32 } from './gfx.js';
+import { mcTexture } from './textures.js';
 
-// ── 星辉镐 16×16（程序生成：月牙形锤头 + 斜柄 + 描边 + 星辉金柄尾） ──
-function genPickaxe() {
-  const N = 16;
-  const shape = Array.from({ length: N }, () => Array(N).fill(0));
-  const O = [7.5, 9.6], R = 7.1; // 锤头：圆心在下方，弧线横跨上方，两端收尖
-  const A0 = -188, A1 = 8;
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const dx = x - O[0], dy = y - O[1], r = Math.hypot(dx, dy);
-    let ang = Math.atan2(dy, dx) * 180 / Math.PI;
-    if (ang > 90) ang -= 360;
-    if (ang >= A0 && ang <= A1) {
-      const tip = Math.min(ang - A0, A1 - ang) / ((A1 - A0) / 2); // 0 两端 → 1 中段
-      const half = 0.5 + Math.pow(tip, 0.8) * 2.45;
-      if (Math.abs(r - R) <= half) shape[y][x] = r > R + half - 1.15 && tip > 0.25 ? 2 : 1;
-    }
-    // 柄：从弧线内侧中点斜向左下
-    const ax = 7.6, ay = 4.6, bx = 2.3, by = 13.6;
-    const t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2);
-    if (t >= 0 && t <= 1.04 && Math.hypot(x - (ax + t * (bx - ax)), y - (ay + t * (by - ay))) <= 1.55) shape[y][x] = t > 0.8 ? 3 : 4;
-  }
-  const g = Array.from({ length: N }, () => Array(N).fill('.'));
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const v = shape[y][x];
-    if (!v) continue;
-    const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const xx = x + dx, yy = y + dy; return xx < 0 || yy < 0 || xx >= N || yy >= N || !shape[yy][xx]; });
-    g[y][x] = edge ? 'o' : v === 3 ? 'y' : v === 2 ? 'w' : v === 1 ? 'c' : 'b';
-  }
-  return g.map((r) => r.join(''));
-}
-export const PICKAXE = genPickaxe();
-export const PICK_PAL = { o: '#16224f', b: '#4f7df3', c: '#86b9fe', w: '#eaf4ff', y: '#ffd36b', h: '#fff3cf' };
+// ── 星辉镐 16×16（经典 Minecraft 45° 对角线镐：右上弧形镐头 + 斜向星辉金柄） ──
+export const PICKAXE = [
+  '................',
+  '.....oooooo.....',
+  '....owwccccoo...',
+  '...owccbbccwco..',
+  '...oobb..obwcco.',
+  '....oo...oohcco.',
+  '........ooyhcco.',
+  '.......ooyy.cco.',
+  '......ooyb..bco.',
+  '.....ooyb...bbo.',
+  '....ooyb....bbo.',
+  '...ooyb......oo.',
+  '..ooyb..........',
+  '.oohyo..........',
+  '.oyyo...........',
+  '..oo............',
+];
+export const PICK_PAL = { o: '#13204a', b: '#4f7df3', c: '#86b9fe', w: '#eef6ff', y: '#ffd36b', h: '#fff4cf' };
 
-// 宝石（配方原料）
+// ── 星辉宝石 16×16（经典 MC 多面切角晶体） ──
 export const GEM = [
   '................',
   '................',
-  '......oooo......',
+  '.....oooooo.....',
+  '....owwhyyyo....',
+  '...owhhyyyyyo...',
+  '..owhhyyyddyyo..',
+  '..ohhyyddddyyo..',
+  '..oyyyddddddyo..',
+  '..oyyyddddddyo..',
+  '...oyyddddyyo...',
+  '....oyyddyyo....',
   '.....oyyyyo.....',
-  '....oyyhhwyo....',
-  '...oyyhhwwyyo...',
-  '...oyhhyyyyyo...',
-  '...oyyyyyyyyo...',
-  '....oyyyyyyo....',
-  '.....oyyyyo.....',
   '......oooo......',
-  '................',
-  '................',
   '................',
   '................',
   '................',
 ];
-export const GEM_PAL = { o: '#5a3b00', y: '#ffc23d', h: '#ffe08a', w: '#fff7d6' };
+export const GEM_PAL = { o: '#5c3b00', d: '#d98a12', y: '#ffc83d', h: '#ffe596', w: '#fff9e0' };
 
-// 木棍（配方原料）
+// ── 木棍 16×16（经典 MC 45° 对角线木棍，带木纹明暗） ──
 export const STICK = [
   '................',
   '................',
-  '...........ooo..',
-  '..........obboo.',
-  '.........obbbbo.',
-  '........obbbbo..',
-  '.......obbbbo...',
-  '......obbbbo....',
-  '.....obbbbo.....',
-  '....obbbbo......',
-  '...obbbbo.......',
-  '..obbbbo........',
-  '..obbbo.........',
-  '...ooo..........',
-  '................',
+  '............oo..',
+  '...........oblo.',
+  '..........obblo.',
+  '.........odbbo..',
+  '........odbbo...',
+  '.......odbbo....',
+  '......odbbo.....',
+  '.....odbbo......',
+  '....odbbo.......',
+  '...odbbo........',
+  '..odbbo.........',
+  '..oddo..........',
+  '...oo...........',
   '................',
 ];
-export const STICK_PAL = { o: '#3a2613', b: '#9a6b3c' };
+export const STICK_PAL = { o: '#362110', d: '#6e4724', b: '#9a6838', l: '#c28b52' };
 
-// 苹果（食物内容）
+// ── 苹果 16×16（经典 MC 红苹果：果蒂、绿叶、明暗立体过渡） ──
 export const APPLE = [
   '................',
   '........oo......',
-  '.......oggo.....',
-  '....ooorooo.....',
-  '...orrrrrrro....',
-  '..orwrrrrrrro...',
-  '..orwrrrrrrro...',
-  '..orrrrrrrrro...',
-  '..orrrrrrrrro...',
-  '..orrrrrrrrro...',
-  '...orrrrrrro....',
-  '....orrrrro.....',
-  '.....ooooo......',
-  '................',
-  '................',
+  '.......osto.....',
+  '.......oogg.....',
+  '....oo..oggo....',
+  '...oroooorrro...',
+  '..orwrrrrrrrro..',
+  '..orwwrrrrrrdo..',
+  '..orwrrrrrrrdo..',
+  '..orrrrrrrrrdo..',
+  '..orrrrrrrrddo..',
+  '...orrrrrrddo...',
+  '...orrrrrddo....',
+  '....oorrdoo.....',
+  '......oooo......',
   '................',
 ];
-export const APPLE_PAL = { o: '#4a0d14', r: '#ff4d5e', w: '#ffc9cf', g: '#7ee08a' };
+export const APPLE_PAL = { o: '#450c14', d: '#b81d32', r: '#ef3a4d', w: '#ffd4d9', s: '#7d522d', g: '#5ec96e' };
 
-// 剑（工具内容）
+// ── 剑 16×16（经典 MC 45° 对角线星辉剑：中脊高光 + 垂直金护手 + 金剑首） ──
 export const SWORD = [
   '................',
   '............ooo.',
-  '...........occo.',
-  '..........occco.',
-  '.........occco..',
-  '........occco...',
-  '.......occco....',
-  '......occco.....',
-  '..oo.occco......',
-  '..oyooccco......',
-  '...oyyyco.......',
-  '....oyyo........',
-  '...oboyyo.......',
-  '..obbo.oo.......',
-  '.obbo...........',
+  '...........owcco',
+  '..........owwcco',
+  '.........owwcco.',
+  '........owwcco..',
+  '.......owwcco...',
+  '...oo.owwcco....',
+  '...oyyowcco.....',
+  '....oyycco......',
+  '....ooyyo.......',
+  '...obboyyo......',
+  '..obbo..oyyo....',
+  '.ohyo....oo.....',
+  '.oyyo...........',
   '..oo............',
 ];
-export const SWORD_PAL = { o: '#16224f', c: '#cfe6ff', b: '#5b8cff', y: '#ffd36b' };
+export const SWORD_PAL = { o: '#13204a', c: '#86b9fe', w: '#eef6ff', b: '#4f7df3', y: '#ffd36b', h: '#fff4cf' };
 
 /** 标准材质 + “自发光 = 实例颜色 × em”，让体素在暗场里也能读出颜色 */
 export function glowMat({ em = 0.5, ...params } = {}) {
@@ -201,8 +190,10 @@ export function spriteMesh(rows, palette, { depth = 1, bevel = 0.94, em = 0.35, 
 /** 锤子：枢轴在原点，柄沿 +y，锤头长轴沿 x，敲击面是 -x 端。单位与方块一致。 */
 export function buildHammer() {
   const g = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: '#86b9fe', roughness: 0.26, metalness: 0.6, emissive: '#4f7df3', emissiveIntensity: 0.55 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#3550c0', roughness: 0.38, metalness: 0.5, emissive: '#25379a', emissiveIntensity: 0.45 });
+  const steelTex = mcTexture('hammer_steel');
+  const woodTex = mcTexture('oak_planks');
+  const steel = new THREE.MeshStandardMaterial({ map: steelTex, roughness: 0.34, metalness: 0.45, emissive: '#4f7df3', emissiveMap: steelTex, emissiveIntensity: 0.35 });
+  const dark = new THREE.MeshStandardMaterial({ map: woodTex, color: '#d4b48c', roughness: 0.68, metalness: 0.1, emissive: '#4a321a', emissiveIntensity: 0.18 });
   const cap = new THREE.MeshStandardMaterial({ color: '#eaf4ff', roughness: 0.2, metalness: 0.2, emissive: '#9cc8ff', emissiveIntensity: 2.6 });
   const add = (geo, mat, x, y, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
   add(new THREE.BoxGeometry(12, 7, 7), steel, 0, 19.5);
@@ -248,41 +239,6 @@ export function terrain(nx, nz, seed, { base = 1, amp = 7 } = {}) {
 export const TOP_COLORS = ['#2f7d5b', '#3f8f6a', '#4fa878', '#7fc98a', '#a0dd9c', '#dff5cf'];
 export const SIDE_COLORS = ['#3b3a36', '#4a443c', '#5a4f43', '#6b5a48'];
 
-// ── Logo：草方块（六面像素纹理）+ 正面蓝色像素锤 + 两侧括号 ──
-export const LOGO_ICON = [
-  '................',
-  '.......oooooo...',
-  '......owwcccco..',
-  '.....owwccccbbo.',
-  '.....owccccbbbo.',
-  '.....occcbbbbbo.',
-  '......obbbbbbo..',
-  '.......oooooo...',
-  '......obbo......',
-  '.....obbo.......',
-  '....obbo........',
-  '...obbo.........',
-  '..oybo..........',
-  '.oyhyo..........',
-  '.oyyo...........',
-  '..oo............',
-];
-export const LOGO_ICON_PAL = { o: '#3f6fe0', w: '#eaf4ff', b: '#5b8cff', c: '#86b9fe', y: '#ffd36b', h: '#fff3cf' };
-export const LOGO_BRACKET = [
-  '.oooooo.', '.occcco.', '.owccco.', '.owccoo.', '.owcco..', '.owcco..', '.owcco..', 'oowcco..',
-  'oowcco..', '.owcco..', '.owcco..', '.owcco..', '.owccoo.', '.owccco.', '.occcco.', '.oooooo.',
-];
-const CUBE = {
-  pz: ['gGggggGg', 'ggggggGg', 'gGgggggg', 'ggggGggg', 'ggggggGg', 'gGgggggg', 'ggggggGg', 'ggggGggg'],
-  py: ['tTttttTt', 'tttttTtt', 'tTtttttt', 'tttTtttt', 'tttttTtt', 'tTtttttt', 'tttttTtt', 'tttTtttt'],
-  px: ['dDddddDd', 'ddddddDd', 'dDdddddd', 'dddDdddd', 'ddddddDd', 'dDdddddd', 'ddddddDd', 'dddDdddd'],
-  nx: ['ddddddDd', 'dDdddddd', 'ddddddDd', 'dDdddddd', 'dddDdddd', 'ddddddDd', 'dDdddddd', 'ddddddDd'],
-  nz: ['dDddddDd', 'ddddddDd', 'dddDdddd', 'ddddddDd', 'dDdddddd', 'ddddddDd', 'dddDdddd', 'dDdddddd'],
-  ny: ['bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb', 'bbbbbbbb'],
-};
-const CUBE_PAL = { g: '#6fbf85', G: '#8ad69b', d: '#4c9c6a', D: '#5fae78', t: '#a0dd9c', T: '#b9eab3', b: '#2f7d5b' };
-export const LOGO_PAL = { o: '#0b1418', c: '#86b9fe', w: '#eaf4ff' };
-
 /** 字符画 → 像素贴图（最近邻放大） */
 export function pixelTexture(rows, palette, { scale = 32, transparent = false } = {}) {
   const h = rows.length, w = rows[0].length;
@@ -298,22 +254,388 @@ export function pixelTexture(rows, palette, { scale = 32, transparent = false } 
   return tex;
 }
 
-/** Logo 3D：8×8×8 草方块，正面一把发光的蓝锤，两侧悬浮括号。 */
+// ── 官方 Logo 资源（由 main.js 预加载 modcrafting.png 注入） ──
+let _logoImage = null;
+export function setLogoImage(img) { _logoImage = img; }
+
+/** 官方 ModCrafting Logo 立体徽章：直接渲染真实 modcrafting.png（高清晰度 + 轻景深立体衬层） */
 export function buildLogo() {
   const group = new THREE.Group();
-  const face = (rows) => new THREE.MeshStandardMaterial({ map: pixelTexture(rows, CUBE_PAL, { scale: 16 }), roughness: 0.62, metalness: 0, emissive: '#ffffff', emissiveMap: pixelTexture(rows, CUBE_PAL, { scale: 16 }), emissiveIntensity: 0.2 });
-  const cube = new THREE.Mesh(new THREE.BoxGeometry(8, 8, 8), [face(CUBE.px), face(CUBE.nx), face(CUBE.py), face(CUBE.ny), face(CUBE.pz), face(CUBE.nz)]);
-  cube.castShadow = true; cube.receiveShadow = true;
-  group.add(cube);
-  const flat = (rows, pal, w, h, gain, x, z) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: pixelTexture(rows, pal, { scale: 24, transparent: true }), alphaTest: 0.5, color: new THREE.Color(gain, gain, gain), toneMapped: false }));
-    m.position.set(x, 0, z);
-    group.add(m);
-    return m;
-  };
-  const icon = flat(LOGO_ICON, LOGO_ICON_PAL, 8, 8, 1.25, 0, 4.04);
-  const bl = flat(LOGO_BRACKET, LOGO_PAL, 2.3, 4.6, 1.2, -4.25, 4.08);
-  const br = flat(LOGO_BRACKET.map((r) => [...r].reverse().join('')), LOGO_PAL, 2.3, 4.6, 1.2, 4.25, 4.08);
-  group.userData = { cube, icon, bl, br };
+  let tex;
+  if (_logoImage) {
+    tex = new THREE.Texture(_logoImage);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = 8;
+    tex.needsUpdate = true;
+  } else {
+    // 兜底空纹理，避免非浏览器环境报错
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    tex = new THREE.CanvasTexture(c);
+  }
+  const SIZE = 10.6;
+  // 轻微立体厚度衬影（深青发光剪影，增加 3D 厚度感而不遮挡原图）
+  const backMat = new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, alphaTest: 0.08,
+    color: new THREE.Color('#2448c0'), opacity: 0.42, toneMapped: false, depthWrite: false,
+  });
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(SIZE * 1.02, SIZE * 1.02), backMat);
+  back.position.set(0, -0.18, -0.45);
+  group.add(back);
+
+  // 正面：100% 忠实还原官方 ModCrafting Logo
+  const frontMat = new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, alphaTest: 0.05,
+    color: new THREE.Color(1.06, 1.06, 1.06), toneMapped: false, side: THREE.DoubleSide,
+  });
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), frontMat);
+  front.position.set(0, 0, 0);
+  group.add(front);
+
+  group.userData = { front, back };
   return group;
+}
+
+// ── 3D Minecraft 比例方块角色（用于 S2 游戏测试跑道，支持四肢摆动动画） ──
+export function buildPlayer() {
+  const g = new THREE.Group();
+  const faceRows = [
+    'hhhhhhhh',
+    'hhhhhhhh',
+    'hssssssh',
+    'ssssssss',
+    'sweesews',
+    'ssssssss',
+    'sssmmmss',
+    'ssssssss',
+  ];
+  const hairRows = [
+    'hhhhhhhh', 'hhhhhhhh', 'hhhhhhhh', 'hhhhhhhh',
+    'hhhhhhhh', 'hhhhhhhh', 'hhhhhhhh', 'hhhhhhhh',
+  ];
+  const sideHairRows = [
+    'hhhhhhhh', 'hhhhhhhh', 'hhhhhhss', 'hhhhssss',
+    'ssssssss', 'ssssssss', 'ssssssss', 'ssssssss',
+  ];
+  const fPal = { h: '#3b281a', s: '#f0c49a', w: '#ffffff', e: '#23325c', m: '#b57b5b' };
+  const mkFace = (rows) => new THREE.MeshStandardMaterial({ map: pixelTexture(rows, fPal, { scale: 16 }), roughness: 0.72, emissive: '#ffffff', emissiveMap: pixelTexture(rows, fPal, { scale: 16 }), emissiveIntensity: 0.14 });
+  const head = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), [
+    mkFace(sideHairRows), mkFace(sideHairRows), mkFace(hairRows), mkFace(hairRows), mkFace(faceRows), mkFace(hairRows),
+  ]);
+  head.position.set(0, 2.85, 0); head.castShadow = true;
+  g.add(head);
+
+  const tunicMat = new THREE.MeshStandardMaterial({ color: '#3b82f6', emissive: '#1d4ed8', emissiveIntensity: 0.35, roughness: 0.6 });
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: '#60a5fa', emissive: '#2563eb', emissiveIntensity: 0.28, roughness: 0.65 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: '#27355c', emissive: '#17203a', emissiveIntensity: 0.25, roughness: 0.75 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: '#f0c49a', emissive: '#7a583a', emissiveIntensity: 0.16, roughness: 0.72 });
+  const beltMat = new THREE.MeshStandardMaterial({ color: '#ffd36b', emissive: '#b47b00', emissiveIntensity: 0.45, roughness: 0.45 });
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.45, 0.56), tunicMat);
+  torso.position.set(0, 1.58, 0); torso.castShadow = true;
+  g.add(torso);
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.18, 0.6), beltMat);
+  belt.position.set(0, 1.02, 0);
+  g.add(belt);
+
+  const makeLimb = (x, y, w, h, d, upperMat, lowerMat) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, y, 0);
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.45, d), upperMat);
+    upper.position.y = -h * 0.225; upper.castShadow = true;
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.55, d), lowerMat);
+    lower.position.y = -h * 0.725; lower.castShadow = true;
+    pivot.add(upper, lower);
+    g.add(pivot);
+    return pivot;
+  };
+  const armL = makeLimb(-0.8, 2.25, 0.46, 1.35, 0.46, sleeveMat, skinMat);
+  const armR = makeLimb(0.8, 2.25, 0.46, 1.35, 0.46, sleeveMat, skinMat);
+  const legL = makeLimb(-0.28, 0.9, 0.5, 1.35, 0.5, pantsMat, pantsMat);
+  const legR = makeLimb(0.28, 0.9, 0.5, 1.35, 0.5, pantsMat, pantsMat);
+
+  g.userData = { head, torso, armL, armR, legL, legR };
+  return g;
+}
+
+// ── 3D 经典 Minecraft 苦力怕比例小怪（用于 S6 世界快切） ──
+export function buildCreeper() {
+  const g = new THREE.Group();
+  const cPal = { a: '#4aa854', b: '#5ec266', c: '#3d8f47', d: '#76d479', k: '#0c1210' };
+  const skinRows = [
+    'abcbdabg'.replace(/g/g, 'a'),
+    'bcdabcbd',
+    'dabcbdab',
+    'cbdabcbd',
+    'abdbacbd',
+    'bcadbdca',
+    'dacbabdc',
+    'cbdabcba',
+  ];
+  const faceRows = [
+    'abcbdabc',
+    'bkkbbkkb',
+    'bkkbbkkb',
+    'dabkkdab',
+    'cbkkkkbd',
+    'abkkkkbd',
+    'bckbbkca',
+    'dacbabdc',
+  ];
+  const mkMat = (rows) => {
+    const tex = pixelTexture(rows, cPal, { scale: 16 });
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.72, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.16 });
+  };
+  const sideMat = mkMat(skinRows);
+  const faceMat = mkMat(faceRows);
+
+  // 8×8×8 经典头部
+  const head = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.4, 3.4), [sideMat, sideMat, sideMat, sideMat, faceMat, sideMat]);
+  head.position.set(0, 3.7, 0); head.castShadow = true;
+  g.add(head);
+
+  // 8×12×4 经典修长躯干
+  const body = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.6, 1.9), sideMat);
+  body.position.set(0, -0.3, 0); body.castShadow = true;
+  g.add(body);
+
+  // 四足（前二后二错开）
+  const legGeo = new THREE.BoxGeometry(1.5, 2.3, 1.5);
+  for (const [lx, lz] of [[-0.85, 1.25], [0.85, 1.25], [-0.85, -1.25], [0.85, -1.25]]) {
+    const leg = new THREE.Mesh(legGeo, sideMat);
+    leg.position.set(lx, -3.7, lz);
+    leg.castShadow = true;
+    g.add(leg);
+  }
+  return g;
+}
+
+
+// ── 星辉战斧 16×16（S4 10代版本不重复展示） ──
+export const BATTLE_AXE = [
+  '................',
+  '.......ooooo....',
+  '......owwccco...',
+  '.....owwcbccwo..',
+  '.....owcbbccco..',
+  '.....oocbbycco..',
+  '......ooyhyco...',
+  '.......ooyyoo...',
+  '......ooybo.....',
+  '.....ooybo......',
+  '....ooybo.......',
+  '...ooybo........',
+  '..ooybo.........',
+  '.oohyo..........',
+  '.oyyo...........',
+  '..oo............',
+];
+export const AXE_PAL = { o: '#13204a', b: '#4f7df3', c: '#86b9fe', w: '#eef6ff', y: '#ffd36b', h: '#fff4cf' };
+
+// ── 星辉法杖 16×16（紫青发光晶核 + 金杖身） ──
+export const STAR_WAND = [
+  '................',
+  '..........oooo..',
+  '.........owmppo.',
+  '........owmmpppo',
+  '........ommmpppo',
+  '.........oopppo.',
+  '........ooyyoo..',
+  '.......ooyho....',
+  '......ooyyo.....',
+  '.....ooyyo......',
+  '....ooyyo.......',
+  '...ooyyo........',
+  '..ooyyo.........',
+  '.oohyo..........',
+  '.oyyo...........',
+  '..oo............',
+];
+export const WAND_PAL = { o: '#1c1238', p: '#a855f7', m: '#e879f9', w: '#fdf4ff', y: '#ffd36b', h: '#fff4cf' };
+
+// ── 星辉护盾 16×16（深蓝金边鸢尾盾 + 中心星辉晶核） ──
+export const STAR_SHIELD = [
+  '................',
+  '...oooooooooo...',
+  '..oyyyyyyyyyyo..',
+  '..oybbbbbbbbyo..',
+  '..oybbccccbbyo..',
+  '..oybbcwwcbbyo..',
+  '..oybbcwwcbbyo..',
+  '..oybbccccbbyo..',
+  '..oybbbbbbbbyo..',
+  '...oybbbbbbbyo..',
+  '...oybbccbbbyo..',
+  '....oybbbbyo....',
+  '.....oybbyo.....',
+  '......oyyo......',
+  '.......oo.......',
+  '................',
+];
+export const SHIELD_PAL = { o: '#13204a', b: '#2563eb', c: '#86b9fe', w: '#eef6ff', y: '#ffd36b' };
+
+// ── 星辉药水瓶 16×16（经典 MC 药水轮廓 + 粉金星辉液体） ──
+export const STAR_POTION = [
+  '................',
+  '......oooo......',
+  '......okko......',
+  '.....ooccoo.....',
+  '......occo......',
+  '.....occcco.....',
+  '....ocmwwmco....',
+  '...ocmmwwmmco...',
+  '...ocmmmmppco...',
+  '...ocmmyyppco...',
+  '...ocmmyyppco...',
+  '...ocmppppcco...',
+  '....ocppppco....',
+  '.....oooooo.....',
+  '................',
+  '................',
+];
+export const POTION_PAL = { o: '#1c1238', k: '#a16207', c: '#bae6fd', m: '#f472b6', p: '#a855f7', y: '#ffd36b', w: '#fff1f2' };
+
+// ── 自定义模组生物：3D 烟花苦力怕（脚底严格位于 y=0，绝不穿模！） ──
+export function buildFireworkCreeper() {
+  const g = new THREE.Group();
+  const fwPal = { r: '#e63946', d: '#b91c1c', w: '#f8fafc', y: '#ffd36b', k: '#0c1210', s: '#fca5a5' };
+  const bodyRows = [
+    'rrwwrrww',
+    'drrwwrrw',
+    'ddrrwwrr',
+    'yyddrrww',
+    'wwyyddrr',
+    'rrwwyydd',
+    'drrwwyyd',
+    'ddrrwwyy',
+  ];
+  const headRows = [
+    'rrsrrsrr',
+    'rkkrkkrd',
+    'rkkrkkrd',
+    'drskksrd',
+    'rykkkkyr',
+    'rykkkkyr',
+    'rdkrrkdr',
+    'drrwwrrd',
+  ];
+  const sideHeadRows = [
+    'rrsrrsrr',
+    'drrwwrrd',
+    'rryyyrrd',
+    'drrwwrrd',
+    'rrsrrsrr',
+    'drrwwrrd',
+    'rrsrrsrr',
+    'drrwwrrd',
+  ];
+  const mkMat = (rows, em = 0.24) => {
+    const tex = pixelTexture(rows, fwPal, { scale: 16 });
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.58, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: em });
+  };
+  const bodyMat = mkMat(bodyRows, 0.24);
+  const headSideMat = mkMat(sideHeadRows, 0.24);
+  const headFaceMat = mkMat(headRows, 0.22);
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#ffd36b', emissive: '#f59e0b', emissiveIntensity: 0.65, roughness: 0.35, metalness: 0.3 });
+  const redMat = new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#dc2626', emissiveIntensity: 0.35, roughness: 0.45 });
+  const sparkMat = new THREE.MeshStandardMaterial({ color: '#fff9e0', emissive: '#ffd36b', emissiveIntensity: 2.2, roughness: 0.2 });
+
+  // 四足：高度 2.3，中心在 y = 1.15 → 脚底严格贴合 y = 0.0！
+  const legGeo = new THREE.BoxGeometry(1.5, 2.3, 1.5);
+  for (const [lx, lz] of [[-0.85, 1.25], [0.85, 1.25], [-0.85, -1.25], [0.85, -1.25]]) {
+    const leg = new THREE.Mesh(legGeo, bodyMat);
+    leg.position.set(lx, 1.15, lz);
+    leg.castShadow = true;
+    g.add(leg);
+  }
+
+  // 红白金条纹烟花躯干：y = 2.3 .. 6.9
+  const body = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.6, 1.9), bodyMat);
+  body.position.set(0, 4.6, 0); body.castShadow = true;
+  g.add(body);
+
+  // 金色腰带环饰
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(3.38, 0.55, 2.08), goldMat);
+  belt.position.set(0, 3.6, 0);
+  g.add(belt);
+
+  // 头部：y = 6.9 .. 10.3
+  const head = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.4, 3.4), [headSideMat, headSideMat, headSideMat, headSideMat, headFaceMat, headSideMat]);
+  head.position.set(0, 8.6, 0); head.castShadow = true;
+  g.add(head);
+
+  // 头顶烟花引信 + 发光火花星点
+  const fuse = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.4, 0.42), goldMat);
+  fuse.position.set(0, 10.9, 0);
+  g.add(fuse);
+  const sparkTip = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), sparkMat);
+  sparkTip.position.set(0, 11.9, 0);
+  g.add(sparkTip);
+
+  // 背部绑定的双联烟花火箭背包（侧面/环绕视角辨识度拉满！）
+  for (const rx of [-0.95, 0.95]) {
+    const tube = new THREE.Mesh(new THREE.BoxGeometry(0.95, 3.6, 0.95), bodyMat);
+    tube.position.set(rx, 5.2, -1.45);
+    g.add(tube);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.3, 4), redMat);
+    cone.position.set(rx, 7.6, -1.45);
+    cone.rotation.y = Math.PI / 4;
+    g.add(cone);
+    const nozzle = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.45, 0.7), goldMat);
+    nozzle.position.set(rx, 3.25, -1.45);
+    g.add(nozzle);
+  }
+
+  g.userData = { sparkTip };
+  return g;
+}
+
+
+// ── MC 1.21+ 顶流神器：风弹星辉重锤（Heavy Core + Breeze Rod + 紫金附魔流光 + 青蓝风爆环） ──
+export function buildWindMace() {
+  const g = new THREE.Group();
+  const steelTex = mcTexture('hammer_steel');
+  const coreMat = new THREE.MeshStandardMaterial({
+    map: steelTex, color: '#2b3248', roughness: 0.28, metalness: 0.65,
+    emissive: '#6d28d9', emissiveMap: steelTex, emissiveIntensity: 0.45,
+  });
+  const trimGold = new THREE.MeshStandardMaterial({
+    color: '#ffd36b', roughness: 0.25, metalness: 0.55,
+    emissive: '#f59e0b', emissiveIntensity: 0.55,
+  });
+  const breezeRod = new THREE.MeshStandardMaterial({
+    color: '#93c5fd', roughness: 0.35, metalness: 0.25,
+    emissive: '#38bdf8', emissiveIntensity: 0.72,
+  });
+  const cap = new THREE.MeshStandardMaterial({
+    color: '#eef6ff', roughness: 0.15, metalness: 0.2,
+    emissive: '#a855f7', emissiveIntensity: 2.2,
+  });
+
+  const add = (geo, mat, x, y, z = 0) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m;
+  };
+  // 重锤核心立方体（MC 1.21 Heavy Core 厚重八角立方造型）
+  add(new THREE.BoxGeometry(10.5, 9.2, 9.2), coreMat, 0, 19.5);
+  // 紫金附魔装甲框边
+  add(new THREE.BoxGeometry(11.1, 1.4, 9.8), trimGold, 0, 23.4);
+  add(new THREE.BoxGeometry(11.1, 1.4, 9.8), trimGold, 0, 15.6);
+  add(new THREE.BoxGeometry(1.4, 9.6, 9.8), trimGold, -4.8, 19.5);
+  add(new THREE.BoxGeometry(1.4, 9.6, 9.8), trimGold, 4.8, 19.5);
+  // 发光撞击端面
+  add(new THREE.BoxGeometry(0.8, 7.6, 7.6), cap, -5.65, 19.5);
+  add(new THREE.BoxGeometry(0.8, 7.6, 7.6), cap, 5.65, 19.5);
+  // 旋风棒握柄（Breeze Rod + 螺旋青蓝风环）
+  add(new THREE.BoxGeometry(2.3, 15.5, 2.3), breezeRod, 0, 7.8);
+  for (let i = 0; i < 3; i++) {
+    const ring = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.85, 3.5), trimGold);
+    ring.position.set(0, 4.2 + i * 3.6, 0);
+    ring.rotation.y = i * 0.55;
+    g.add(ring);
+  }
+  add(new THREE.BoxGeometry(3.2, 3.0, 3.2), coreMat, 0, 1.5);
+  g.userData = { cap, coreMat, breezeRod };
+  return g;
 }
