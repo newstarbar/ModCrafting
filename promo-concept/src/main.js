@@ -1,7 +1,9 @@
-// 入口：注册字体、组装镜头、暴露 window.film = { ready, renderFrame(i), capture() }。
+// 入口：注册字体与官方 Logo 资源、组装镜头、暴露 window.film = { ready, renderFrame(i), capture() }。
 
 import { Engine, W, H } from './engine.js';
 import { buildShots } from './shots/index.js';
+import { setLogoImage } from './vox.js';
+import logoUrl from '../../promo-video/public/modcrafting.png';
 
 import f0 from '@fontsource/zcool-qingke-huangyou/files/zcool-qingke-huangyou-chinese-simplified-400-normal.woff';
 import f1 from '@fontsource/zcool-qingke-huangyou/files/zcool-qingke-huangyou-latin-400-normal.woff';
@@ -41,6 +43,15 @@ const FONTS = [
   ['MCPixel', f16, { weight: '700' }],
 ];
 
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = (err) => reject(new Error('logo image load failed: ' + err));
+    img.src = src;
+  });
+}
+
 async function loadFonts() {
   const jobs = FONTS.map(async ([family, path, desc]) => {
     try {
@@ -59,7 +70,8 @@ async function loadFonts() {
 async function boot() {
   const status = document.getElementById('status');
   try {
-    await loadFonts();
+    const [, logoImg] = await Promise.all([loadFonts(), loadImage(logoUrl)]);
+    setLogoImage(logoImg);
     const glCanvas = document.getElementById('gl');
     const ovCanvas = document.getElementById('ov');
     const shots = buildShots();

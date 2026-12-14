@@ -21,7 +21,7 @@ export function glowText(ctx, text, x, y, { size = 60, font = FONT.display, colo
   ctx.textAlign = align; ctx.textBaseline = base;
   try { ctx.letterSpacing = `${ls}px`; } catch {}
   ctx.globalAlpha = alpha;
-  if (blur > 0) { ctx.shadowColor = glow; ctx.shadowBlur = blur; ctx.fillStyle = color; ctx.fillText(text, x, y); ctx.shadowBlur = 0; }
+  if (blur > 0) { ctx.shadowColor = glow; ctx.shadowBlur = Math.min(18, blur * 0.42); ctx.fillStyle = color; ctx.fillText(text, x, y); ctx.shadowBlur = 0; }
   ctx.fillStyle = color; ctx.fillText(text, x, y);
   ctx.restore();
 }
@@ -104,25 +104,12 @@ export function timecode(t) {
 
 /** 全片常驻 HUD：章节、拍号、时间码、进度条。alpha 可被镜头压低 */
 export function hud(ctx, t, { alpha = 1, showChapter = true, bar = true } = {}) {
-  if (alpha <= 0.001) return;
+  if (alpha <= 0.001 || !bar) return;
   const W = 1920, H = 1080;
   const bt = beats(t);
-  const sec = sectionAt(bt);
-  const local = Math.floor(bt - sec.from) + 1;
   ctx.save();
-  ctx.globalAlpha = alpha;
-  // 左上：品牌 + 章节
-  text(ctx, 'MODCRAFTING', 64, 72, { size: 17, font: FONT.wide, weight: 700, color: PAL.ink, alpha: 0.9, ls: 4 });
-  if (showChapter) {
-    text(ctx, `// ${sec.name}`, 64 + 230, 72, { size: 17, font: FONT.mono, color: sec.id === 'truth' || sec.id === 'strike' ? PAL.gold : PAL.blue, alpha: 0.85, ls: 2 });
-    text(ctx, `${String(local).padStart(2, '0')} / 16`, 64 + 230 + 190, 72, { size: 17, font: FONT.mono, color: PAL.dim, alpha: 0.75 });
-  }
-  // 右上：时间码 + BPM
-  text(ctx, timecode(t), W - 64, 72, { size: 17, font: FONT.mono, color: PAL.ink, align: 'right', alpha: 0.7, ls: 1 });
-  text(ctx, `128 BPM · BAR ${String(Math.floor(bt / 4) + 1).padStart(2, '0')}.${Math.floor(bt % 4) + 1}`, W - 64, 98, { size: 13, font: FONT.mono, color: PAL.dim, align: 'right', alpha: 0.7, ls: 1 });
-  // 左下：声明
-  text(ctx, 'CONCEPT FILM · NOT GAMEPLAY FOOTAGE', 64, H - 52, { size: 12, font: FONT.mono, color: PAL.dim, alpha: 0.6, ls: 2 });
-  // 底部进度：32 小节刻度，每小节一小段，当前小节亮起
+  ctx.globalAlpha = alpha * 0.75;
+  // 极简底部 32 小节纯视觉进度条（零小字干扰）
   if (bar) {
     const x0 = 64, x1 = W - 64, y = H - 30;
     const n = 32, seg = (x1 - x0) / n;
@@ -251,15 +238,25 @@ export function glitchBars(ctx, t, amount, seed = 0) {
   ctx.restore();
 }
 
-/** 底部中文字幕条（每段一句，简洁有力） */
-export function caption(ctx, t, beat, str, { y = 962, size = 34, dur = 2.0, sub = '' } = {}) {
+/** 底部中文字幕条（统一安全区 y=978，深色高对比圆角胶囊底，彻底与上方主卡片/3D底座分离） */
+export function caption(ctx, t, beat, str, { y = 964, size = 52, dur = 2.0 } = {}) {
   const p = t - B(beat);
   if (p < 0 || p > dur) return;
-  const a = Math.min(sat(p / 0.18), sat((dur - p) / 0.25));
-  const rise = (1 - expoOut(sat(p / 0.35))) * 18;
+  const a = Math.min(sat(p / 0.16), sat((dur - p) / 0.22));
+  const rise = (1 - expoOut(sat(p / 0.32))) * 16;
+  const fs = Math.max(50, size);
   ctx.save();
   ctx.globalAlpha = a;
-  text(ctx, str, 960, y + rise, { size, font: FONT.sans, weight: 700, color: PAL.ink, align: 'center', ls: 6 });
-  if (sub) text(ctx, sub, 960, y + rise + 40, { size: 16, font: FONT.mono, color: PAL.dim, align: 'center', ls: 3 });
+  const tw = measure(ctx, str, { size: fs, font: FONT.sans, weight: 900, ls: 2 });
+  const padX = 44, h = fs + 30;
+  const bw = tw + padX * 2;
+  const cy = y + rise;
+  rr(ctx, 960 - bw / 2, cy - h / 2, bw, h, h / 2);
+  ctx.fillStyle = 'rgba(6, 10, 22, 0.88)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(134, 185, 254, 0.48)';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  text(ctx, str, 960, cy + 3, { size: fs, font: FONT.sans, weight: 900, color: PAL.ink, align: 'center', base: 'middle', ls: 2 });
   ctx.restore();
 }

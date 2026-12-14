@@ -1,4 +1,4 @@
-// 公共：打包 + 启动无头 Chromium（独显 ANGLE/D3D11）+ 定位 ffmpeg。
+// 公共：打包 + 启动无头 Chromium（Windows 独显 D3D11 / Linux SwiftShader）+ 定位 ffmpeg。
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -45,7 +45,7 @@ export async function bundle() {
   await build({
     entryPoints: [path.join(ROOT, 'src/main.js')],
     bundle: true, format: 'iife', outfile: path.join(OUT, 'bundle.js'),
-    loader: { '.woff': 'dataurl', '.woff2': 'dataurl', '.glsl': 'text' },
+    loader: { '.woff': 'dataurl', '.woff2': 'dataurl', '.png': 'dataurl', '.glsl': 'text' },
     target: 'chrome130', logLevel: 'warning', legalComments: 'none',
     minify: false,
   });
@@ -53,17 +53,20 @@ export async function bundle() {
   return path.join(OUT, 'index.html');
 }
 
-export async function openFilm({ bundle: doBundle = true } = {}) {
+export async function openFilm({ bundle: doBundle = true, query = "" } = {}) {
   const html = doBundle ? await bundle() : path.join(OUT, 'index.html');
+  const glArgs = process.platform === 'win32'
+    ? ['--use-angle=d3d11', '--enable-gpu']
+    : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   const browser = await chromium.launch({
     executablePath: CHROME, headless: true,
-    args: ['--no-sandbox', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--force-color-profile=srgb', '--hide-scrollbars'],
+    args: ['--no-sandbox', ...glArgs, '--ignore-gpu-blocklist', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--allow-file-access-from-files', '--autoplay-policy=no-user-gesture-required', '--force-color-profile=srgb', '--hide-scrollbars'],
   });
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   const logs = [];
   page.on('console', (m) => { const s = m.text(); if (!/Download the React|GPU stall|GL Driver Message|X3595|gradient instruction/.test(s)) logs.push(`[${m.type()}] ${s}`); });
   page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
-  await page.goto(pathToFileURL(html).href, { waitUntil: 'load', timeout: 600000 });
+  await page.goto(pathToFileURL(html).href + (query ? `?${query}` : ""), { waitUntil: 'load', timeout: 600000 });
   await page.waitForFunction(() => window.film && (window.film.ready || window.film.error), null, { timeout: 900000, polling: 250 });
   const err = await page.evaluate(() => window.film.error || null);
   if (err) { console.error(logs.join('\n')); await browser.close(); throw new Error('film boot failed: ' + err); }
