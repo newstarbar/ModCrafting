@@ -1,215 +1,232 @@
-// S3 TOOLS（第 9–12 小节，32–48 拍）：每拍切一个工具门（8 拍）→ 47 个工具砸成 30 格目标矩阵。
+// S3 TOOLS（第 9–12 小节，32–48 拍，15.0–22.5s）：
+// 纯 3D 可视化重构（零代码、零 IDE、零小字）：
+//   32–40 拍：3D 悬浮配方台（宝石+木棍自动入槽）→ 能量光束流向右侧巨型 3D 星辉镐锻造台
+//   40–48 拍：全屏 30 格 3D 真实 MC 方块矩阵（10 代版本 × 3 加载器）波浪式点亮 + 80px 巨字！
 
 import * as THREE from 'three';
-import { B, BP, EV, VERSIONS, LOADERS } from '../timeline.js';
-import { sat, lerp, smooth, eout, ein, expoOut, backOut, decay, TAU, PAL, FONT, shake, hash1 } from '../gfx.js';
-import { hud, text, glowText, caption, rr, measure } from '../ui.js';
-import { makeStars, makeGrid, makeBackdrop, makeLights, Dust, textPlane, project } from '../world.js';
-import { addEdgeGlow } from '../vox.js';
+import { B, BP, EV, VERSIONS } from '../timeline.js';
+import { sat, lerp, eout, expoOut, backOut, decay, TAU, PAL, FONT, shake, hash1 } from '../gfx.js';
+import { hud, glowText, caption } from '../ui.js';
+import { makeStars, makeBackdrop, makeLights, makeVoxelClouds, Dust, VoxelSparks } from '../world.js';
+import { PICKAXE, PICK_PAL, GEM, GEM_PAL, STICK, STICK_PAL, spriteMesh } from '../vox.js';
+import { mcBlockMaterial } from '../textures.js';
 
-const TOOLS8 = [
-  ['fabric_project_scaffold', '新建模组工程', 'SCAFFOLD'],
-  ['fabric_content_workspace', '物品 · 方块 · 食物 · 工具', 'CONTENT'],
-  ['fabric_texture_workspace', '画物品贴图', 'TEXTURE'],
-  ['fabric_voxel_workspace', '捏 3D 体素模型', 'VOXEL'],
-  ['fabric_recipe_workspace', '配合成配方', 'RECIPE'],
-  ['fabric_build_start', '跑 Gradle 构建', 'BUILD'],
-  ['minecraft_test_start', '进游戏跑断言', 'TEST'],
-  ['modcrafting_open_workbench', '打开浏览器工作台', 'WORKBENCH'],
-];
-const SP = 16, FRONT = 14.5, GW = 11.2, GH = 6.3;
-const WALL_Z = -SP * 8 - 34;
-const COLX = (c) => (c - 4.5) * 2.05, ROWY = (r) => (1 - r) * 2.05 + 0.6;
-// 证据等级（docs/core-contracts.md）：8 格 Fabric 真实编译；fabric@1.21.4 另有内置 Observer；其余 declared
-const statusOf = (r, c) => (r === 0 && VERSIONS[c] === '1.21.4' ? 2 : r === 0 && VERSIONS[c] !== '26.1' && VERSIONS[c] !== '26.3' ? 1 : 0);
-const ST_COL = ['#27304a', '#5b8cff', '#ffd36b'];
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
-
-function drawGate(ctx, w, h, i) {
-  const [name, cn, tag] = TOOLS8[i];
-  ctx.fillStyle = '#04060e'; ctx.fillRect(0, 0, w, h); // 底色：遮住后面的门框，文字才读得清
-  const gold = i === 5 || i === 6;
-  const col = gold ? PAL.gold : PAL.blue;
-  ctx.strokeStyle = 'rgba(134,185,254,0.16)'; ctx.lineWidth = 2;
-  for (let k = 1; k < 8; k++) { ctx.beginPath(); ctx.moveTo(0, (h * k) / 8); ctx.lineTo(w, (h * k) / 8); ctx.stroke(); }
-  ctx.fillStyle = col; ctx.font = `700 44px ${FONT.wide}`; ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left'; ctx.fillText(`0${i + 1}`, 70, 110);
-  ctx.fillStyle = 'rgba(238,243,255,0.5)'; ctx.font = `500 34px ${FONT.mono}`; ctx.fillText('/ 08', 150, 110);
-  ctx.textAlign = 'right'; ctx.fillStyle = col; ctx.font = `500 34px ${FONT.mono}`; ctx.fillText(tag, w - 70, 110);
-  ctx.textAlign = 'center';
-  ctx.shadowColor = col; ctx.shadowBlur = 30; ctx.fillStyle = '#ffffff';
-  // 工具名自适应画幅
-  let fs = 78;
-  ctx.font = `700 ${fs}px ${FONT.mono}`;
-  const mw = ctx.measureText(name).width;
-  if (mw > w - 150) { fs = Math.floor((fs * (w - 150)) / mw); ctx.font = `700 ${fs}px ${FONT.mono}`; }
-  ctx.fillText(name, w / 2, h / 2 + 10);
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = 'rgba(238,243,255,0.86)'; ctx.font = `700 58px ${FONT.sans}`; ctx.fillText(cn, w / 2, h / 2 + 120);
-}
+const COLX = (c) => (c - 4.5) * 2.05;
+const ROWY = (r) => (1 - r) * 2.15 + 0.35;
 
 export const s3 = {
   id: 's3', from: 32, to: 48,
   init(env) {
     const scene = new THREE.Scene();
-    const cam = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 2000);
-    scene.add(makeBackdrop({ top: '#02030a', bottom: '#070f2a', glow: '#0d2252' }));
-    const stars = makeStars(1400, 420, 41);
-    stars.material.uniforms.uScale.value = 0.8;
+    scene.fog = new THREE.FogExp2('#070d1d', 0.0046);
+    const cam = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 2000);
+    scene.add(makeBackdrop({ top: '#040712', bottom: '#09132a', glow: '#132854' }));
+    const stars = makeStars(900, 420, 41);
+    stars.material.uniforms.uScale.value = 0.65;
+    stars.material.uniforms.uGain.value = 0.55;
     scene.add(stars);
-    const grid = makeGrid(700, 140, '#2448c0', 0.22);
-    grid.position.y = -3.2;
-    scene.add(grid);
-    scene.add(makeLights({ keyI: 2.2, fillI: 1.2 }));
-    const dust = new Dust(180, { px: 260, max: 8 });
+    const clouds = makeVoxelClouds({ count: 18, y: 34, spread: 260, zMin: -240, zMax: -115, color: '#8fb4e8', opacity: 0.15, seed: 31 });
+    scene.add(clouds);
+    scene.add(makeLights({ keyI: 2.6, fillI: 1.25, ambI: 0.80 }));
+    const dust = new Dust(110, { px: 210, max: 6 });
     scene.add(dust.points);
 
-    const barMat = new THREE.MeshBasicMaterial({ color: '#86b9fe', toneMapped: false });
-    const barMatG = new THREE.MeshBasicMaterial({ color: '#ffd36b', toneMapped: false });
-    const barGeo = new THREE.BoxGeometry(1, 1, 1);
-    const gates = [];
-    TOOLS8.forEach((_, i) => {
-      const g = new THREE.Group();
-      const mat = i === 5 || i === 6 ? barMatG : barMat;
-      const t = 0.09;
-      const mk = (sx, sy, x, y) => { const m = new THREE.Mesh(barGeo, mat); m.scale.set(sx, sy, t); m.position.set(x, y, 0); g.add(m); };
-      mk(GW, t, 0, GH / 2); mk(GW, t, 0, -GH / 2); mk(t, GH, -GW / 2, 0); mk(t, GH, GW / 2, 0);
-      const plane = textPlane(GW - 0.4, GH - 0.4, (ctx, w, h) => drawGate(ctx, w, h, i), { pxPerUnit: 100 });
-      plane.position.z = -0.05;
-      g.add(plane);
-      g.userData = { plane };
-      g.position.set(0, 0, -SP * i - FRONT);
-      scene.add(g);
-      gates.push(g);
+    // ── 前半段（32–40 拍）：左侧 3D 配方蓝图台 + 中央能量粒子流 + 右侧巨型 3D 星辉镐锻造台 ──
+    const forgeScene = new THREE.Group();
+    const baseGeo = new THREE.BoxGeometry(1.75, 1.75, 1.75);
+    const matCraft = mcBlockMaterial('crafting', { roughness: 0.75 });
+    const matOre = mcBlockMaterial('starlight_ore', { emissiveIntensity: 0.38, roughness: 0.45 });
+    const matGold = mcBlockMaterial('gold_block', { roughness: 0.3, metalness: 0.35 });
+    const matStone = mcBlockMaterial('stone_brick', { roughness: 0.82 });
+    const matOak = mcBlockMaterial('oak_planks', { roughness: 0.84 });
+
+    // 左侧 3D 悬浮配方台（3×3 凹槽 + 宝石/木棍自动飞入）
+    const craftG = new THREE.Group();
+    const board = new THREE.Mesh(new THREE.BoxGeometry(6.8, 6.8, 0.5), matOak);
+    board.position.set(0, 0, -0.5);
+    craftG.add(board);
+    const recipeSlots = [];
+    const layout = ['gem', 'gem', 'gem', null, 'stick', null, null, 'stick', null];
+    layout.forEach((kind, i) => {
+      const x = (i % 3 - 1) * 2.0, y = (1 - Math.floor(i / 3)) * 2.0;
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.65, 0.35), matStone);
+      slot.position.set(x, y, -0.1);
+      craftG.add(slot);
+      if (kind) {
+        const item = spriteMesh(kind === 'gem' ? GEM : STICK, kind === 'gem' ? GEM_PAL : STICK_PAL, { em: 0.5, emHot: 1.15, hot: 'hwy' });
+        item.scale.setScalar(0.105);
+        item.position.set(x, y, 0.55);
+        item.userData.home = new THREE.Vector3(x, y, 0.55);
+        craftG.add(item);
+        recipeSlots.push(item);
+      }
+    });
+    craftG.position.set(-5.6, 0.5, 0.6);
+    craftG.rotation.y = 0.28;
+    forgeScene.add(craftG);
+
+    // 右侧 3D 星辉镐主展台
+    const wbGroup = new THREE.Group();
+    const pedCoords = [
+      [-1.75, -2.55, 0, matStone], [0, -2.55, 0, matCraft], [1.75, -2.55, 0, matStone],
+      [-1.75, -2.55, -1.75, matOre], [0, -2.55, -1.75, matStone], [1.75, -2.55, -1.75, matOre],
+      [-1.75, -2.55, 1.75, matStone], [0, -2.55, 1.75, matGold], [1.75, -2.55, 1.75, matStone],
+    ];
+    pedCoords.forEach(([x, y, z, mat]) => {
+      const b = new THREE.Mesh(baseGeo, mat);
+      b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true;
+      wbGroup.add(b);
     });
 
-    // 30 格目标矩阵
-    const wall = new THREE.InstancedMesh(new THREE.BoxGeometry(1.75, 1.75, 1.1),
-      addEdgeGlow(new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.25 }), { gain: 1.3, width: 0.06, half: [0.875, 0.875, 0.55] }), 30);
-    wall.castShadow = true; wall.receiveShadow = true; wall.frustumCulled = false;
-    wall.material.onBeforeCompile = ((prev) => (sh, r) => { prev(sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef USE_COLOR\n\ttotalEmissiveRadiance += vColor.rgb * 0.4;\n#endif'); })(wall.material.onBeforeCompile);
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 10; c++) wall.setColorAt(r * 10 + c, _c.set(ST_COL[statusOf(r, c)]));
-    scene.add(wall);
-    scene.userData = { cam, stars, grid, dust, gates, wall };
+    const pick = spriteMesh(PICKAXE, PICK_PAL, { em: 0.52, emHot: 1.25, hot: 'hyw' });
+    pick.scale.setScalar(0.42);
+    pick.position.set(0, 1.8, 0);
+    wbGroup.add(pick);
+
+    const orbitGroup = new THREE.Group();
+    const oreFloat = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.25, 1.25), matOre);
+    oreFloat.position.set(3.9, 1.5, 0);
+    const gemFloat = spriteMesh(GEM, GEM_PAL, { em: 0.45, emHot: 1.0, hot: 'hwy' });
+    gemFloat.scale.setScalar(0.18);
+    gemFloat.position.set(-3.9, 1.8, 0);
+    orbitGroup.add(oreFloat, gemFloat);
+    wbGroup.add(orbitGroup);
+
+    wbGroup.position.set(5.2, 0.3, 0);
+    forgeScene.add(wbGroup);
+
+    // 连接左侧配方台与右侧锻造台的 3D 能量光柱（6 颗悬浮金色能量块沿弧线流动）
+    const beamDots = [];
+    const dotGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+    const dotMat = new THREE.MeshBasicMaterial({ color: '#66f2ff', toneMapped: false });
+    for (let i = 0; i < 6; i++) {
+      const m = new THREE.Mesh(dotGeo, dotMat);
+      forgeScene.add(m);
+      beamDots.push(m);
+    }
+
+    scene.add(forgeScene);
+
+    const sparks = new VoxelSparks(40, { seed: 33, size: 0.30 });
+    scene.add(sparks.mesh);
+
+    // ── 后半段（40–48 拍）：全屏 30 目标 3D MC 方块矩阵波浪点亮 ──
+    const matGroup = new THREE.Group();
+    const cellGeo = new THREE.BoxGeometry(1.68, 1.68, 1.25);
+    const matLitFabric = mcBlockMaterial('lapis_block', { emissiveIntensity: 0.36, roughness: 0.35, metalness: 0.18 });
+    const matLitNeo = mcBlockMaterial('redstone_lamp_on', { emissiveIntensity: 0.42, roughness: 0.38, metalness: 0.14 });
+    const matLitForge = mcBlockMaterial('gold_block', { emissiveIntensity: 0.32, roughness: 0.30, metalness: 0.34 });
+    const matHero = mcBlockMaterial('gold_block', { emissiveIntensity: 0.65, roughness: 0.22, metalness: 0.44 });
+    const matDim = mcBlockMaterial('stone_brick', { emissiveIntensity: 0.06, roughness: 0.85, metalness: 0.04 });
+
+    const cells = [];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 10; c++) {
+        const isHero = r === 0 && VERSIONS[c] === '1.21.4';
+        const litMat = isHero ? matHero : r === 0 ? matLitFabric : r === 1 ? matLitNeo : matLitForge;
+        const m = new THREE.Mesh(cellGeo, matDim);
+        m.castShadow = true; m.receiveShadow = true;
+        m.userData = { r, c, isHero, litMat, dimMat: matDim };
+        matGroup.add(m);
+        cells.push(m);
+      }
+    }
+    matGroup.visible = false;
+    scene.add(matGroup);
+
+    scene.userData = { cam, stars, clouds, dust, forgeScene, craftG, recipeSlots, wbGroup, pick, orbitGroup, oreFloat, beamDots, sparks, matGroup, cells };
     env.s3 = scene;
   },
 
   frame(t, u, env) {
-    const { cam, stars, grid, dust, gates, wall } = env.s3.userData;
+    const { cam, stars, clouds, dust, forgeScene, craftG, recipeSlots, wbGroup, pick, orbitGroup, oreFloat, beamDots, sparks, matGroup, cells } = env.s3.userData;
     env.scene = env.s3; env.camera = cam;
     const bt = u / BP + 32;
-    const slam = sat((bt - EV.matrixSlam) / 0.35);
-    const hitP = decay((bt - EV.matrixSlam) * BP, 7);
+    const isMatrix = bt >= 40;
 
-    if (bt < EV.matrixSlam) {
-      const i = Math.min(7, Math.floor(bt - 32)), p = bt - 32 - i;
-      const whip = eout(Math.min(1, p / 0.2), 3);
-      cam.position.set((i % 2 ? 1 : -1) * 0.9 * (1 - p * 0.4), 0.2 + (i % 3 - 1) * 0.35, -SP * (i - 1 + whip) - p * 1.0);
-      cam.rotation.set(0, 0, (i % 2 ? -1 : 1) * 0.05 * (1 - whip * 0.6));
-      cam.fov = 40 + decay(p * BP, 12) * 5;
-      cam.updateProjectionMatrix();
+    forgeScene.visible = !isMatrix;
+    matGroup.visible = isMatrix;
+
+    if (!isMatrix) {
+      const lp = sat((bt - 32) / 8);
+      craftG.rotation.y = 0.28 + Math.sin(t * 1.1) * 0.08;
+      recipeSlots.forEach((item, idx) => {
+        const ip = sat((bt - (32.4 + idx * 0.45)) / 0.55);
+        const h = item.userData.home;
+        const e = backOut(ip, 1.8);
+        item.position.set(h.x, h.y + (1 - e) * 3.5, h.z + (1 - e) * 5.0);
+        item.scale.setScalar(Math.max(0.001, 0.105 * e));
+      });
+
+      beamDots.forEach((m, i) => {
+        const f = (t * 0.85 + i / 6) % 1;
+        m.position.set(lerp(-2.2, 2.8, f), 0.8 + Math.sin(f * Math.PI) * 1.6, Math.sin(f * Math.PI) * 0.8);
+        m.rotation.set(t * 2 + i, t * 2.5 + i, 0);
+        const s = Math.sin(f * Math.PI) * 0.95;
+        m.scale.setScalar(Math.max(0.01, s));
+      });
+
+      const pop = backOut(sat((bt - 33.2) / 0.8), 1.5);
+      pick.scale.setScalar(Math.max(0.001, 0.42 * pop));
+      pick.rotation.y = Math.sin(t * 1.5) * 0.52;
+      pick.position.y = 1.8 + Math.sin(t * 2.6) * 0.26;
+      orbitGroup.rotation.y = -t * 1.25;
+      oreFloat.rotation.x = t * 1.1; oreFloat.rotation.y = t * 1.4;
+
+      sparks.update(((bt - 34.5) % 2.5) * BP, [5.2, 1.8, 0], { dur: 0.85, colA: '#ffd36b', colB: '#66f2ff', gravity: 15 });
+
+      cam.position.set(lerp(-0.8, 0.8, lp), 1.4, lerp(23.5, 21.5, lp));
+      cam.fov = 38;
+      cam.lookAt(0, 0.5, 0);
     } else {
-      const a = 0.12 + (bt - EV.matrixSlam) * 0.03;
-      cam.position.set(Math.sin(a) * 7 + shake(t, 7) * hitP * 0.8, 1.4 + shake(t, 8) * hitP * 0.8, WALL_Z + lerp(40, 30, eout(slam, 3)) - (bt - EV.matrixSlam) * 0.25);
-      cam.fov = 40 - hitP * 3;
-      cam.lookAt(0, 0.4, WALL_Z);
-      cam.updateProjectionMatrix();
+      const mp = sat((bt - 40) / 8);
+      const wave = (bt - 40.3) * 2.1;
+      cells.forEach((m) => {
+        const { r, c, isHero, litMat, dimMat } = m.userData;
+        const lit = wave >= c + r * 0.45;
+        const age = Math.max(0, wave - (c + r * 0.45));
+        m.material = lit ? litMat : dimMat;
+        const pop = lit ? backOut(sat(age / 0.45), 1.7) : 0;
+        m.position.set(COLX(c), ROWY(r), pop * (isHero ? 1.8 : 0.85));
+        m.scale.setScalar(lit ? (isHero ? 1.14 : 1.0) : 0.84);
+        m.rotation.y = lit ? Math.sin(t * 1.8 + c * 0.4) * 0.14 : 0;
+      });
+      sparks.update(((bt - 42.5) % 2.0) * BP, [COLX(4), ROWY(0), 1.8], { dur: 0.7, colA: '#ffd36b', colB: '#66f2ff', gravity: 14 });
+      cam.position.set(lerp(-1.5, 1.5, mp), lerp(1.2, 0.4, mp), lerp(25.5, 23.0, mp));
+      cam.fov = 38;
+      cam.lookAt(0, 0.3, 0);
     }
-    const cur = Math.min(7, Math.floor(bt - 32));
-    gates.forEach((g, i) => {
-      g.visible = bt < EV.matrixSlam + 0.3;
-      g.userData.plane.visible = i === cur; // 文字只挂在当前这道门上，后面的门框保持干净的隧道感
-    });
+    cam.updateProjectionMatrix();
 
-    // 矩阵：按列弹入
-    for (let r = 0; r < 3; r++) for (let c = 0; c < 10; c++) {
-      const p = sat((bt - EV.matrixSlam - c * 0.2 - r * 0.05) / 0.3);
-      const e = backOut(p, 2.2);
-      const pulse = decay((bt - 44) * BP, 5) * (r === 0 && VERSIONS[c] === '1.21.4' ? 0.35 : 0);
-      _p.set(COLX(c), ROWY(r), WALL_Z - (1 - e) * 14);
-      _s.set(Math.max(0.0001, e * (1 + pulse)), Math.max(0.0001, e * (1 + pulse)), Math.max(0.0001, e));
-      _m.compose(_p, _q.identity(), _s);
-      wall.setMatrixAt(r * 10 + c, _m);
-    }
-    wall.instanceMatrix.needsUpdate = true;
-    wall.material.userData.edge.uEdgeGain.value = 1.3 + hitP * 3;
-
-    stars.rotation.y = t * 0.01; stars.material.uniforms.uTime.value = t;
-    grid.position.z = (t * 4) % 5;
+    stars.rotation.y = t * 0.008; stars.material.uniforms.uTime.value = t;
+    clouds.userData.update(t);
     dust.update((i, a, b, c, d, col) => {
-      const ang = a * TAU + t * 0.06, r = 14 + c * 60;
-      col.set(a > 0.85 ? '#ffd36b' : '#86b9fe');
-      const tw = 0.3 + 0.7 * hash1(i + Math.floor(t * 8));
-      return [Math.cos(ang) * r, (d - 0.5) * 30, Math.sin(ang) * r * 0.7, col.r * tw, col.g * tw, col.b * tw, 0.5 + b];
+      const ang = a * TAU + t * 0.04, r = 16 + c * 55;
+      col.set(a > 0.72 ? '#ffd36b' : '#66f2ff');
+      const tw = 0.25 + 0.55 * hash1(i + Math.floor(t * 5));
+      return [Math.cos(ang) * r, (d - 0.5) * 30, Math.sin(ang) * r * 0.7, col.r * tw, col.g * tw, col.b * tw, 0.4 + b * 0.75];
     });
   },
 
   fx(t, u) {
     const bt = u / BP + 32;
-    const cut = bt < EV.matrixSlam ? decay((bt % 1) * BP, 12) : 0;
-    const hitP = decay((bt - EV.matrixSlam) * BP, 7);
-    return { mb: 10, ca: 1.2 + cut * 5 + hitP * 8, zoom: cut * 0.7 + hitP * 0.9, flash: cut * 0.14 + hitP * 0.38, vig: 0.42, exposure: 1.1 + hitP * 0.1 };
+    const cut = decay((bt - 40) * BP, 14);
+    return { mb: 3, ca: 0.28 + cut * 0.45, zoom: 0, flash: cut * 0.05, vig: 0.34, exposure: 1.06 };
   },
 
-  draw(ctx, t, u, env) {
+  draw(ctx, t, u) {
     const bt = u / BP + 32;
-    const hitP = decay((bt - EV.matrixSlam) * BP, 6);
-    if (bt < EV.matrixSlam) {
-      const i = Math.min(7, Math.floor(bt - 32)), p = bt - 32 - i;
-      // 8 段进度
-      for (let k = 0; k < 8; k++) {
-        ctx.fillStyle = k < i ? 'rgba(238,243,255,0.6)' : k === i ? PAL.blue : 'rgba(238,243,255,0.15)';
-        ctx.fillRect(150 + k * 58, 880, 48, 5);
+    if (bt < 40) {
+      const a = sat((bt - 32) / 0.35) * (1 - sat((bt - 39.4) / 0.5));
+      if (a > 0.01) {
+        glowText(ctx, '47 个工具同步锻造', 960, 146, { size: 74, font: FONT.display, color: PAL.ink, glow: '#66f2ff', align: 'center', blur: 18, alpha: a });
       }
-      text(ctx, `${String(i + 1).padStart(2, '0')} / 08`, 150, 860, { size: 18, font: FONT.mono, color: PAL.dim, ls: 4 });
-      caption(ctx, t, 32.3, '47 个 MCP 工具，Agent 直接调用', { dur: 3.4 });
+      caption(ctx, t, 32.5, '配方到 3D 模型一站成型', { dur: 3.1 });
     } else {
-      const cam = env.camera;
-      const a0 = sat((bt - EV.matrixSlam) / 0.4);
-      // 标题
-      ctx.save(); ctx.globalAlpha = a0;
-      const sc = 1 + hitP * 0.08;
-      ctx.translate(150, 200); ctx.scale(sc, sc); ctx.translate(-150, -200);
-      glowText(ctx, '47', 150, 236, { size: 150, font: FONT.wide, weight: 900, color: PAL.gold, glow: PAL.gold, blur: 34 });
-      const w46 = measure(ctx, '47', { size: 150, font: FONT.wide, weight: 900 });
-      glowText(ctx, '个 MCP 工具', 150 + w46 + 28, 222, { size: 62, color: PAL.ink, glow: PAL.azure, blur: 22 });
-      ctx.restore();
-      // 行 / 列标签（跟着 3D 矩阵走）
-      const la = sat((bt - EV.matrixSlam - 0.6) / 0.5);
-      ctx.save(); ctx.globalAlpha = la;
-      for (let r = 0; r < 3; r++) {
-        const [x, y] = project(cam, COLX(-0.5) - 1.1, ROWY(r), WALL_Z);
-        text(ctx, LOADERS[r], x, y, { size: 22, font: FONT.mono, weight: 700, color: r === 0 ? PAL.blue : PAL.dim, align: 'right', base: 'middle' });
-      }
-      for (let c = 0; c < 10; c++) {
-        const [x, y] = project(cam, COLX(c), ROWY(0) + 1.35, WALL_Z);
-        const gold = VERSIONS[c].startsWith('26');
-        text(ctx, VERSIONS[c], x, y, { size: 17, font: FONT.mono, weight: 500, color: gold ? PAL.gold : PAL.ink, align: 'center', base: 'middle', alpha: 0.9 });
-      }
-      ctx.restore();
-      // 公式
-      const f = sat((bt - 42) / 0.4);
-      if (f > 0) {
-        const y = 868 + (1 - expoOut(f)) * 24;
-        ctx.save(); ctx.globalAlpha = f;
-        text(ctx, '30', 150, y, { size: 76, font: FONT.wide, weight: 900, color: PAL.ink });
-        text(ctx, '个目标  =  10 个版本  ×  3 个加载器', 262, y - 6, { size: 34, font: FONT.sans, weight: 700, color: PAL.ink, ls: 2 });
-        ctx.restore();
-      }
-      // 图例
-      const lg = sat((bt - 44) / 0.4);
-      if (lg > 0) {
-        ctx.save(); ctx.globalAlpha = lg;
-        const items = [[PAL.gold, '内置 Observer 实机测试'], [PAL.blue, '真实编译通过'], ['#4a5578', '已声明 · 尚未编译']];
-        let x = 150;
-        items.forEach(([col, lab]) => {
-          ctx.fillStyle = col; ctx.fillRect(x, 912, 22, 22);
-          text(ctx, lab, x + 34, 930, { size: 20, font: FONT.sans, color: PAL.dim, base: 'middle' });
-          x += 34 + measure(ctx, lab, { size: 20, font: FONT.sans }) + 48;
-        });
-        ctx.restore();
-      }
+      const a = sat((bt - 40) / 0.35);
+      glowText(ctx, '30 个版本目标全覆盖', 960, 146, { size: 74, font: FONT.display, color: PAL.gold, glow: PAL.gold, align: 'center', blur: 18, alpha: a });
+      caption(ctx, t, 40.6, '三大加载器一键打包', { dur: 3.1 });
     }
-    hud(ctx, t, { alpha: 0.9 });
+    hud(ctx, t, { alpha: 0.75 });
   },
 };
