@@ -1,194 +1,263 @@
-// S4 WARP（第 13–16 小节，48–64 拍）：每拍穿过一个版本门（10 个）→ 加速 → 曲速 → 画面压成一条线。
+// S4 WARP（第 13–16 小节，48–64 拍，22.5–30.0s）：
+// 真实演示 2 —— 流动 MC 传送门旋涡材质 + 10 代 MC 版本【10 种完全不重复的模组展示物】+ 烟花苦力怕（脚底贴合绝不穿模）+ 锐利加载弹窗！
 
 import * as THREE from 'three';
-import { B, BP, EV, VERSIONS } from '../timeline.js';
-import { sat, lerp, smooth, eout, ein, expoOut, backOut, decay, TAU, PAL, FONT, shake, hash1 } from '../gfx.js';
-import { hud, text, glowText, caption } from '../ui.js';
-import { makeStars, makeGrid, makeBackdrop, Dust, WarpLines, textPlane } from '../world.js';
+import { B, BP, VERSIONS } from '../timeline.js';
+import { sat, lerp, smooth, eout, expoOut, decay, TAU, PAL, FONT, shake, hash1 } from '../gfx.js';
+import { hud, text, glowText, caption, rr, dot } from '../ui.js';
+import { makeStars, makeBackdrop, makeLights, Dust, WarpLines } from '../world.js';
+import {
+  PICKAXE, PICK_PAL, SWORD, SWORD_PAL, GEM, GEM_PAL,
+  BATTLE_AXE, AXE_PAL, STAR_WAND, WAND_PAL, STAR_SHIELD, SHIELD_PAL, STAR_POTION, POTION_PAL,
+  spriteMesh, buildFireworkCreeper,
+} from '../vox.js';
+import { mcBlockMaterial, mcTexture } from '../textures.js';
 
-const SP = 18, FRONT = 15, GW = 12, GH = 6.75;
-// 曲速隧道（init 与 frame 共用，必须在模块级）
-const TUN0 = -SP * 11.6 - 30, TUN1 = -SP * 34, STEP = 6, TUN_N = Math.floor((TUN0 - TUN1) / STEP);
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
+const SP = 24, FRONT = 17;
+const PORTAL_W = 11.4, PORTAL_H = 7.2;
 
-/** 相机 z（世界坐标）：48–58 每拍一个门；58–60 加速；60 之后曲速 */
+// 10 代 MC 版本 × 10 种完全不重复的模组实体/物品/方块/祭坛展示！
+const BIOME_SPECS = [
+  { ver: '1.20.1',  tag: 'FABRIC · FORGE',    floor: 'grass',         accent: 'oak_log',          prop: 'pick',             col: '#7ee08a' },
+  { ver: '1.20.4',  tag: 'FABRIC · NEOFORGE', floor: 'cobble',        accent: 'furnace',          prop: 'sword',            col: '#86b9fe' },
+  { ver: '1.20.6',  tag: 'DATA COMPONENTS',   floor: 'sand',          accent: 'gold_block',       prop: 'gem',              col: '#ffd36b' },
+  { ver: '1.21.1',  tag: 'FABRIC · NEOFORGE', floor: 'stone_brick',   accent: 'crafting',         prop: 'firework_creeper', col: '#ff6b6b' },
+  { ver: '1.21.4',  tag: 'OBSERVER V2 实测',  floor: 'grass',         accent: 'starlight_ore',    prop: 'ore_cluster',      col: '#ffd36b' },
+  { ver: '1.21.5',  tag: 'FABRIC · NEOFORGE', floor: 'spruce_planks', accent: 'redstone_lamp_on', prop: 'axe',              col: '#86b9fe' },
+  { ver: '1.21.8',  tag: 'FABRIC · NEOFORGE', floor: 'snow',          accent: 'lapis_block',      prop: 'wand',             col: '#e879f9' },
+  { ver: '1.21.11', tag: 'FABRIC · NEOFORGE', floor: 'obsidian',      accent: 'starlight_ore',    prop: 'shield',           col: '#60a5fa' },
+  { ver: '26.1',    tag: 'NEXT-GEN TARGET',   floor: 'stone_brick',   accent: 'gold_block',       prop: 'potion',           col: '#f472b6' },
+  { ver: '26.3',    tag: 'NEXT-GEN TARGET',   floor: 'grass',         accent: 'starlight_ore',    prop: 'altar',            col: '#ffd36b' },
+];
+
 function camZ(bt) {
-  // 每拍开头 0.2 拍冲过上一道门，之后整拍逼近下一道门（文字挂在正在逼近的那道上）
-  if (bt < 58) { const i = Math.floor(bt - 48), p = bt - 48 - i; return -SP * (i - 1 + eout(Math.min(1, p / 0.2), 3)) - p * 1.0; }
-  // 58 起连续加速：58–60 速度 1→2.2，之后 2.2→…（速度连续，没有跳变）
-  if (bt < 60) { const q = bt - 58; return -SP * 10 - SP * (q + 0.3 * q * q); }
-  const q = bt - 60;
-  return -SP * 11.6 - SP * (2.2 * q + 1.3 * q * q);
-}
-const speed = (bt) => (camZ(bt + 0.01) - camZ(bt - 0.01)) / 0.02; // 单位 / 拍
-
-function drawVersion(ctx, w, h, i) {
-  const v = VERSIONS[i], gold = v.startsWith('26');
-  ctx.fillStyle = '#04060e'; ctx.fillRect(0, 0, w, h); // 底色：遮住后面的门框
-  const col = gold ? PAL.gold : PAL.blue;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = col; ctx.font = `500 36px ${FONT.mono}`;
-  ctx.fillText(`MILESTONE  ${String(i + 1).padStart(2, '0')} / 10`, w / 2, 120);
-  ctx.shadowColor = col; ctx.shadowBlur = 40; ctx.fillStyle = '#ffffff';
-  let fs = 300;
-  ctx.font = `900 ${fs}px ${FONT.wide}`;
-  const mw = ctx.measureText(v).width;
-  if (mw > w - 170) { fs = Math.floor((fs * (w - 170)) / mw); ctx.font = `900 ${fs}px ${FONT.wide}`; }
-  ctx.fillText(v, w / 2, h / 2 + fs * 0.36);
-  ctx.shadowBlur = 0;
+  if (bt < 58) {
+    const i = Math.floor(bt - 48), p = bt - 48 - i;
+    return -SP * (i - 1 + eout(Math.min(1, p / 0.35), 3)) - p * 1.4;
+  }
+  const q = bt - 58;
+  return -SP * 10 - SP * (1.8 * q + 1.1 * q * q);
 }
 
 export const s4 = {
   id: 's4', from: 48, to: 64,
   init(env) {
     const scene = new THREE.Scene();
-    const cam = new THREE.PerspectiveCamera(44, 16 / 9, 0.1, 3000);
-    scene.add(makeBackdrop({ top: '#02030a', bottom: '#070f2a', glow: '#0d2252' }));
-    const stars = makeStars(1200, 420, 51);
-    stars.material.uniforms.uScale.value = 0.8;
+    scene.fog = new THREE.FogExp2('#050a18', 0.0045);
+    const cam = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 1800);
+    scene.add(makeBackdrop({ top: '#03050c', bottom: '#070e22', glow: '#10224a' }));
+    const stars = makeStars(1000, 420, 51);
+    stars.material.uniforms.uScale.value = 0.7;
+    stars.material.uniforms.uGain.value = 0.65;
     scene.add(stars);
-    const warp = new WarpLines(900, 17);
+    scene.add(makeLights({ keyI: 2.6, fillI: 1.25, ambI: 0.82 }));
+    const warp = new WarpLines(680, 17);
     scene.add(warp.lines);
-    const dust = new Dust(160, { px: 260, max: 8 });
+    const dust = new Dust(110, { px: 220, max: 7 });
     scene.add(dust.points);
 
-    // 10 个版本门
-    const barGeo = new THREE.BoxGeometry(1, 1, 1);
-    const gates = [];
-    VERSIONS.forEach((_, i) => {
-      const gold = VERSIONS[i].startsWith('26');
+    const blkGeo = new THREE.BoxGeometry(1.15, 1.15, 1.15);
+    const matObs = mcBlockMaterial('obsidian', { roughness: 0.55, metalness: 0.12 });
+    const matGold = mcBlockMaterial('gold_block', { roughness: 0.3, metalness: 0.35 });
+    const matOre = mcBlockMaterial('starlight_ore', { emissiveIntensity: 0.55 });
+    const matLapis = mcBlockMaterial('lapis_block', { roughness: 0.4, metalness: 0.2 });
+
+    const swirlTex = mcTexture('portal_swirl');
+    swirlTex.wrapS = THREE.RepeatWrapping;
+    swirlTex.wrapT = THREE.RepeatWrapping;
+
+    const FLOOR_TOP_Y = -2.1 + 1.15 / 2; // = -1.525
+
+    const portals = BIOME_SPECS.map((sp, i) => {
       const g = new THREE.Group();
-      const mat = new THREE.MeshBasicMaterial({ color: gold ? '#ffd36b' : '#86b9fe', toneMapped: false });
-      const t = 0.1;
-      const mk = (sx, sy, x, y) => { const m = new THREE.Mesh(barGeo, mat); m.scale.set(sx, sy, t); m.position.set(x, y, 0); g.add(m); };
-      mk(GW, t, 0, GH / 2); mk(GW, t, 0, -GH / 2); mk(t, GH, -GW / 2, 0); mk(t, GH, GW / 2, 0);
-      const plane = textPlane(GW - 0.4, GH - 0.4, (ctx, w, h) => drawVersion(ctx, w, h, i), { pxPerUnit: 100 });
-      plane.position.z = -0.05;
-      g.add(plane);
-      g.userData = { plane };
-      g.position.set(0, 0, -SP * i - FRONT);
+      const frameMat = sp.ver === '1.21.4' || sp.ver.startsWith('26') ? matGold : matObs;
+
+      for (let x = -5; x <= 5; x++) {
+        const topB = new THREE.Mesh(blkGeo, frameMat); topB.position.set(x * 1.15, PORTAL_H / 2, 0); g.add(topB);
+        const botB = new THREE.Mesh(blkGeo, frameMat); botB.position.set(x * 1.15, -PORTAL_H / 2, 0); g.add(botB);
+      }
+      for (let y = -2; y <= 2; y++) {
+        const lB = new THREE.Mesh(blkGeo, frameMat); lB.position.set(-5 * 1.15, y * 1.15, 0); g.add(lB);
+        const rB = new THREE.Mesh(blkGeo, frameMat); rB.position.set(5 * 1.15, y * 1.15, 0); g.add(rB);
+      }
+
+      const swirlMat = new THREE.MeshBasicMaterial({
+        map: swirlTex,
+        color: sp.col,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const portalPlane = new THREE.Mesh(new THREE.PlaneGeometry(PORTAL_W - 1.1, PORTAL_H - 1.1), swirlMat);
+      portalPlane.position.z = -3.4;
+      g.add(portalPlane);
+
+      const dio = new THREE.Group();
+      const floorMat = mcBlockMaterial(sp.floor, { roughness: 0.8 });
+      const accMat = mcBlockMaterial(sp.accent, { emissiveIntensity: sp.accent === 'starlight_ore' || sp.accent === 'redstone_lamp_on' ? 0.42 : 0.14 });
+      for (let gx = -2; gx <= 2; gx++) {
+        for (let gz = -1; gz <= 1; gz++) {
+          const tb = new THREE.Mesh(blkGeo, (gx === 0 && gz === 0) ? accMat : floorMat);
+          tb.position.set(gx * 1.15, -2.1, gz * 1.15);
+          dio.add(tb);
+        }
+      }
+      const p1 = new THREE.Mesh(blkGeo, accMat); p1.position.set(-2.3, -0.95, -1.15); dio.add(p1);
+      const p2 = new THREE.Mesh(blkGeo, accMat); p2.position.set(2.3, -0.95, -1.15); dio.add(p2);
+
+      let hero;
+      if (sp.prop === 'pick') {
+        hero = spriteMesh(PICKAXE, PICK_PAL, { em: 0.45, emHot: 1.2, hot: 'hyw' });
+        hero.scale.setScalar(0.32); hero.position.set(0, 0.85, 0);
+      } else if (sp.prop === 'sword') {
+        hero = spriteMesh(SWORD, SWORD_PAL, { em: 0.45, emHot: 1.2, hot: 'wh' });
+        hero.scale.setScalar(0.32); hero.position.set(0, 0.85, 0);
+      } else if (sp.prop === 'gem') {
+        hero = spriteMesh(GEM, GEM_PAL, { em: 0.45, emHot: 1.2, hot: 'hwy' });
+        hero.scale.setScalar(0.30); hero.position.set(0, 0.85, 0);
+      } else if (sp.prop === 'firework_creeper') {
+        // 烟花苦力怕：脚底严格对齐 FLOOR_TOP_Y (-1.525)，绝不穿出砖台底面！
+        hero = buildFireworkCreeper();
+        hero.scale.setScalar(0.35);
+        hero.position.set(0, FLOOR_TOP_Y, 0);
+        hero.rotation.y = 0;
+      } else if (sp.prop === 'ore_cluster') {
+        // 3D 发光星辉矿脉方块群
+        hero = new THREE.Group();
+        const ob1 = new THREE.Mesh(blkGeo, matOre); ob1.position.set(0, 0.575, 0);
+        const ob2 = new THREE.Mesh(blkGeo, matOre); ob2.position.set(-1.15, 0.575, 0);
+        const ob3 = new THREE.Mesh(blkGeo, matOre); ob3.position.set(1.15, 0.575, 0);
+        const ob4 = new THREE.Mesh(blkGeo, matOre); ob4.position.set(0, 1.725, 0);
+        hero.add(ob1, ob2, ob3, ob4);
+        hero.position.set(0, FLOOR_TOP_Y, 0);
+      } else if (sp.prop === 'axe') {
+        hero = spriteMesh(BATTLE_AXE, AXE_PAL, { em: 0.45, emHot: 1.2, hot: 'hyw' });
+        hero.scale.setScalar(0.32); hero.position.set(0, 0.85, 0);
+      } else if (sp.prop === 'wand') {
+        hero = spriteMesh(STAR_WAND, WAND_PAL, { em: 0.5, emHot: 1.4, hot: 'wmh' });
+        hero.scale.setScalar(0.32); hero.position.set(0, 0.85, 0);
+      } else if (sp.prop === 'shield') {
+        hero = spriteMesh(STAR_SHIELD, SHIELD_PAL, { em: 0.45, emHot: 1.2, hot: 'wy' });
+        hero.scale.setScalar(0.32); hero.position.set(0, 0.85, 0);
+      } else if (sp.prop === 'potion') {
+        hero = spriteMesh(STAR_POTION, POTION_PAL, { em: 0.5, emHot: 1.35, hot: 'wmy' });
+        hero.scale.setScalar(0.32); hero.position.set(0, 0.85, 0);
+      } else {
+        // 26.3: 3D 星辉附魔祭坛（黑曜石基座 + 蓝金柱 + 悬浮旋转星辉晶核）
+        hero = new THREE.Group();
+        const base = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.1, 2.1), matObs);
+        base.position.set(0, 0.55, 0);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.35, 1.5), matGold);
+        cap.position.set(0, 1.28, 0);
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 0), new THREE.MeshStandardMaterial({
+          color: '#ffd36b', emissive: '#86b9fe', emissiveIntensity: 1.25, roughness: 0.18, metalness: 0.25,
+        }));
+        core.position.set(0, 2.65, 0);
+        const ring = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), matLapis);
+        ring.position.set(1.25, 2.45, 0);
+        const ring2 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), matLapis);
+        ring2.position.set(-1.25, 2.45, 0);
+        hero.add(base, cap, core, ring, ring2);
+        hero.position.set(0, FLOOR_TOP_Y, 0);
+      }
+      dio.add(hero);
+      dio.position.set(0, 0, -1.6);
+      g.add(dio);
+
+      g.position.set(0, 0.25, -SP * i - FRONT);
+      g.userData = { hero, dio, prop: sp.prop };
       scene.add(g);
-      gates.push(g);
+      return g;
     });
 
-    // 曲速段的门框隧道（纯线框）
-    const n = TUN_N;
-    const tunBase = [];
-    const tunnel = new THREE.InstancedMesh(barGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false, transparent: true, opacity: 0.9 }), n * 4);
-    tunnel.frustumCulled = false;
-    for (let k = 0; k < n; k++) {
-      const z = TUN0 - k * STEP;
-      const tint = hash1(k * 3.7);
-      _c.set(tint > 0.8 ? '#ffd36b' : tint > 0.4 ? '#86b9fe' : '#eef3ff');
-      tunBase[k] = _c.clone();
-      const put = (j, sx, sy, x, y) => { _p.set(x, y, z); _s.set(sx, sy, 0.12); _m.compose(_p, _q.identity(), _s); tunnel.setMatrixAt(k * 4 + j, _m); tunnel.setColorAt(k * 4 + j, _c); };
-      put(0, GW, 0.1, 0, GH / 2); put(1, GW, 0.1, 0, -GH / 2); put(2, 0.1, GH, -GW / 2, 0); put(3, 0.1, GH, GW / 2, 0);
-    }
-    scene.add(tunnel);
-    scene.userData = { cam, stars, warp, dust, gates, tunnel, tunBase };
+    scene.userData = { cam, stars, warp, dust, portals, swirlTex };
     env.s4 = scene;
   },
 
   frame(t, u, env) {
-    const { cam, stars, warp, dust, gates, tunnel, tunBase } = env.s4.userData;
+    const { cam, stars, warp, dust, portals, swirlTex } = env.s4.userData;
     env.scene = env.s4; env.camera = cam;
     const bt = u / BP + 48;
-    const z = camZ(bt), v = Math.abs(speed(bt));
-    const warpAmt = smooth(invWarp(bt));
-    const roll = bt >= 58 ? (bt - 58) * 0.05 : 0;
-    const amp = 0.05 + warpAmt * 0.35;
-    cam.position.set(shake(t, 9) * amp, shake(t, 10) * amp, z);
-    cam.rotation.set(shake(t, 11) * amp * 0.01, 0, roll + (bt < 58 ? (Math.floor(bt - 48) % 2 ? -1 : 1) * 0.035 : 0));
-    cam.fov = 44 + decay(((bt - 48) % 1) * BP, 10) * 4 * (bt < 58 ? 1 : 0) + warpAmt * 34;
-    cam.updateProjectionMatrix();
-    const cur = Math.min(9, Math.floor(bt - 48));
-    gates.forEach((g, i) => {
-      g.visible = bt < 60;
-      g.userData.plane.visible = i === cur && bt < 58;
-    });
-    // 隧道线框：贴近镜头时变细到消失，避免线框糊满整屏
-    tunnel.visible = bt >= 57.6;
-    if (tunnel.visible) {
-      for (let k = 0; k < TUN_N; k++) {
-        const zf = TUN0 - k * STEP;
-        const d = z - zf; // 镜头到这道框的距离（>0 在前方）
-        const th = 0.12 * sat((d - 0.6) / 7) * sat((380 - d) / 120);
-        // 贴近镜头的框同时变暗：被运动模糊抹开后是暗蓝光，而不是一片灰
-        const lum = 0.1 + 0.9 * sat((d - 2) / 12);
-        _c.copy(tunBase[k]).multiplyScalar(lum);
-        for (let j = 0; j < 4; j++) {
-          if (j === 0) { _p.set(0, GH / 2, zf); _s.set(GW, th, th); }
-          else if (j === 1) { _p.set(0, -GH / 2, zf); _s.set(GW, th, th); }
-          else if (j === 2) { _p.set(-GW / 2, 0, zf); _s.set(th, GH, th); }
-          else { _p.set(GW / 2, 0, zf); _s.set(th, GH, th); }
-          _m.compose(_p, _q.identity(), _s);
-          tunnel.setMatrixAt(k * 4 + j, _m);
-          tunnel.setColorAt(k * 4 + j, _c);
-        }
-      }
-      tunnel.instanceMatrix.needsUpdate = true;
-      tunnel.instanceColor.needsUpdate = true;
-    }
+    const z = camZ(bt);
+    const warpAmt = smooth(sat((bt - 58) / 5.5));
+    const curIdx = Math.min(9, Math.floor(Math.max(0, bt - 48)));
 
-    const RANGE = 320;
-    warp.update((i, a, b, c, d) => {
-      const ang = a * TAU, r = 5.5 + Math.pow(c, 1.6) * 60;
-      const x = Math.cos(ang) * r, y = Math.sin(ang) * r * 0.75;
-      const wz = a * 7919 % RANGE;
-      const zz = z - ((z - wz) % RANGE + RANGE) % RANGE + 12;
-      const tail = Math.min(70, 0.6 + v * 0.9);
-      const far = sat((z - zz) / RANGE); // 远处淡出
-      const br = (0.25 + b * 0.9) * (0.5 + warpAmt * 2.2) * far * (1 - warpAmt * 0.25 * d);
-      return [x, y, zz, -tail, 0.6 * br, 0.78 * br, 1.0 * br];
+    swirlTex.offset.set(t * 0.22, t * 0.16);
+
+    cam.position.set(shake(t, 9) * (0.015 + warpAmt * 0.12), 0.35 + shake(t, 10) * (0.015 + warpAmt * 0.1), z);
+    cam.rotation.set(0, 0, 0);
+    cam.fov = 42 + decay(((bt - 48) % 1) * BP, 10) * 1.2 * (bt < 58 ? 1 : 0) + warpAmt * 24;
+    cam.updateProjectionMatrix();
+
+    portals.forEach((g, i) => {
+      g.visible = bt < 59.2 && (i === curIdx || i === curIdx + 1);
+      if (g.visible) {
+        g.userData.hero.rotation.y = Math.sin(t * 2.1 + i) * 0.46;
+        g.userData.dio.rotation.y = Math.sin(t * 0.8 + i) * 0.14;
+      }
     });
-    stars.rotation.y = t * 0.01; stars.material.uniforms.uTime.value = t;
-    dust.points.visible = bt < 58;
+
+    const len = 3 + warpAmt * 26;
+    const gain = 0.28 + warpAmt * 0.68;
+    warp.update((i, a, b, c, d) => {
+      const ang = a * TAU;
+      const rad = 8.5 + b * 24;
+      const lz = z - 8 - ((c * 140 + t * (28 + warpAmt * 140)) % 140);
+      const gold = d > 0.78;
+      return [Math.cos(ang) * rad, Math.sin(ang) * rad, lz, len, (gold ? 1.0 : 0.52) * gain, (gold ? 0.83 : 0.72) * gain, (gold ? 0.42 : 1.0) * gain];
+    });
+    stars.rotation.y = t * 0.008; stars.material.uniforms.uTime.value = t;
     dust.update((i, a, b, c, d, col) => {
-      const ang = a * TAU + t * 0.06, r = 14 + c * 60;
-      col.set(a > 0.85 ? '#ffd36b' : '#86b9fe');
-      const tw = 0.3 + 0.7 * hash1(i + Math.floor(t * 8));
-      return [Math.cos(ang) * r, (d - 0.5) * 30, z - 30 - c * 120, col.r * tw, col.g * tw, col.b * tw, 0.5 + b];
+      const ang = a * TAU + t * 0.04, r = 14 + c * 50;
+      col.set(a > 0.78 ? '#ffd36b' : '#86b9fe');
+      const tw = 0.25 + 0.55 * hash1(i + Math.floor(t * 5));
+      return [Math.cos(ang) * r, (d - 0.5) * 28, z - 12 - b * 55, col.r * tw, col.g * tw, col.b * tw, 0.45 + b * 0.75];
     });
   },
 
   fx(t, u) {
     const bt = u / BP + 48;
-    const v = Math.abs(speed(bt));
-    const k = sat((v - 18) / 60);
-    const cut = bt < 58 ? decay(((bt - 48) % 1) * BP, 12) : 0;
-    const off = sat((bt - EV.warpCut) / 0.36); // 63.5 起：压成一条线
+    const warpAmt = smooth(sat((bt - 58) / 5.5));
+    const cut = sat((bt - 63.4) / 0.5);
     return {
-      mb: bt >= 57.8 ? 12 : 10,
-      ca: 1.2 + cut * 5 + k * 5 + off * 6,
-      zoom: cut * 0.7 + k * 0.55,
-      flash: cut * 0.14 + off * 0.25,
-      vig: 0.42 + k * 0.2,
-      exposure: 1.1 + k * 0.15 + off * 0.5,
-      crt: off * 0.9,
+      mb: 3 + Math.round(warpAmt * 3),
+      ca: 0.25 + warpAmt * 0.9,
+      zoom: warpAmt * 0.28,
+      flash: cut * 0.18,
+      vig: 0.34 + warpAmt * 0.26,
+      exposure: 1.04 + warpAmt * 0.06,
     };
   },
 
   draw(ctx, t, u) {
     const bt = u / BP + 48;
-    if (bt >= EV.warpCut + 0.1) return;
-    if (bt < 58) {
-      const i = Math.min(9, Math.floor(bt - 48));
-      for (let k = 0; k < 10; k++) {
-        ctx.fillStyle = k < i ? 'rgba(238,243,255,0.6)' : k === i ? (VERSIONS[k].startsWith('26') ? PAL.gold : PAL.blue) : 'rgba(238,243,255,0.15)';
-        ctx.fillRect(150 + k * 46, 880, 36, 5);
-      }
-      text(ctx, `${String(i + 1).padStart(2, '0')} / 10`, 150, 860, { size: 18, font: FONT.mono, color: PAL.dim, ls: 4 });
-      caption(ctx, t, 48.3, '从 1.20.1 一路到 26.3', { dur: 3.4 });
-    } else {
-      const v = Math.abs(speed(bt));
-      const a = sat((bt - 58) / 0.3) * (1 - sat((bt - EV.warpCut) / 0.2));
-      ctx.save(); ctx.globalAlpha = a;
-      text(ctx, 'SPEED', 150, 846, { size: 18, font: FONT.mono, color: PAL.dim, ls: 6 });
-      glowText(ctx, `×${(v / SP).toFixed(1)}`, 150, 916, { size: 76, font: FONT.wide, weight: 900, color: PAL.ink, glow: PAL.azure, blur: 26 });
+    const curIdx = Math.min(9, Math.floor(Math.max(0, bt - 48)));
+    const spec = BIOME_SPECS[curIdx];
+
+    if (bt < 58.2) {
+      const fade = 1 - sat((bt - 57.6) / 0.5);
+      ctx.save();
+      ctx.globalAlpha = fade;
+      // 76px 巨字版本标（零小字角标）
+      glowText(ctx, `MC ${spec.ver}`, 960, 152, { size: 76, font: FONT.wide, weight: 900, color: PAL.ink, glow: spec.col, align: 'center', blur: 16 });
+
+      // 纯视觉 10 段高亮能量条（零底部小字）
+      const barW = 1040, bx = (1920 - barW) / 2, by = 868;
+      VERSIONS.forEach((v, idx) => {
+        const vx = bx + idx * (barW / 10), vw = barW / 10 - 12;
+        const active = idx <= curIdx;
+        const isCur = idx === curIdx;
+        rr(ctx, vx, by, vw, isCur ? 12 : 8, 6);
+        ctx.fillStyle = isCur ? spec.col : active ? 'rgba(126,224,138,0.65)' : 'rgba(255,255,255,0.16)';
+        ctx.fill();
+      });
       ctx.restore();
+      caption(ctx, t, 48.4, '穿越 10 代 MC 版本', { dur: 4.4 });
+    } else {
+      const wp = sat((bt - 58.3) / 0.45);
+      glowText(ctx, '实机启动', 960, 540, { size: 112, font: FONT.display, color: PAL.ink, glow: '#66f2ff', align: 'center', base: 'middle', blur: 24, alpha: wp });
     }
-    hud(ctx, t, { alpha: 0.9 * (1 - sat((bt - EV.warpCut) / 0.2)) });
+    hud(ctx, t, { alpha: 0.72 });
   },
 };
-
-function invWarp(bt) { return sat((bt - 58) / 3.5); }
