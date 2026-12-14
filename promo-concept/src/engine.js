@@ -60,14 +60,11 @@ uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tOv;
 uniform float uWeight; uniform float uBloom; uniform float uOvGain; varying vec2 vUv;
 void main(){
   vec3 c = texture2D(tScene, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
-  vec4 o = texture2D(tOv, vUv);
-  vec3 ol = pow(o.rgb / max(o.a, 1e-4), vec3(2.2)) * o.a;
-  c = c * (1.0 - o.a) + ol * uOvGain;
   gl_FragColor = vec4(c * uWeight, 1.0);
 }`;
 
 const FS_GRADE = /* glsl */ `
-uniform sampler2D tSrc; uniform vec2 uRes; uniform float uTime;
+uniform sampler2D tSrc; uniform sampler2D tOv; uniform vec2 uRes; uniform float uTime;
 uniform float uCa; uniform float uZoom; uniform float uFlash; uniform float uGlitch; uniform float uGrain;
 uniform float uVig; uniform float uExposure; uniform float uSat; uniform float uContrast; uniform float uCrt;
 uniform float uInvert; uniform float uFade; uniform float uMosaic; uniform float uLetter;
@@ -134,6 +131,9 @@ void main(){
     float m = smoothstep(bar, bar + 0.002, vUv.y) * smoothstep(bar, bar + 0.002, 1.0 - vUv.y);
     col *= m;
   }
+  // 2D UI / HUD / 字幕独立顶层合成：彻底免疫 3D 径向模糊、色散、泛光与暗角误伤！
+  vec4 ov = texture2D(tOv, vUv);
+  col = mix(col, ov.rgb, ov.a);
   col *= uFade;
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -142,7 +142,7 @@ export const FX_DEFAULT = {
   mb: 6, // 子帧数（运动模糊）
   ca: 1.2, zoom: 0, flash: 0, glitch: 0, grain: 0.045, vig: 0.36, exposure: 1.12, sat: 1.06, contrast: 1.04,
   crt: 0, invert: 0, fade: 1, mosaic: 0, letter: 0, tint: new THREE.Color('#86b9fe'), tintAmt: 0, flashCol: new THREE.Color('#ffffff'),
-  bloom: 0.85, thr: 0.9, ovGain: 1.25,
+  bloom: 0.44, thr: 1.18, ovGain: 0.90,
 };
 
 export class Engine {
@@ -162,7 +162,9 @@ export class Engine {
     r.setClearColor(0x000000, 1);
 
     const hf = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
-    this.rtScene = new THREE.WebGLRenderTarget(W, H, { ...hf, depthBuffer: true, samples: 4 });
+    const urlMaxMb = typeof location !== "undefined" ? +(new URLSearchParams(location.search).get("maxMb") || 0) : 0;
+    this.maxMb = urlMaxMb;
+    this.rtScene = new THREE.WebGLRenderTarget(W, H, { ...hf, depthBuffer: true, samples: urlMaxMb > 0 ? 0 : 4 });
     this.rtAccum = new THREE.WebGLRenderTarget(W, H, hf);
     this.down = []; this.up = [];
     let w = W / 2, h = H / 2;
@@ -177,13 +179,13 @@ export class Engine {
     this.ovTex.minFilter = this.ovTex.magFilter = THREE.LinearFilter;
     this.ovTex.generateMipmaps = false;
 
-    this.mPre = mk(FS_PREFILTER, { tScene: { value: this.rtScene.texture }, tOv: { value: this.ovTex }, uTexel: { value: new THREE.Vector2(1 / W, 1 / H) }, uThr: { value: 0.9 }, uKnee: { value: 0.35 }, uOvGain: { value: 1.25 } });
+    this.mPre = mk(FS_PREFILTER, { tScene: { value: this.rtScene.texture }, tOv: { value: this.ovTex }, uTexel: { value: new THREE.Vector2(1 / W, 1 / H) }, uThr: { value: 1.08 }, uKnee: { value: 0.35 }, uOvGain: { value: 0.90 } });
     this.mDown = mk(FS_DOWN, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.mUp = mk(FS_UP, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uMix: { value: 0.6 } });
-    this.mAcc = mk(FS_ACCUM, { tScene: { value: this.rtScene.texture }, tBloom: { value: this.up[0].texture }, tOv: { value: this.ovTex }, uWeight: { value: 1 }, uBloom: { value: 0.85 }, uOvGain: { value: 1.25 } },
+    this.mAcc = mk(FS_ACCUM, { tScene: { value: this.rtScene.texture }, tBloom: { value: this.up[0].texture }, tOv: { value: this.ovTex }, uWeight: { value: 1 }, uBloom: { value: 0.68 }, uOvGain: { value: 0.90 } },
       { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
     this.mGrade = mk(FS_GRADE, {
-      tSrc: { value: this.rtAccum.texture }, uRes: { value: new THREE.Vector2(W, H) }, uTime: { value: 0 },
+      tSrc: { value: this.rtAccum.texture }, tOv: { value: this.ovTex }, uRes: { value: new THREE.Vector2(W, H) }, uTime: { value: 0 },
       uCa: { value: 1 }, uZoom: { value: 0 }, uFlash: { value: 0 }, uGlitch: { value: 0 }, uGrain: { value: 0.05 }, uVig: { value: 0.35 },
       uExposure: { value: 1 }, uSat: { value: 1 }, uContrast: { value: 1 }, uCrt: { value: 0 }, uInvert: { value: 0 }, uFade: { value: 1 },
       uMosaic: { value: 0 }, uLetter: { value: 0 }, uTint: { value: new THREE.Color('#86b9fe') }, uTintAmt: { value: 0 }, uFlashCol: { value: new THREE.Color('#ffffff') },
@@ -260,7 +262,8 @@ export class Engine {
     r.setRenderTarget(this.rtAccum);
     r.clear(true, false, false);
 
-    const N = Math.max(1, fx.mb | 0);
+    const capMb = this.maxMb > 0 ? this.maxMb : 99;
+    const N = Math.max(1, Math.min(capMb, fx.mb | 0));
     for (let s = 0; s < N; s++) {
       const ts = N === 1 ? t : t + ((s + 0.5) / N - 0.5) * SHUTTER / FPS;
       env.t = ts;
