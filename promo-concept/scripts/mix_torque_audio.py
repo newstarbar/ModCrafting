@@ -29,8 +29,8 @@ os.makedirs(OUT, exist_ok=True)
 SR = 48000
 BPM = 120.0
 BP = 60.0 / BPM  # 0.500 s
-TOTAL_BEATS = 92
-DUR = TOTAL_BEATS * BP  # 46.000 s
+TOTAL_BEATS = 88
+DUR = TOTAL_BEATS * BP  # 44.000 s
 N = int(round(DUR * SR))
 rng = np.random.default_rng(20261214)
 
@@ -131,11 +131,11 @@ subprocess.run([
 ], check=True)
 src = read_wav(full_wav)
 
-# 精确小节起止点（单位秒，偏移 t0 = 0.090s，1 小节 = 2.000s）
+# 精确小节起止点（单位秒，偏移 t0 = 0.090s，1 小节 = 2.000s，总长 44.000s）
 BLOCKS = [
-    (2.090,  6.090),   # Block 1: 4.000s (0–4s)
-    (16.090, 48.090),  # Block 2: 32.000s (4–36s, 全程不断!)
-    (54.090, 64.090),  # Block 3: 10.000s (36–46s, 终极爆发 + 自带鼓掌定版尾奏!)
+    (4.090,  6.090),   # Block 1: 2.000s (0–2s, 黄金2秒极速开场 + 起拍!)
+    (16.090, 48.090),  # Block 2: 32.000s (2–34s, 全程不断!)
+    (54.090, 64.090),  # Block 3: 10.000s (34–44s, 终极爆发 + 自带鼓掌定版尾奏!)
 ]
 xfade = int(0.022 * SR)  # 22ms 等功率余弦交叉淡化
 bgm = np.zeros((N, 2), dtype=np.float64)
@@ -160,10 +160,10 @@ for bi, (t0, t1) in enumerate(BLOCKS):
         bgm[cursor:end_pos] = pre[xfade:xfade + take]
         cursor = end_pos
 
-# 首尾柔顺包络（0..20ms 淡入，45.45..46.0s 干净自然收尾）
+# 首尾柔顺包络（0..20ms 淡入，43.45..44.0s 干净自然收尾）
 fi_n = int(0.020 * SR)
 bgm[:fi_n] *= np.linspace(0, 1, fi_n)[:, None]
-fo_start = int(45.45 * SR)
+fo_start = int(43.45 * SR)
 bgm[fo_start:] *= np.linspace(1, 0, N - fo_start)[:, None] ** 1.6
 
 
@@ -294,69 +294,66 @@ def mk_chord(freqs, dur=1.25):
     return sig * np.exp(-t * 2.6) * np.minimum(1.0, t / 0.015)
 
 
-# ── 3. 按 timeline.js 精确 92 拍事件铺设全片 Foley 音轨 ──
+# ── 3. 按 timeline.js 精确 88 拍事件铺设全片 Foley 音轨 ──
 sfx_dry = np.zeros((N, 2), dtype=np.float64)
 sfx_sub = np.zeros((N, 2), dtype=np.float64)
 
-# S0 (0–8 拍): 打字 + 回车 + 暗幕撕开晴空
+# S0 (0–4 拍): 极速连打 + 回车 + 瞬间撕裂晴空
 PROMPT_LEN = 16
-for i, bt in enumerate(accel_range(0.4, 4.8, PROMPT_LEN, 1.85, 0.30)):
-    add_stereo(sfx_dry, b(bt), mk_thock_key(0.94 + (i % 5) * 0.03), gain=0.42, pan=(i / PROMPT_LEN - 0.5) * 0.4)
-add_stereo(sfx_dry, b(5.5), mk_enter(), gain=0.72)
-add_stereo(sfx_dry, b(6.15), mk_whoosh(0.95, 160, 2600, 0.72), gain=0.68)
-add_stereo(sfx_sub, b(7.95), mk_mace_slam(0.65), gain=0.45)
+for i, bt in enumerate(accel_range(0.08, 2.35, PROMPT_LEN, 1.7, 0.35)):
+    add_stereo(sfx_dry, b(bt), mk_thock_key(0.95 + (i % 5) * 0.03), gain=0.40, pan=(i / PROMPT_LEN - 0.5) * 0.4)
+add_stereo(sfx_dry, b(2.65), mk_enter(), gain=0.74)
+add_stereo(sfx_dry, b(2.90), mk_whoosh(0.65, 180, 2800, 0.72), gain=0.68)
 
-# S1 (8–24 拍): 两记风弹重锤砸地 + 森林方块爆发成长
-add_stereo(sfx_dry, b(9.2), mk_whoosh(0.42, 220, 2400, 0.78), gain=0.55, pan=-0.2)
-add_stereo(sfx_sub, b(10.0), mk_mace_slam(1.0), gain=0.78)
-add_stereo(sfx_dry, b(15.1), mk_whoosh(0.48, 180, 2800, 0.80), gain=0.62)
-add_stereo(sfx_sub, b(16.0), mk_mace_slam(1.25), gain=0.92)
-for i in range(28):
-    t_pop = b(16.25 + i * 0.13)
+# S1 (4–20 拍): 第一人称高空呼啸俯冲 → 8 拍首砸弹射 → 14 拍重力俯冲第二砸唤醒主世界！
+add_stereo(sfx_dry, b(5.6), mk_whoosh(1.2, 160, 2600, 0.85), gain=0.62)
+add_stereo(sfx_sub, b(8.0), mk_mace_slam(1.05), gain=0.82)
+add_stereo(sfx_dry, b(8.25), mk_whoosh(0.65, 220, 2400, 0.35), gain=0.52)
+add_stereo(sfx_dry, b(12.2), mk_whoosh(0.95, 180, 3000, 0.85), gain=0.68)
+add_stereo(sfx_sub, b(14.0), mk_mace_slam(1.30), gain=0.94)
+for i in range(26):
+    t_pop = b(14.2 + i * 0.13)
     add_stereo(sfx_dry, t_pop, mk_block_pop(0.85 + (i % 7) * 0.08), gain=0.22, pan=rng.uniform(-0.75, 0.75))
-add_stereo(sfx_dry, b(22.6), mk_whoosh(0.75, 240, 3200, 0.82), gain=0.58)
+add_stereo(sfx_dry, b(18.6), mk_whoosh(0.75, 240, 3200, 0.82), gain=0.58)
 
-# S2 (24–48 拍): 四连零重复演化（画贴图 / 配配方 / 建工坊 / 锻龙甲）
-# 24–30 画贴图：晶体逐层点亮
+# S2 (20–44 拍): 四连零重复演化（画贴图 / 配配方 / 建工坊 / 锻龙甲）
 for i in range(6):
-    add_stereo(sfx_dry, b(24.5 + i * 0.42), mk_chime(FM_PENT[i % 5], 0.35), gain=0.22, pan=-0.4 + i * 0.16)
-# 30–36 配配方：材料入槽 + 33 拍铁砧重锻重锤
+    add_stereo(sfx_dry, b(20.5 + i * 0.42), mk_chime(FM_PENT[i % 5], 0.35), gain=0.22, pan=-0.4 + i * 0.16)
 for i, lb in enumerate([0.4, 0.85, 1.3, 1.75, 2.2]):
-    add_stereo(sfx_dry, b(30 + lb), mk_block_pop(1.05 + i * 0.08), gain=0.38, pan=-0.45 + i * 0.18)
-add_stereo(sfx_dry, b(33.0), mk_anvil_clang(1.0), gain=0.78, pan=0.25)
-add_stereo(sfx_sub, b(33.0), mk_mace_slam(0.72), gain=0.48)
-# 36–42 建工坊：密集立体声木石落块
+    add_stereo(sfx_dry, b(26 + lb), mk_block_pop(1.05 + i * 0.08), gain=0.38, pan=-0.45 + i * 0.18)
+add_stereo(sfx_dry, b(29.0), mk_anvil_clang(1.0), gain=0.78, pan=0.25)
+add_stereo(sfx_sub, b(29.0), mk_mace_slam(0.72), gain=0.48)
 for i in range(30):
-    add_stereo(sfx_dry, b(36.2 + i * 0.16), mk_block_pop(0.82 + (i % 8) * 0.06), gain=0.24, pan=rng.uniform(-0.7, 0.7))
-# 42–48 锻龙甲：5 连金属扣合着装
-for idx, hb in enumerate([42.5, 43.5, 44.5, 45.5, 46.5]):
+    add_stereo(sfx_dry, b(32.2 + i * 0.16), mk_block_pop(0.82 + (i % 8) * 0.06), gain=0.24, pan=rng.uniform(-0.7, 0.7))
+for idx, hb in enumerate([38.5, 39.5, 40.5, 41.5, 42.5]):
     add_stereo(sfx_dry, b(hb), mk_armor_clink(idx), gain=0.68, pan=(-0.3 if idx % 2 == 0 else 0.3))
-add_stereo(sfx_dry, b(46.5), mk_anvil_clang(1.25), gain=0.55)
+add_stereo(sfx_dry, b(42.5), mk_anvil_clang(1.25), gain=0.58)
 
-# S3 (48–60 拍): 10 座多版本天空拱门气感掠过
-for i in range(10):
-    add_stereo(sfx_dry, b(48.3 + i * 0.98), mk_whoosh(0.32, 280 + i * 60, 2600 + i * 180, 0.55), gain=0.34, pan=(i % 3 - 1) * 0.45)
-add_stereo(sfx_dry, b(57.8), mk_chord([FM_PENT[0], FM_PENT[2], FM_PENT[3], FM_PENT[5]], 0.95), gain=0.45)
+# S3 (44–56 拍): 三座 MC 真实生态群岛低空飞跃与信标点亮
+for idx, rb in enumerate([44.4, 48.0, 52.0]):
+    add_stereo(sfx_dry, b(rb), mk_whoosh(0.65, 220 + idx * 80, 2400 + idx * 300, 0.55), gain=0.48, pan=(idx - 1) * 0.4)
+    add_stereo(sfx_dry, b(rb + 0.15), mk_chime(FM_PENT[idx + 2], 0.65), gain=0.32, pan=(idx - 1) * 0.4)
+add_stereo(sfx_dry, b(53.8), mk_chord([FM_PENT[0], FM_PENT[2], FM_PENT[3], FM_PENT[5]], 0.95), gain=0.45)
 
-# S4 (60–76 拍): 劈碎玻璃 + 末影龙咆哮振翅 + 5 颗验证绿灯 + 36.0s Final Drop 剑龙对撞 PASS!
-add_stereo(sfx_dry, b(63.0), mk_glass_shatter(), gain=0.82)
-add_stereo(sfx_dry, b(64.8), mk_dragon_roar(1.9), gain=0.86, pan=-0.18)
-add_stereo(sfx_dry, b(67.2), mk_whoosh(0.55, 110, 900, 0.5), gain=0.55, pan=0.25)
-add_stereo(sfx_dry, b(69.4), mk_whoosh(0.52, 120, 1050, 0.5), gain=0.58, pan=-0.2)
-for idx, cb in enumerate([65.0, 67.0, 69.0, 71.0, 72.0]):
+# S4 (56–72 拍): 劈碎玻璃 + 末影龙咆哮振翅 + 5 颗验证绿灯 + 34.0s Final Drop 剑龙对撞 PASS!
+add_stereo(sfx_dry, b(59.0), mk_glass_shatter(), gain=0.82)
+add_stereo(sfx_dry, b(60.8), mk_dragon_roar(1.9), gain=0.86, pan=-0.18)
+add_stereo(sfx_dry, b(63.2), mk_whoosh(0.55, 110, 900, 0.5), gain=0.55, pan=0.25)
+add_stereo(sfx_dry, b(65.4), mk_whoosh(0.52, 120, 1050, 0.5), gain=0.58, pan=-0.2)
+for idx, cb in enumerate([61.0, 63.0, 65.0, 67.0, 68.0]):
     add_stereo(sfx_dry, b(cb), mk_chime(FM_PENT[idx + 2], 0.48), gain=0.38, pan=0.45)
-add_stereo(sfx_sub, b(72.0), mk_mace_slam(1.3), gain=0.95)
-add_stereo(sfx_dry, b(72.0), mk_anvil_clang(1.35), gain=0.65)
-add_stereo(sfx_dry, b(72.15), mk_chord([FM_PENT[0], FM_PENT[3], FM_PENT[5], FM_PENT[7]], 1.4), gain=0.55)
+add_stereo(sfx_sub, b(68.0), mk_mace_slam(1.3), gain=0.95)
+add_stereo(sfx_dry, b(68.0), mk_anvil_clang(1.35), gain=0.65)
+add_stereo(sfx_dry, b(68.15), mk_chord([FM_PENT[0], FM_PENT[3], FM_PENT[5], FM_PENT[7]], 1.4), gain=0.55)
 
-# S5 (76–92 拍): 26 宿主星环共振 + 42.0s 一锤定版官方 Logo!
-for idx, hb in enumerate([77.0, 78.5, 80.0, 81.5]):
+# S5 (72–88 拍): 26 宿主星环共振 + 40.0s 一锤定版官方 Logo!
+for idx, hb in enumerate([73.0, 74.5, 76.0, 77.5]):
     add_stereo(sfx_dry, b(hb), mk_chime(FM_PENT[idx + 3], 0.45), gain=0.35, pan=(-0.55 if idx % 2 == 0 else 0.55))
-add_stereo(sfx_dry, b(82.8), mk_whoosh(0.65, 220, 3200, 0.85), gain=0.62)
-add_stereo(sfx_sub, b(84.0), mk_mace_slam(1.25), gain=0.95)
-add_stereo(sfx_dry, b(84.0), mk_anvil_clang(1.0), gain=0.72)
-add_stereo(sfx_dry, b(84.1), mk_chord([FM_PENT[0], FM_PENT[2], FM_PENT[3], FM_PENT[5]], 1.8), gain=0.52)
-add_stereo(sfx_dry, b(89.0), mk_chime(FM_PENT[5], 0.85), gain=0.34)
+add_stereo(sfx_dry, b(78.8), mk_whoosh(0.65, 220, 3200, 0.85), gain=0.62)
+add_stereo(sfx_sub, b(80.0), mk_mace_slam(1.25), gain=0.95)
+add_stereo(sfx_dry, b(80.0), mk_anvil_clang(1.0), gain=0.72)
+add_stereo(sfx_dry, b(80.1), mk_chord([FM_PENT[0], FM_PENT[2], FM_PENT[3], FM_PENT[5]], 1.8), gain=0.52)
+add_stereo(sfx_dry, b(85.0), mk_chime(FM_PENT[5], 0.85), gain=0.34)
 
 
 # ── 4. 共享声场胶水混响 + 柔和侧链闪避 + -14 LUFS 母带 ──
@@ -389,8 +386,8 @@ pk = np.max(np.abs(mix))
 if pk > 0:
     mix = mix / pk * 0.92
 
-raw_path = os.path.join(OUT, 'audio_v12_torque_raw.wav')
-final_wav = os.path.join(OUT, 'audio_v12_torque.wav')
+raw_path = os.path.join(OUT, 'audio_v13_torque_raw.wav')
+final_wav = os.path.join(OUT, 'audio_v13_torque.wav')
 write_wav(raw_path, mix)
 
 subprocess.run([

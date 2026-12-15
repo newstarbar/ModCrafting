@@ -9,7 +9,7 @@ import { bundle, openFilm, b64ToBuf, OUT, FFMPEG, ROOT } from './lib.mjs';
 const SELF = fileURLToPath(import.meta.url);
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const WORKERS = +arg('workers', 4);
-const FROM = +arg('from', 0), TO = +arg('to', 2760);
+const FROM = +arg('from', 0), TO = +arg('to', 2640);
 const STEP = +arg('step', 2);
 const MAX_MB = +arg('max-mb', 2);
 const FMT = arg('fmt', 'jpeg');

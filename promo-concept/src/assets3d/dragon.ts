@@ -45,6 +45,10 @@ export type DragonPose = {
   glow?: number;
   hover?: number;
   wingSpread?: number;
+  /** Optional explicit wingbeat phase (radians) for full-amplitude muscular flapping. */
+  wingPhase?: number;
+  /** Optional explicit wingbeat amplitude (0..1.4, default 0 uses legacy gentle flutter). */
+  wingAmp?: number;
 };
 
 export type DragonLeg = {
@@ -494,7 +498,31 @@ export const createDragonRig = (): DragonRig => {
     const breathe = Math.sin(time * 1.7) * 0.02;
 
     const poseWing = (wing: THREE.Group, tip: THREE.Group, side: number) => {
-      const phase = side * 0.32;
+      const phase = side * 0.16;
+      if (pose.wingPhase !== undefined) {
+        // 真实肌肉感非对称振翅：下拍迅猛有力（产生升力）、上抬稍缓并伴随外翼折叠回折（外翼延迟 0.85 rad 甩鞭！）
+        const ph = pose.wingPhase + phase;
+        const amp = pose.wingAmp ?? 1.0;
+        const raw = Math.sin(ph);
+        // 偏斜波形：下拍更快更深，上抬弧度优雅
+        const stroke = raw + 0.24 * Math.sin(2 * ph - 0.55);
+        const raise = 0.16 + stroke * 0.68 * amp;
+        const upFold = Math.max(0, stroke);
+        const sweep =
+          0.12 +
+          fold * 0.55 -
+          spread * 0.48 +
+          upFold * 0.22 * amp;
+        const tipWave = Math.sin(ph - 0.85) + 0.22 * Math.sin(2 * (ph - 0.85) - 0.5);
+        // 内翼抬升与前掠角
+        wing.rotation.z = -side * raise;
+        wing.rotation.y = -side * sweep;
+        wing.rotation.x = -0.04 + Math.cos(ph) * 0.18 * amp;
+        // 外翼滞后折叠甩鞭（保持 x=0 避免肘缝裂开）
+        tip.rotation.z = side * (-tipWave * 0.52 * amp + 0.14);
+        tip.rotation.x = 0;
+        return;
+      }
       const wingBeat = Math.sin(time * 2.4 + phase);
       const raise =
         0.14 + flap * 0.62 + breathe + wingBeat * (0.09 + flap * 0.22);
@@ -507,8 +535,6 @@ export const createDragonRig = (): DragonRig => {
       wing.rotation.z = -side * raise;
       wing.rotation.y = -side * sweep;
       wing.rotation.x = -0.03 + Math.sin(time * 2.4 + phase - 1.1) * flap * 0.12;
-      // The tip curls on a lag; keeping its x rotation at zero keeps the two
-      // membrane halves welded at the elbow seam.
       tip.rotation.z = side * (raise * 0.08 + tipLag);
       tip.rotation.x = 0;
     };

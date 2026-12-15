@@ -184,8 +184,9 @@ export const attachArmor = (steve: SteveRig): ArmorRig => {
 
   const sword = new THREE.Group();
   sword.visible = false;
-  sword.position.set(0, -0.02, 0.05);
-  sword.rotation.set(0.06, 0, -0.07);
+  // grip 位于下垂前臂末端 (-Y)；将 +Y 剑身绕 X 轴前旋 +80°，让剑柄严密握于拳心、剑刃沿 +Z 朝前微扬伸出，绝不穿插小臂！
+  sword.position.set(0, -0.03, 0.07);
+  sword.rotation.set(Math.PI * 0.44, 0, -0.04);
   steve.parts.armR.grip.add(sword);
 
   sword.add(box(0.055, 0.22, 0.055, gripMaterial, 0, 0.04, 0));

@@ -21,7 +21,7 @@ const BADGE_POS = [
 ];
 
 export const s5 = {
-  id: 's5', from: 76, to: 92,
+  id: 's5', from: 72, to: 88,
   init(env) {
     const scene = new THREE.Scene();
     const sky = makeCinemaSky('studio', {
@@ -93,7 +93,7 @@ export const s5 = {
       mg.add(body, topTrim, midTrim);
       mg.position.copy(pos);
       mg.lookAt(0, y, 0);
-      mg.userData = { topTrim, midTrim, litMat: trimLitMats[i % 4], actBt: 76.25 + i * 0.19, home: pos.clone() };
+      mg.userData = { topTrim, midTrim, litMat: trimLitMats[i % 4], actBt: 72.25 + i * 0.19, home: pos.clone() };
       hostGroup.add(mg);
       monoliths.push(mg);
 
@@ -137,7 +137,7 @@ export const s5 = {
     const S = env.s5.userData;
     const { cam, stars, lights, flash, hostGroup, coreAnvil, monoliths, beams, mace, logo, halo, sparks, dust } = S;
     env.scene = env.s5; env.camera = cam;
-    const bt = u / BP + 76;
+    const bt = u / BP + 72;
 
     const converge = ein(sat((bt - EV.hostConverge) / 1.5), 2.2);
     const slamAge = (bt - EV.logoSlam) * BP;
@@ -149,7 +149,7 @@ export const s5 = {
     hostGroup.visible = !isFinale;
     if (!isFinale) {
       hostGroup.scale.setScalar(Math.max(0.001, 1 - converge * 0.85));
-      hostGroup.rotation.y = (bt - 76) * 0.055 + converge * 1.4;
+      hostGroup.rotation.y = (bt - 72) * 0.055 + converge * 1.4;
       coreAnvil.rotation.set(t * 1.1, t * 1.6, 0);
       coreAnvil.scale.setScalar(1 + Math.sin(t * 5) * 0.06 + converge * 0.5);
 
@@ -163,10 +163,10 @@ export const s5 = {
       });
     }
 
-    // ── Part B: 第 83.3–84.22 拍风弹重锤凌空一击 → 极速退场让官方 3D Logo 100% 无遮挡闪耀！ ──
-    const swingIn = sat((bt - 83.3) / 0.70);
-    const swingOut = sat((bt - 84.02) / 0.24);
-    mace.visible = bt >= 83.3 && swingOut < 1;
+    // ── Part B: 第 79.3–80.22 拍风弹重锤凌空一击 → 极速退场让官方 3D Logo 100% 无遮挡闪耀！ ──
+    const swingIn = sat((bt - 79.3) / 0.70);
+    const swingOut = sat((bt - 80.02) / 0.24);
+    mace.visible = bt >= 79.3 && swingOut < 1;
     if (mace.visible) {
       const phi = bt < EV.logoSlam ? lerp(1.4, 0, ein(swingIn, 2.6)) : -ein(swingOut, 2) * 2.1;
       mace.scale.setScalar(0.50);
@@ -201,7 +201,7 @@ export const s5 = {
     // 摄像机：前半稳重平推环绕石碑 → 84 拍重击微震锁定品牌居中正视角！
     const amp = slamP * 0.65 + finalPulse * 0.18;
     if (!isFinale) {
-      const p = sat((bt - 76) / 8);
+      const p = sat((bt - 72) / 8);
       cam.position.set(Math.sin(p * 0.7) * 2.8, lerp(5.4, 3.8, p), lerp(28.5, 24.0, p) - converge * 4.5);
       cam.fov = 40 + converge * 10;
       cam.lookAt(0, 1.2, 0);
@@ -225,12 +225,12 @@ export const s5 = {
   },
 
   fx(t, u) {
-    const bt = u / BP + 76;
+    const bt = u / BP + 72;
     const converge = sat((bt - EV.hostConverge) / 1.5);
     const slamP = decay((bt - EV.logoSlam) * BP, 6.5);
     const fadeOut = sat((bt - EV.fadeOut) / 0.8);
     return {
-      mb: bt >= 83.2 && bt <= 84.8 ? 8 : 3,
+      mb: bt >= 79.2 && bt <= 80.8 ? 8 : 3,
       ca: 0.22 + converge * 0.7 + slamP * 1.1,
       zoom: ein(converge, 2) * 0.18 + slamP * 0.18,
       flash: slamP * 0.18,
@@ -245,14 +245,14 @@ export const s5 = {
   },
 
   draw(ctx, t, u) {
-    const bt = u / BP + 76;
+    const bt = u / BP + 72;
 
     // ── PART A（76–84 拍）：26+ AI 宿主 + 4 枚干净旗舰徽章 ──
     if (bt < EV.logoSlam) {
       const out = 1 - ein(sat((bt - EV.hostConverge) / 1.2), 2);
       if (out > 0.02) {
         cinemaTitle(ctx, '26+ AI 宿主一键接入', 960, 128, {
-          size: 82, color: PAL.ink, alpha: sat((bt - 76) / 0.35) * out, ls: 4, strokeWidth: 4,
+          size: 82, color: PAL.ink, alpha: sat((bt - 72) / 0.35) * out, ls: 4, strokeWidth: 4,
         });
         FLAGSHIP_HOSTS.forEach((name, idx) => {
           const hb = EV.hostBadges[idx];

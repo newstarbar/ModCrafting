@@ -1,28 +1,26 @@
-# ModCrafting 宣传片（promo-concept）v12 电影标杆版开发文档
+# ModCrafting 宣传片（promo-concept）v13 电影标杆精修版开发文档
 
-## 当前版本状态（v12 · 46.000s 16:9 电影标杆版）
+## 当前版本状态（v13 · 44.000s 16:9 电影标杆精修版）
 - **基线分支**：`feat/promo-video`
-- **渲染规格**：`1920×1080`（16:9）、`120.000 BPM × 23 小节 = 92 拍 = 46.000s`（逻辑 `2760` 帧 @60fps，渲染 `--step 2` 输出 `1380` 帧 @30fps）
-- **配乐锁相**：基于 `Split_Second_Torque.mp3`（精确 `120.000 BPM` / `2.000s` 每小节），仅 2 处小节等功率交叉淡化（`4.0s`、`36.0s`），保留完整 32 秒不间断双 Drop 及原曲自带鼓掌尾奏，叠加 F 小调同调电影级 Foley 音效，`-14 LUFS` 母带。
-- **核心 v12 升级清单**：
-  1. **大气天空与昼夜情绪弧线（`src/world.js`, `src/engine.js`, `src/textures.js`）**：淘汰单调黑蓝星空与塑料自发光；引入程序化 GLSL 天空穹顶（`day` / `forge` / `sunset` / `moon` / `studio`）、三点影棚/自然柔阴影光照、方块微 AO 倒角质感与冷暖分离 ACES 调色。
-  2. **极简少字大片排版（`src/gfx.js`, `src/ui.js`）**：淘汰瘦圆黄油体，全面换装厚重锐利 **思源黑体 900 + Unbounded 900**；取消底部冗余胶囊字幕、细碎 UI 与糊屏大光晕。
-  3. **6 幕零重复英雄旅程（`src/shots/s0`–`s5`）**：提示词升级为「帮我造星辉重锤、龙裔工坊和末影龙！」—— S0 暗室破晴空 → S1 晴空重锤砸出丰茂大地 → S2 四连零重复演化（画贴图变龙剑 / 配配方锻重锤 / 建双层龙裔工坊 / 锻 64px 龙甲）→ S3 黄昏 3 加载器×10 版本天空圣殿 → S4 满月 64×64×48 `moonwood` 真实烘焙森林 × 末影龙决战 × `实机 PASS` → S5 26 座黑曜石宿主星环 × 一锤定版官方 3D Logo。
+- **渲染规格**：`1920×1080`（16:9）、`120.000 BPM × 22 小节 = 88 拍 = 44.000s`（逻辑 `2640` 帧 @60fps，渲染 `--step 2` 输出 `1320` 帧 @30fps）
+- **配乐锁相**：基于 `Split_Second_Torque.mp3`（精确 `120.000 BPM` / `2.000s` 每小节），仅 2 处小节等功率交叉淡化（`2.0s`、`34.0s`），保留 2s 黄金开场、32s 不间断双 Drop 及原曲自带鼓掌尾奏，叠加 F 小调同调电影级 Foley 音效，`-14 LUFS` 母带。
+- **核心 v13 精修升级**：
+  1. **黄金 2 秒极速开场（`s0-prompt.js`）**：开场压缩至 `2.0s`（4 拍），1.32s 回车即撕开晴空直切第一人称俯冲。
+  2. **第一人称→第三人称真重力风弹重锤（`s1-strike.js`）**：重锤直接绑定史蒂夫右手骨骼 `armR.grip` 绝不脱手；采用真实二次重力加速度自由落体与抛物线弹射，含纯正 MC 第一人称右下角持锤俯冲 Viewmodel 与丝滑拉远转第三人称过渡。
+  3. **零穿模龙甲与自然肢体动画（`armor.ts`, `s2-features.js`）**：修正 `armor.ts` 剑柄握持朝向（前旋 `+79°` 沿 `+Z` 伸出，零穿模）与史蒂夫肘部/外展解剖方向，重编 5 拍连贯发力着装与拔剑动作。
+  4. **真实三生态 MC 版本群岛（`s3-tools.js`）**：彻底替换抽象跑道，建造橡木溪谷村落岛（Fabric）、雪山深板岩堡垒岛（NeoForge）、下界岩浆与末地尖塔岛（Forge）三座实景天空岛与冲天信标。
+  5. **零滑步史蒂夫 + 空气动力学飞行末影龙（`dragon.ts`, `s4-warp.js`）**：史蒂夫按位移弧长严格锁死步频彻底消除滑步；末影龙沿 3D 样条曲线切线自动偏航/俯仰/向心滚转，支持大振幅非对称振翅、升力起伏、颈首追盯与高飞收爪/扑击张爪。
 
 ## 本地渲染与混音命令
 ```powershell
 cd promo-concept
 npm install
 
-# 1. 生成 120 BPM 锁相混音母带（默认读取 MODCRAFTING_BGM 或 out/Split_Second_Torque.mp3）
+# 1. 生成 44.000s 120 BPM 锁相混音母带
 python scripts/mix_torque_audio.py
 
-# 2. 全片 24 帧关键帧拼图质检（输出至 out/stills/*.jpg）
-node scripts/stills.mjs v12_qa_a 90,175,260,310,480,680,790,970,1150,1320,1410,1540 4 640
-node scripts/stills.mjs v12_qa_b 1640,1760,1840,1960,2080,2175,2260,2350,2470,2540,2610,2710 4 640
-
-# 3. 1080p @ 30fps 并行渲染 + 自动封装母带音轨
-node scripts/render.mjs --from 0 --to 2760 --step 2 --workers 4 --max-mb 2 --fmt jpeg --crf 15 --preset fast --out out/ModCrafting-v12-46s-master.mp4 --audio out/audio_v12_torque.wav
+# 2. 1080p @ 30fps 并行渲染 + 自动封装母带音轨
+node scripts/render.mjs --from 0 --to 2640 --step 2 --workers 4 --max-mb 2 --fmt jpeg --crf 15 --preset fast --out out/ModCrafting-v13-44s-master.mp4 --audio out/audio_v13_torque.wav
 ```
 
 ## 真实产品边界口径

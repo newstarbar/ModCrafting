@@ -1,9 +1,9 @@
-// S2 CRAFT & FORGE（24–48 拍，12.0–24.0s，Drop #1）：
-// 四连零重复日光/暖金实景演化（每段精确 6 拍 = 3.0s，绝不再出现重复星辉镐！）：
-//   ① 24–30 拍 · 画贴图：晴空露天木台，16×16 像素画直接挤出为 3D 星辉长剑 + 悦灵环绕
-//   ② 30–36 拍 · 配配方：暖金熔炉与 3×3 橡木合成台，晶核 + 旋风棒铁砧火花锻出 3D 风弹星辉重锤
-//   ③ 36–42 拍 · 建工坊：晴空草地逐层建造高精度双层石木龙裔工坊（石基/木柱/暖窗/红瓦屋顶/烟囱）
-//   ④ 42–48 拍 · 锻龙甲：暖金黄昏工坊前院低机位环绕史蒂夫，踩鼓点逐件扣合 64px 龙裔盔甲四件套 + 巨剑！
+// S2 CRAFT & FORGE（20–44 拍，10.0–22.0s，Drop #1）：
+// 四连零重复日光/暖金实景演化（每段精确 6 拍 = 3.0s）：
+//   ① 20–26 拍 · 画贴图：晴空露天木台，16×16 像素画直接挤出为 3D 星辉长剑 + 悦灵环绕
+//   ② 26–32 拍 · 配配方：暖金熔炉与 3×3 橡木合成台，晶核 + 旋风棒铁砧火花锻出 3D 风弹星辉重锤
+//   ③ 32–38 拍 · 建工坊：晴空草地逐层建造高精度双层石木龙裔工坊（石基/木柱/暖窗/红瓦屋顶/烟囱）
+//   ④ 38–44 拍 · 锻龙甲：彻底修正史蒂夫解剖朝向（肘部向前自然弯 bend<0、左臂向外展 spread<0、剑刃朝前绝不穿模！）+ 5 拍连贯发力着装与拔剑展锋！
 
 import * as THREE from 'three';
 import { BP, EV } from '../timeline.js';
@@ -23,7 +23,7 @@ const SEG_LABELS = ['画贴图', '配配方', '建工坊', '锻龙甲'];
 const SEG_COLORS = [PAL.ink, PAL.gold, PAL.ink, PAL.gold];
 
 export const s2 = {
-  id: 's2', from: 24, to: 48,
+  id: 's2', from: 20, to: 44,
   init(env) {
     const scene = new THREE.Scene();
     const sky = makeCinemaSky('forge');
@@ -51,7 +51,7 @@ export const s2 = {
 
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 
-    // 共享阳光草地庭院（消除黑虚空悬空感！）
+    // 共享阳光草地庭院 + 背景橡树林
     const ground = new THREE.Group();
     const grassIm = new THREE.InstancedMesh(boxGeo, mcBlockMaterial('grass', { roughness: 0.9 }), 27 * 23);
     let gi = 0;
@@ -65,7 +65,6 @@ export const s2 = {
     }
     grassIm.receiveShadow = true;
     ground.add(grassIm);
-    // 背景两侧点缀 4 棵阳光橡树，让庭院像真实活着的 Minecraft 世界
     const logM = mcBlockMaterial('oak_log');
     const leafM = mcBlockMaterial('leaves');
     const addBgTree = (tx, tz, sc = 1) => {
@@ -109,7 +108,6 @@ export const s2 = {
     seg1.add(board);
     const slotMat = mcBlockMaterial('deepslate_brick', { roughness: 0.82 });
     const craftSlots = [];
-    // 重锤专属配方：顶行 3 颗星辉晶核 + 中列 2 根旋风木棒
     const layout = ['gem', 'gem', 'gem', null, 'stick', null, null, 'stick', null];
     layout.forEach((kind, i) => {
       const x = -4.2 + (i % 3 - 1) * 3.1;
@@ -126,7 +124,6 @@ export const s2 = {
         craftSlots.push(item);
       }
     });
-    // 右侧实景熔炉 + 金石铁砧座 + 锻成 3D 风弹重锤
     const furn = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.2, 3.2), mcBlockMaterial('furnace'));
     furn.position.set(5.4, 1.6, -2.0); furn.castShadow = true; furn.receiveShadow = true;
     seg1.add(furn);
@@ -142,7 +139,7 @@ export const s2 = {
     seg1.add(outMace);
     scene.add(seg1);
 
-    // ── SEG 2：双层石木龙裔工坊逐层建造（~280 高精度方块） ──
+    // ── SEG 2：双层石木龙裔工坊逐层建造 ──
     const seg2 = new THREE.Group();
     const wsGroups = {};
     WORKSHOP_CELLS.forEach((c, idx) => {
@@ -163,7 +160,7 @@ export const s2 = {
     }
     scene.add(seg2);
 
-    // ── SEG 3：工坊前院英雄低机位，史蒂夫踩鼓点披挂 64px 龙裔四件套 + 巨剑！ ──
+    // ── SEG 3：工坊前院英雄低机位，史蒂夫自然全身动态着装 64px 龙裔四件套 + 拔剑展锋！ ──
     const seg3 = new THREE.Group();
     const forgePillarL = new THREE.Mesh(new THREE.BoxGeometry(1.6, 5.2, 1.6), mcBlockMaterial('deepslate_brick'));
     forgePillarL.position.set(-5.8, 2.6, -4.2); forgePillarL.castShadow = true;
@@ -171,7 +168,7 @@ export const s2 = {
     lanternL.position.set(-5.8, 5.75, -4.2);
     const forgePillarR = forgePillarL.clone(); forgePillarR.position.set(5.8, 2.6, -4.2);
     const lanternR = lanternL.clone(); lanternR.position.set(5.8, 5.75, -4.2);
-    const heroPed = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.8, 5.2), mcBlockMaterial('stone_brick'));
+    const heroPed = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.8, 5.6), mcBlockMaterial('stone_brick'));
     heroPed.position.set(0, 0.4, 0); heroPed.receiveShadow = true; heroPed.castShadow = true;
     seg3.add(forgePillarL, lanternL, forgePillarR, lanternR, heroPed);
 
@@ -202,9 +199,9 @@ export const s2 = {
     const S = env.s2.userData;
     const { cam, clouds, warmGlow, dust, sparks } = S;
     env.scene = env.s2; env.camera = cam;
-    const bt = u / BP + 24;
-    const seg = clamp(Math.floor((bt - 24) / 6), 0, 3);
-    const lb = bt - (24 + seg * 6); // 0..6 拍
+    const bt = u / BP + 20; // 20..44 拍
+    const seg = clamp(Math.floor((bt - 20) / 6), 0, 3);
+    const lb = bt - (20 + seg * 6); // 0..6 拍
 
     S.seg0.visible = seg === 0;
     S.seg1.visible = seg === 1;
@@ -213,7 +210,6 @@ export const s2 = {
     cam.fov = 38;
 
     if (seg === 0) {
-      // ① 画贴图 → 3D 星辉长剑立起 + 悦灵环飞
       const grow = expoOut(sat((lb - 0.5) / 2.2));
       S.heroSword.scale.setScalar(Math.max(0.001, lerp(0.18, 0.52, grow)));
       S.heroSword.position.set(3.2, 6.2 + Math.sin(t * 2.4) * 0.35, 0);
@@ -230,7 +226,6 @@ export const s2 = {
       cam.position.set(lerp(-1.2, 1.4, sat(lb / 6)), 7.2, lerp(23.5, 20.5, sat(lb / 6)));
       cam.lookAt(0.4, 6.0, 0);
     } else if (seg === 1) {
-      // ② 配配方 → 晶核与旋风棒入槽，第 33 拍火花炸出 3D 风弹重锤
       const land = [0.4, 0.85, 1.3, 1.75, 2.2];
       S.craftSlots.forEach((item, k) => {
         const p = sat((lb - land[k]) / 0.5);
@@ -254,7 +249,6 @@ export const s2 = {
       cam.position.set(lerp(0.2, 2.8, push), lerp(7.8, 7.0, push), lerp(25.5, 21.0, push));
       cam.lookAt(lerp(0.5, 2.2, push), 5.8, 0.4);
     } else if (seg === 2) {
-      // ③ 建工坊 → 高精度双层石木龙裔工坊踩鼓点逐层建起
       const built = sat(lb / 5.0) * WS_COUNT;
       for (const { list, im } of S.wsMeshes) {
         for (let j = 0; j < list.length; j++) {
@@ -275,51 +269,83 @@ export const s2 = {
       cam.position.set(Math.sin(ang) * rad, lerp(11.0, 9.2, sat(lb / 6)), Math.cos(ang) * rad);
       cam.lookAt(0, 4.8, 0);
     } else {
-      // ④ 锻龙甲 → 低机位环绕史蒂夫，踩 5 个重拍依次卡扣着装 64px 龙裔四件套 + 巨剑！
+      // ④ 锻龙甲：5 拍充满力量感的自然全身动画（彻底修正肘部与外展方向 + 零穿模拔剑！）
       const pieces = ['boots', 'legs', 'chest', 'helmet', 'sword'];
       let latestHitAge = 99;
       let latestY = 2.0;
-      const pieceYs = [1.2, 2.3, 3.6, 5.0, 3.4];
-      pieces.forEach((piece, idx) => {
+      const pieceYs = [1.2, 2.3, 3.6, 5.0, 3.5];
+      const hitPulses = pieces.map((piece, idx) => {
         const hb = EV.armorHits[idx];
-        const p = sat((bt - hb) / 0.45);
+        const p = sat((bt - hb) / 0.42);
         S.armorRig.show(piece, p);
         const age = (bt - hb) * BP;
         if (age >= 0 && age < latestHitAge) { latestHitAge = age; latestY = pieceYs[idx]; }
+        return decay(age, 8.5);
       });
 
-      const hitP = decay(latestHitAge, 9);
-      const ready = sat((bt - EV.armorHits[4]) / 0.8);
+      const [pBoot, pLeg, pChest, pHelm, pSword] = hitPulses;
+      const hitP = Math.max(...hitPulses);
+      const chestOn = eout(sat((bt - EV.armorHits[2]) / 0.8), 2);
+      const helmOn = eout(sat((bt - EV.armorHits[3]) / 0.7), 2);
+      const swordDraw = eout(sat((bt - EV.armorHits[4]) / 0.9), 2.2);
+
+      // 动态全身肢体语言：
+      // 1. 穿靴蹲稳蓄力(pBoot) → 2. 穿胸甲挺胸收臂发力(chestOn) → 3. 戴头盔先微低再锐利抬头(helmOn) → 4. 拔剑右臂舒展前举、左臂格斗平衡、双腿弓步站稳(swordDraw)!
+      const crouch = pBoot * 0.22 + pLeg * 0.12;
+      const bodyLean = lerp(0.04, -0.07, chestOn) + pBoot * 0.14 + lerp(0, 0.15, swordDraw);
+      const headPitch = pHelm * 0.24 - helmOn * 0.08 + Math.sin(t * 2.2) * 0.025;
+      const headYaw = lerp(0.14, -0.06, helmOn) + Math.sin(t * 1.6) * 0.04;
+
+      // 严格解剖符号：arm.bend < 0（前臂向前自然弯！），armL.spread < 0（左臂向外展！），armR.spread > 0（右臂向外展！）
+      const armRSwing = lerp(-0.18, -0.46, chestOn) + lerp(0, -0.42, swordDraw) - pSword * 0.22;
+      const armRBend = lerp(-0.24, -0.78, chestOn) + lerp(0, 0.46, swordDraw); // 始终保持负值：-0.78 → -0.32！
+      const armRSpread = lerp(0.10, 0.22, chestOn) + lerp(0, 0.14, swordDraw);
+
+      const armLSwing = lerp(-0.14, -0.38, chestOn) + lerp(0, 0.54, swordDraw);
+      const armLBend = lerp(-0.24, -0.72, chestOn) + lerp(0, 0.28, swordDraw); // 始终保持负值：-0.72 → -0.44！
+      const armLSpread = -(lerp(0.10, 0.22, chestOn) + lerp(0, 0.06, swordDraw)); // 负数向左外展，绝不夹进身体！
+
+      const legLSwing = lerp(-0.08, -0.24, swordDraw) - crouch * 0.45;
+      const legLBend = 0.08 + crouch * 0.95 + lerp(0, 0.18, swordDraw); // 膝盖向后弯 > 0
+      const legRSwing = lerp(0.08, 0.28, swordDraw) - crouch * 0.35;
+      const legRBend = 0.08 + crouch * 0.95 + lerp(0, 0.12, swordDraw);
+
       S.steveRig.update({
-        x: 0, y: 0.82, z: 0, yaw: lerp(-0.35, 0.15, sat(lb / 6)), scale: 2.55,
-        lean: lerp(0.02, 0.12, ready), bob: Math.sin(t * 3.0) * 0.04,
-        face: ready > 0.2 ? 'confident' : 'focused',
-        cape: true, capeWave: 0.5 + hitP * 0.9 + ready * 0.4,
-        armR: { swing: lerp(-0.2, -0.78, ready), bend: lerp(0.25, 0.42, ready), spread: 0.22 },
-        armL: { swing: lerp(0.12, 0.28, ready), bend: 0.28, spread: 0.18 },
-        legL: { swing: -0.14, bend: 0.1 },
-        legR: { swing: 0.16, bend: 0.14 },
+        x: 0, y: 0.82 - crouch * 0.32, z: 0,
+        yaw: lerp(-0.22, 0.24, swordDraw) + Math.sin(lb * 0.5) * 0.05,
+        scale: 2.52,
+        squash: 1.0 - pBoot * 0.09 - pChest * 0.05,
+        lean: bodyLean,
+        bob: Math.sin(t * 3.0) * 0.03,
+        headPitch, headYaw,
+        face: helmOn > 0.3 ? 'confident' : 'focused',
+        cape: chestOn > 0.15,
+        capeWave: 0.45 + hitP * 0.9 + swordDraw * 0.45,
+        armR: { swing: armRSwing, bend: armRBend, spread: armRSpread },
+        armL: { swing: armLSwing, bend: armLBend, spread: armLSpread },
+        legL: { swing: legLSwing, bend: legLBend, spread: -0.07 },
+        legR: { swing: legRSwing, bend: legRBend, spread: 0.07 },
       }, t);
       S.armorRig.update(t);
 
-      // 卡扣冲击光环
-      const rp = sat(latestHitAge / 0.35);
+      const rp = sat(latestHitAge / 0.36);
       S.armorRing.visible = latestHitAge >= 0 && rp < 0.99;
       S.armorRing.position.set(0, latestY, 0);
       S.armorRing.scale.setScalar(lerp(0.6, 2.3, eout(rp, 2.2)));
-      S.armorRingMat.opacity = (1 - rp) * 0.9;
+      S.armorRingMat.opacity = (1 - rp) * 0.88;
 
       sparks.update(latestHitAge, [0, latestY, 0.6], { dur: 0.65, colA: '#60e6ff', colB: '#ffd25a', gravity: 18 });
-      warmGlow.position.set(2.5, 4.5, 4.5); warmGlow.intensity = 45 + hitP * 70;
+      warmGlow.position.set(2.5, 4.5, 5.2); warmGlow.intensity = 45 + hitP * 70;
 
-      const ang = lerp(-0.62, 0.55, eout(sat(lb / 6), 1.4));
-      const amp = hitP * 0.22;
+      // 镜头从左前环绕到右前，3/4 英雄视角清清楚楚展示出鞘巨剑与完整龙甲，绝无死角穿模！
+      const ang = lerp(-0.55, 0.52, eout(sat(lb / 6), 1.4));
+      const amp = hitP * 0.18;
       cam.position.set(
-        Math.sin(ang) * lerp(13.5, 11.2, sat(lb / 6)) + shake(t, 7) * amp,
-        lerp(4.0, 4.8, sat(lb / 6)) + shake(t, 8) * amp,
-        Math.cos(ang) * lerp(13.5, 11.2, sat(lb / 6)),
+        Math.sin(ang) * lerp(13.2, 11.4, sat(lb / 6)) + shake(t, 7) * amp,
+        lerp(4.0, 4.6, sat(lb / 6)) + shake(t, 8) * amp,
+        Math.cos(ang) * lerp(13.2, 11.4, sat(lb / 6)),
       );
-      cam.lookAt(0, 3.6, 0);
+      cam.lookAt(0.25, 3.6, 0.35);
     }
     cam.updateProjectionMatrix();
 
@@ -333,30 +359,29 @@ export const s2 = {
   },
 
   fx(t, u) {
-    const bt = u / BP + 24;
-    const seg = clamp(Math.floor((bt - 24) / 6), 0, 3);
-    const lb = bt - (24 + seg * 6);
+    const bt = u / BP + 20;
+    const seg = clamp(Math.floor((bt - 20) / 6), 0, 3);
+    const lb = bt - (20 + seg * 6);
     const cut = decay(lb * BP, 14);
     const evt = seg === 1 ? decay((lb - 3.0) * BP, 7) : seg === 3 ? Math.max(...EV.armorHits.map((h) => decay((bt - h) * BP, 9))) : 0;
     return {
       mb: evt > 0.2 ? 6 : 3,
-      ca: 0.2 + cut * 0.6 + evt * 0.7,
-      zoom: cut * 0.1 + evt * 0.12,
-      flash: evt * 0.08,
+      ca: 0.2 + cut * 0.55 + evt * 0.65,
+      zoom: cut * 0.1 + evt * 0.11,
+      flash: evt * 0.07,
       vig: 0.18,
       exposure: 1.07 + evt * 0.06,
       sat: 1.12,
-      warmth: seg >= 2 ? 0.72 : 0.55,
+      warmth: seg >= 2 ? 0.70 : 0.55,
       bloom: 0.26,
     };
   },
 
   draw(ctx, t, u) {
-    const bt = u / BP + 24;
-    const seg = clamp(Math.floor((bt - 24) / 6), 0, 3);
-    const lb = bt - (24 + seg * 6);
+    const bt = u / BP + 20;
+    const seg = clamp(Math.floor((bt - 20) / 6), 0, 3);
+    const lb = bt - (20 + seg * 6);
 
-    // 仅在左上角干净弹出 84px 粗黑体 3 字动作标（零副标题、零小字、零底部胶囊！）
     const pIn = sat(lb / 0.35);
     const pOut = sat((6 - lb) / 0.3);
     const a = Math.min(expoOut(pIn), pOut);
@@ -365,7 +390,6 @@ export const s2 = {
       size: 84, color: SEG_COLORS[seg], align: 'left', base: 'middle', alpha: a, ls: 4, strokeWidth: 4,
     });
 
-    // Seg 0 左侧高质感玻璃像素画板（扫描线逐行点亮 16×16 星辉长剑，直接映照右侧 3D 巨剑）
     if (seg === 0) {
       const ba = Math.min(sat(lb / 0.35), sat((5.7 - lb) / 0.3));
       if (ba > 0.01) {
