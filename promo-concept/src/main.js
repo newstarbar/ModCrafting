@@ -61,7 +61,7 @@ async function loadFonts() {
   const c = document.createElement('canvas').getContext('2d');
   for (const [family, , desc] of FONTS) {
     c.font = `${desc.weight} 72px ${family}`;
-    c.fillText('ModCrafting 一句话造一个世界星辉重锤龙裔工坊末影龙实机验证宿主0123456789', 0, 0);
+    c.fillText('ModCrafting 一句话让AI做MC模组工坊绘制像素贴图编写工作台配方搭建大型建筑结构锻造全套自定义龙甲三大加载器十代版本官方构建目标只看截图不算验证自动编译进真游戏实机跑测通过启动进服交互达标开放协议专业工具接入你正在用的助手0123456789×✓', 0, 0);
   }
 }
 

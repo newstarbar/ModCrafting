@@ -1,23 +1,23 @@
-// S5 HOSTS & CLEAN FINALE（76–92 拍，38.0–46.0s，Final Surge + 原曲自带鼓掌定版尾奏）：
-//   76–84 拍（38–42s）：26 座黑曜石金边建筑石碑双层弧形星环阵列（彻底告别乱飘彩纸方块！），光束汇聚中央锻造核心，
-//                        4 枚旗舰 AI 宿主大字（Claude Code / Cursor / Codex / Gemini CLI）在左右空域干净踩拍轮显
-//   84–92 拍（42–46s）：第 84 拍（42.0s）3D 风弹重锤凌空一击砸出官方 3D Logo，踩原曲自带鼓掌切分拍瞬间锁定
-//                        MODCRAFTING + 一句话，造一个世界 + github.com/newstarbar/ModCrafting，稳帧收尾！
+// S5 HOSTS & CLEAN FINALE（72–88 拍，36.0–44.0s，Final Surge + 原曲自带鼓掌定版尾奏）：
+// 严格「文画错开」终章收束：
+//   1. 72.0–74.2 拍（36.0–37.1s 文拍）：居中动效大字「开放 MCP 协议 · 47 项工具 / 接入你正在用的 AI 助手 / 26+ 主流开发工具一键即用」！
+//   2. 74.2–79.8 拍（37.1–39.9s 画拍）：26 座黑曜石金边石碑逐一点亮汇聚核心 + 4 枚旗舰宿主大徽章（Claude Code / Cursor / Codex / Gemini CLI）对称亮牌！
+//   3. 80.0–88.0 拍（40.0–44.0s 一锤定版）：40.0s 风弹重锤凌空砸出官方 3D Logo，踩原曲自带鼓掌切分拍锁定 MODCRAFTING + 一句话，让 AI 造一个我的世界 + GitHub 仓库！
 
 import * as THREE from 'three';
 import { BP, EV, FLAGSHIP_HOSTS, TAGLINE, REPO_URL } from '../timeline.js';
 import { sat, lerp, eout, ein, expoOut, backOut, decay, TAU, PAL, FONT, shake, hash1 } from '../gfx.js';
-import { cinemaTitle, bigBadge, text, rr } from '../ui.js';
+import { cinemaTitle, bigBadge, kineticCard, text, rr } from '../ui.js';
 import { makeCinemaSky, makeCinemaLights, makeStars, makeSpotlightStage, VoxelSparks, Dust, glowTexture } from '../world.js';
 import { buildWindMace, buildLogo } from '../vox.js';
 import { mcBlockMaterial } from '../textures.js';
 
 const W = 1920, H = 1080;
 const BADGE_POS = [
-  { x: 310,  y: 360, col: PAL.gold },
-  { x: 1610, y: 360, col: '#7dd3fc' },
-  { x: 310,  y: 660, col: PAL.green },
-  { x: 1610, y: 660, col: '#d8b4fe' },
+  { x: 310,  y: 340, col: PAL.gold },
+  { x: 1610, y: 340, col: '#7dd3fc' },
+  { x: 310,  y: 680, col: PAL.green },
+  { x: 1610, y: 680, col: '#d8b4fe' },
 ];
 
 export const s5 = {
@@ -47,7 +47,7 @@ export const s5 = {
     flash.position.set(0, 10, 10);
     scene.add(flash);
 
-    // ── PART A（76–84 拍）：26 座秩序感黑曜石金边石碑双层弧形阵 + 锻造核心 ──
+    // ── PART A（72–80 拍）：26 座秩序感黑曜石金边石碑双层弧形阵 + 锻造核心 ──
     const hostGroup = new THREE.Group();
     const coreAnvil = new THREE.Mesh(new THREE.OctahedronGeometry(2.1, 0), new THREE.MeshStandardMaterial({
       color: '#ffd25a', emissive: '#ffaa22', emissiveIntensity: 1.25, roughness: 0.2, metalness: 0.45,
@@ -62,7 +62,6 @@ export const s5 = {
     baseCap.position.set(0, -1.8, 0);
     hostGroup.add(baseCap);
 
-    // 26 座有序黑曜石石碑（内环 12 + 外环 14，面向圆心呈庄重仪式感）
     const monolithGeo = new THREE.BoxGeometry(1.05, 3.8, 0.55);
     const trimGeo = new THREE.BoxGeometry(1.12, 0.28, 0.62);
     const matDark = new THREE.MeshStandardMaterial({ color: '#1b2744', roughness: 0.36, metalness: 0.56 });
@@ -77,7 +76,6 @@ export const s5 = {
       const outer = i >= 12;
       const idx = outer ? i - 12 : i;
       const cnt = outer ? 14 : 12;
-      // 对称半圆至大弧形排布，留出中央视野绝不杂乱遮挡
       const ang = lerp(-Math.PI * 0.86, Math.PI * 0.86, idx / (cnt - 1));
       const rad = outer ? 14.2 : 9.6;
       const y = outer ? 1.8 : -0.4;
@@ -93,7 +91,8 @@ export const s5 = {
       mg.add(body, topTrim, midTrim);
       mg.position.copy(pos);
       mg.lookAt(0, y, 0);
-      mg.userData = { topTrim, midTrim, litMat: trimLitMats[i % 4], actBt: 72.25 + i * 0.19, home: pos.clone() };
+      // 文拍 74.2 退场后依次从内向外高速点亮全部 26 座石碑！
+      mg.userData = { topTrim, midTrim, offMat: matTrimOff, litMat: trimLitMats[i % 4], actBt: 74.15 + i * 0.145, home: pos.clone() };
       hostGroup.add(mg);
       monoliths.push(mg);
 
@@ -109,7 +108,7 @@ export const s5 = {
     }
     scene.add(hostGroup);
 
-    // ── PART B（84–92 拍）：风弹重锤一击定版 + 官方 3D Logo ──
+    // ── PART B（80–88 拍）：风弹重锤一击定版 + 官方 3D Logo ──
     const mace = buildWindMace();
     mace.visible = false;
     scene.add(mace);
@@ -139,13 +138,12 @@ export const s5 = {
     env.scene = env.s5; env.camera = cam;
     const bt = u / BP + 72;
 
-    const converge = ein(sat((bt - EV.hostConverge) / 1.5), 2.2);
+    const converge = ein(sat((bt - EV.hostConverge) / 1.4), 2.2);
     const slamAge = (bt - EV.logoSlam) * BP;
     const slamP = decay(slamAge, 6.5);
     const finalPulse = decay((bt - EV.finalHit) * BP, 8.0);
     const isFinale = bt >= EV.logoSlam;
 
-    // ── Part A: 26 座宿主石碑秩序点亮 → 82.5–84.0 拍向核心凝聚 ──
     hostGroup.visible = !isFinale;
     if (!isFinale) {
       hostGroup.scale.setScalar(Math.max(0.001, 1 - converge * 0.85));
@@ -155,15 +153,14 @@ export const s5 = {
 
       monoliths.forEach((mg, i) => {
         const lit = bt >= mg.userData.actBt;
-        const pop = lit ? backOut(sat((bt - mg.userData.actBt) / 0.35), 1.5) : 0.88;
+        const pop = lit ? backOut(sat((bt - mg.userData.actBt) / 0.32), 1.5) : 0.88;
         mg.scale.set(1, pop, 1);
-        mg.userData.topTrim.material = lit ? mg.userData.litMat : mg.userData.topTrim.material;
-        mg.userData.midTrim.material = lit ? mg.userData.litMat : mg.userData.midTrim.material;
-        beams[i].material.opacity = lit ? (0.28 + Math.sin(t * 5 + i) * 0.06) * (1 - converge * 0.6) : 0;
+        mg.userData.topTrim.material = lit ? mg.userData.litMat : mg.userData.offMat;
+        mg.userData.midTrim.material = lit ? mg.userData.litMat : mg.userData.offMat;
+        beams[i].material.opacity = lit ? (0.30 + Math.sin(t * 5 + i) * 0.06) * (1 - converge * 0.6) : 0;
       });
     }
 
-    // ── Part B: 第 79.3–80.22 拍风弹重锤凌空一击 → 极速退场让官方 3D Logo 100% 无遮挡闪耀！ ──
     const swingIn = sat((bt - 79.3) / 0.70);
     const swingOut = sat((bt - 80.02) / 0.24);
     mace.visible = bt >= 79.3 && swingOut < 1;
@@ -198,7 +195,6 @@ export const s5 = {
     flash.intensity = slamP * 260 + finalPulse * 85;
     lights.userData.key.intensity = 2.45 + slamP * 1.1;
 
-    // 摄像机：前半稳重平推环绕石碑 → 84 拍重击微震锁定品牌居中正视角！
     const amp = slamP * 0.65 + finalPulse * 0.18;
     if (!isFinale) {
       const p = sat((bt - 72) / 8);
@@ -226,7 +222,7 @@ export const s5 = {
 
   fx(t, u) {
     const bt = u / BP + 72;
-    const converge = sat((bt - EV.hostConverge) / 1.5);
+    const converge = sat((bt - EV.hostConverge) / 1.4);
     const slamP = decay((bt - EV.logoSlam) * BP, 6.5);
     const fadeOut = sat((bt - EV.fadeOut) / 0.8);
     return {
@@ -247,21 +243,35 @@ export const s5 = {
   draw(ctx, t, u) {
     const bt = u / BP + 72;
 
-    // ── PART A（76–84 拍）：26+ AI 宿主 + 4 枚干净旗舰徽章 ──
+    // 1. 开题文拍（72.0–74.2 拍，1.1s）：先一眼看懂什么是「MCP + 26+ AI 助手接入」，再放开 3D 宿主矩阵！
     if (bt < EV.logoSlam) {
-      const out = 1 - ein(sat((bt - EV.hostConverge) / 1.2), 2);
-      if (out > 0.02) {
-        cinemaTitle(ctx, '26+ AI 宿主一键接入', 960, 128, {
-          size: 82, color: PAL.ink, alpha: sat((bt - 72) / 0.35) * out, ls: 4, strokeWidth: 4,
-        });
+      kineticCard(ctx, bt, {
+        from: EV.s5IntroFrom,
+        to: EV.s5IntroTo,
+        kicker: '开放 MCP 协议 · 47 项专业工具',
+        title: '接入你正在用的 AI 助手',
+        sub: '26+ 主流开发工具一键即用',
+        accent: '#7dd3fc',
+        titleColor: PAL.ink,
+        subColor: PAL.gold,
+        style: 'slash',
+        dim: 0.66,
+        titleSize: 108,
+        inDur: 0.34,
+        outDur: 0.28,
+      });
+
+      // 2. 画拍（74.2–79.8 拍）：26 石碑点亮的同时，4 枚旗舰 AI 助手徽章依次落位左右空域（绝不遮挡中央核心！）
+      const out = 1 - ein(sat((bt - EV.hostConverge) / 1.15), 2);
+      if (bt >= EV.s5IntroTo - 0.1 && out > 0.02) {
         FLAGSHIP_HOSTS.forEach((name, idx) => {
           const hb = EV.hostBadges[idx];
-          const p = sat((bt - hb) / 0.35);
+          const p = sat((bt - hb) / 0.32);
           if (p <= 0) return;
           const pos = BADGE_POS[idx];
           bigBadge(ctx, pos.x, pos.y, name, {
             size: 56, padX: 38, h: 96, borderColor: pos.col,
-            fillColor: 'rgba(8, 13, 28, 0.88)', textColor: PAL.ink,
+            fillColor: 'rgba(8, 13, 28, 0.90)', textColor: PAL.ink,
             alpha: sat(p * 2.5) * out, scale: backOut(p, 1.7), radius: 20,
           });
         });
@@ -269,16 +279,14 @@ export const s5 = {
       return;
     }
 
-    // ── PART B（84–92 拍）：纯粹硬核品牌定版（踩原曲鼓掌拍瞬间锁入，稳帧大气收尾！） ──
-    const slamP = decay((bt - EV.logoSlam) * BP, 7);
+    // ── PART B（80–88 拍）：纯粹硬核品牌定版 ──
     const finalPulse = decay((bt - EV.finalHit) * BP, 8);
 
-    // 1. MODCRAFTING 主字标（第 85 拍瞬间锁入，告别慢吞吞逐字打字！）
     const wmP = sat((bt - EV.wordmarkLock) / 0.35);
     if (wmP > 0) {
       const e = backOut(wmP, 1.5);
       const sc = lerp(1.14, 1.0, e) * (1 + finalPulse * 0.025);
-      const y = 718 + (1 - e) * 26;
+      const y = 716 + (1 - e) * 26;
       ctx.save();
       ctx.globalAlpha = sat(wmP * 2.4);
       ctx.translate(W / 2, y);
@@ -297,15 +305,13 @@ export const s5 = {
       ctx.restore();
     }
 
-    // 2. 中文 Slogan（第 86 拍锁入）
     const tgP = sat((bt - EV.taglineLock) / 0.35);
     if (tgP > 0) {
       cinemaTitle(ctx, TAGLINE, W / 2, 818 + (1 - expoOut(tgP)) * 18, {
-        size: 58, color: PAL.ink, alpha: sat(tgP * 2.2), ls: 12, shadowAlpha: 0.55,
+        size: 58, color: PAL.ink, alpha: sat(tgP * 2.2), ls: 10, shadowAlpha: 0.55,
       });
     }
 
-    // 3. GitHub 仓库地址（第 87 拍锁入，磨砂金边胶囊）
     const rpP = sat((bt - EV.repoLock) / 0.4);
     if (rpP > 0) {
       ctx.save();
@@ -315,7 +321,7 @@ export const s5 = {
       const py = 900 + (1 - expoOut(rpP)) * 18;
       rr(ctx, px, py, pw, ph, 43);
       ctx.fillStyle = 'rgba(8, 14, 30, 0.90)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 210, 90, 0.65)'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 210, 90, 0.68)'; ctx.lineWidth = 2.5; ctx.stroke();
       text(ctx, REPO_URL, W / 2, py + ph / 2 + 2, {
         size: 46, font: FONT.mono, weight: 700, color: PAL.gold, align: 'center', base: 'middle',
       });

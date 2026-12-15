@@ -1,15 +1,15 @@
 // S4 TRUTH & DRAGON CLIMAX（56–72 拍，28.0–36.0s，Drop #2 高潮 → 34.0s Final Drop）：
-// 彻底根治滑步与僵硬飞行！
-//   1. 史蒂夫运动学：实际位移弧长严格锁死步频 (phase = dist / STEP_LEN * PI) + 瞬时速度驱动步幅 (walkAmp)，零滑步！
-//      冲刺至祭坛自然减速站稳 → 下蹲蓄力 → 真实重力抛物线跃起挥剑迎战！所有肘部 bend < 0、左臂外展 spread < 0、巨剑零穿模！
-//   2. 末影龙空气动力学飞行：3D 样条曲线盘旋掠月 → 压弯滚转俯冲 → 振翅抬头急刹！
-//      朝向 (yaw/bodyPitch) 100% 沿飞行切线速度矢量、转弯自动向心滚转 (bodyRoll)、大振幅非对称下拍振翅带升力起伏、
-//      颈首实时锁定凝视史蒂夫、高飞四肢收爪流线化 → 俯冲扑击四爪前伸张开！
+// 严格「文画错开」+ 零滑步史蒂夫 + 真空气动力学飞行末影龙：
+//   1. 56.0–59.6 拍（28.0–29.8s 文拍冲突与劈碎）：居中醒目红框「AI 写完代码就结束？/ 只看截图，不算验证！」→ 57.6 拍史蒂夫挥剑劈碎成玻璃渣 →
+//      居中绿字重击「真编译 · 启动游戏实测 / AI 亲自进服验证每一项功能」→ 59.6 拍全部清空！
+//   2. 59.6–68.8 拍（29.8–34.4s 纯享画拍 · 零文字零神秘空心圆！）：4.6 秒无遮挡满月末影龙决战！
+//      弧长锁定无滑步冲刺 + 末影龙掠月向心滚转俯冲 + 真实重力起跳 → 68.0 拍(34.0s Final Drop) 剑龙对撞顿帧！
+//   3. 68.8–71.8 拍（34.4–35.9s 文拍实机印章）：居中绿色重击印章「✓ 实机验证 PASS」+ 三枚清晰达标胶囊（真编译通过 / 真启动进服 / 实机交互达标）！
 
 import * as THREE from 'three';
 import { BP, EV } from '../timeline.js';
-import { sat, clamp, lerp, smooth, eout, ein, expoOut, backOut, decay, TAU, PAL, shake, hash1 } from '../gfx.js';
-import { cinemaTitle, bigBadge, rr } from '../ui.js';
+import { sat, clamp, lerp, smooth, eout, expoOut, backOut, decay, TAU, PAL, FONT, rgba, shake, hash1 } from '../gfx.js';
+import { cinemaTitle, kineticCard, drawCinemaScrim, rr, text, measure } from '../ui.js';
 import { makeCinemaSky, makeCinemaLights, makeStars, makeVoxelClouds, VoxelSparks, Dust, glowTexture } from '../world.js';
 import { mcBlockMaterial } from '../textures.js';
 import { createSteveRig } from '../assets3d/steve.ts';
@@ -17,25 +17,26 @@ import { attachArmor } from '../assets3d/armor.ts';
 import { createAllayRig } from '../assets3d/allay.ts';
 import { createDragonRig } from '../assets3d/dragon.ts';
 
-const SHARDS = Array.from({ length: 18 }, (_, i) => ({
-  dx: (hash1(i * 3.1 + 1) - 0.5) * 620,
-  dy: (hash1(i * 5.7 + 2) - 0.45) * 340,
-  rot: (hash1(i * 7.3 + 3) - 0.5) * 5.2,
-  w: 32 + hash1(i * 2.9 + 4) * 54,
-  h: 22 + hash1(i * 4.1 + 5) * 38,
-  ox: (hash1(i * 6.3 + 6) - 0.5) * 480,
-  oy: (hash1(i * 8.9 + 7) - 0.5) * 120,
+const W = 1920, CX = 960, CY = 520;
+
+const SHARDS = Array.from({ length: 22 }, (_, i) => ({
+  dx: (hash1(i * 3.1 + 1) - 0.5) * 860,
+  dy: (hash1(i * 5.7 + 2) - 0.45) * 440,
+  rot: (hash1(i * 7.3 + 3) - 0.5) * 6.0,
+  w: 38 + hash1(i * 2.9 + 4) * 62,
+  h: 26 + hash1(i * 4.1 + 5) * 44,
+  ox: (hash1(i * 6.3 + 6) - 0.5) * 680,
+  oy: (hash1(i * 8.9 + 7) - 0.5) * 160,
 }));
 
 const _m = new THREE.Matrix4();
 
-// 末影龙 3D 飞行样条曲线（高空掠月左→右盘旋 → 压弯向心俯冲扑向史蒂夫 → 对撞急刹拉升！）
 const DRAGON_CURVE = new THREE.CatmullRomCurve3([
-  new THREE.Vector3(-22.0, 21.5, -34.0), // 0.00 (56拍) 高空左入
-  new THREE.Vector3(-4.0,  19.0, -38.0), // 0.25 (60拍) 掠过巨型满月
-  new THREE.Vector3(14.0,  16.0, -28.0), // 0.50 (64拍) 右侧优雅压弯转入俯冲
-  new THREE.Vector3(4.2,   7.2,  -11.2), // 0.75 (68拍) Final Drop 俯冲直扑史蒂夫！
-  new THREE.Vector3(-6.5,  14.5, -18.5), // 1.00 (72拍) 急刹拉升盘旋收束
+  new THREE.Vector3(-22.0, 21.5, -34.0),
+  new THREE.Vector3(-4.0,  19.0, -38.0),
+  new THREE.Vector3(14.0,  16.0, -28.0),
+  new THREE.Vector3(4.2,   7.2,  -11.2),
+  new THREE.Vector3(-6.5,  14.5, -18.5),
 ], false, 'centripetal', 0.5);
 
 export const s4 = {
@@ -183,44 +184,39 @@ export const s4 = {
     env.scene = env.s4; env.camera = cam;
     const bt = u / BP + 56; // 56..72 拍
 
-    // 电影顿帧：第 68.0 拍对撞定格 0.20s (0.4 拍)
     const clashAge = (bt - EV.clash) * BP;
     const inFreeze = bt >= EV.clash && bt < EV.clash + 0.4;
     const animBt = inFreeze ? EV.clash : bt;
     const animT = inFreeze ? (EV.clash - 56) * BP + 28 : t;
 
     // ═══════════ 1. 史蒂夫弧长锁定步态 + 真实重力起跳迎击（彻底零滑步！） ═══════════
-    // 56.0..66.4 拍（5.2s）沿大道冲刺 14.0m (z: +9.8 → -4.2)，再用 0.6 拍下蹲蓄力 → 67.0..69.4 拍真重力抛物线跃起对撞！
-    const runDurSec = 10.4 * BP; // 5.2s
+    const runDurSec = 10.4 * BP;
     const uRun = sat((animBt - 56.0) / 10.4);
-    const fRun = smooth(uRun); // 3u^2 - 2u^3，导数 6u(1-u) 起止速度精准归 0！
+    const fRun = smooth(uRun);
     const fDeriv = 6 * uRun * (1 - uRun);
     const totalDist = 14.0;
     const distTraveled = totalDist * fRun;
-    const instSpeed = uRun < 1 ? (totalDist * fDeriv) / runDurSec : 0; // 瞬时地面速度 m/s
+    const instSpeed = uRun < 1 ? (totalDist * fDeriv) / runDurSec : 0;
 
     const sx = lerp(-1.5, -2.2, fRun);
     const sz = lerp(9.8, -4.2, fRun);
-    // 步频严格等于 位移弧长 / 单步跨距 (1.65m 对应 scale=2.05 的腿长)，100% 匹配地面绝不滑步！
     const STEP_LEN = 1.65;
     const phase = (distTraveled / STEP_LEN) * Math.PI;
     const walkAmp = smooth(sat(instSpeed / 1.8));
 
-    // 66.2..67.0 拍落地蹬蹲蓄力 → 67.0..69.6 拍真实重力抛物线跃起（68.0 拍精准到达空中最高点挥剑对撞！）
     const crouchP = bt >= 66.0 && bt < 67.0 ? Math.sin(sat((bt - 66.0) / 1.0) * Math.PI) : 0;
     let jumpY = 0;
     let inAir = false;
     if (animBt >= 67.0 && animBt < 69.6) {
       inAir = true;
-      const dtJ = (animBt - 67.0) * BP; // 0..1.3s
+      const dtJ = (animBt - 67.0) * BP;
       const T_J = 1.3;
       const G_J = 20.0;
-      const v0J = 0.5 * G_J * T_J; // 13.0 m/s → 滞空高 4.2m！
+      const v0J = 0.5 * G_J * T_J;
       jumpY = Math.max(0, v0J * dtJ - 0.5 * G_J * dtJ * dtJ);
     }
     const landSquash = bt >= 69.6 ? decay((bt - 69.6) * BP, 11) * 0.16 : 0;
 
-    // 计算腿、臂自然协调姿态（严格遵守解剖符号：肘部 bend < 0，左臂外展 spread < 0，膝盖 bend > 0！）
     let legLSwing, legLBend, legRSwing, legRBend;
     let armLSwing, armLBend, armLSpread;
     let armRSwing, armRBend, armRSpread;
@@ -243,7 +239,6 @@ export const s4 = {
       bodyLean = 0.08 + 0.20 * walkAmp + crouchP * 0.26;
       bodyBob = Math.abs(Math.cos(phase)) * 0.14 * walkAmp - crouchP * 0.22;
     } else {
-      // 空中蓄力劈斩姿态：双腿一前一后凌空微屈，左臂后拉平衡，右臂高举龙裔巨剑猛劈！
       const jFrac = sat((animBt - 67.0) / 2.6);
       legLSwing = lerp(-0.55, -0.25, jFrac); legLBend = 0.68;
       legRSwing = lerp(0.45, 0.28, jFrac); legRBend = 0.48;
@@ -256,7 +251,7 @@ export const s4 = {
       bodyBob = 0;
     }
 
-    // 第 59.0 拍疾冲挥剑劈碎「截图不算验证」
+    // 第 57.6 拍疾冲挥剑劈碎「只看截图，不算验证！」
     const cleaveAge = animBt - EV.shatter;
     if (cleaveAge >= -0.55 && cleaveAge < 0.75) {
       armRSwing = cleaveAge < 0 ? lerp(-0.35, -2.35, sat((cleaveAge + 0.55) / 0.55)) : lerp(-2.35, -0.25, eout(sat(cleaveAge / 0.25), 2.5));
@@ -274,27 +269,21 @@ export const s4 = {
     const velD = pNext.clone().sub(pPrev).divideScalar(2 * eps);
     const accD = pNext.clone().add(pPrev).sub(pNow.clone().multiplyScalar(2)).divideScalar(eps * eps);
 
-    // 100% 沿真实飞行切线速度计算偏航与俯仰（dragon.ts 头部朝 +Z）
     const horizSpd = Math.max(0.01, Math.hypot(velD.x, velD.z));
     const flightYaw = Math.atan2(velD.x, velD.z);
     const flightPitch = -Math.atan2(velD.y, horizSpd);
-
-    // 转弯向心压弯滚转角（转弯时内侧翼自然下压！）
     const turnCurv = (velD.x * accD.z - velD.z * accD.x) / (horizSpd * horizSpd + 1.0);
     const flightRoll = clamp(-turnCurv * 0.14, -0.56, 0.56);
 
-    // 扑击与急刹权重（64..68 拍加速俯冲，67.2..70.5 拍展翼抬头急刹！）
     const strikeP = smooth(sat((animBt - 63.5) / 4.2));
     const flareP = Math.sin(sat((animBt - 67.2) / 3.4) * Math.PI);
 
-    // 大振幅肌肉感非对称振翅相位 + 同步升力起伏（下拍瞬间龙身受升力微微抬升！）
     const wingPhase = (animBt - 56.0) * 3.85 + flareP * 1.4;
     const liftHeave = -Math.cos(wingPhase) * 0.58;
     const dx = pNow.x;
     const dy = pNow.y + liftHeave;
     const dz = pNow.z;
 
-    // 计算史蒂夫相对末影龙朝向的方位角，驱动颈部与龙首实时凝视追踪史蒂夫！
     const toSteveYaw = Math.atan2(sx - dx, sz - dz);
     let relYaw = toSteveYaw - flightYaw;
     while (relYaw > Math.PI) relYaw -= TAU;
@@ -317,19 +306,16 @@ export const s4 = {
       wingAmp: 1.15 + flareP * 0.25,
       wingSpread: 0.72 + flareP * 0.42,
       fold: 0.08 * (1 - flareP),
-      // 颈首灵活追盯史蒂夫 + 咆哮弧颈张颌！
       neckYaw: trackYaw * 0.62,
       headYaw: trackYaw * 0.38,
       neckPitch: lerp(-0.08, 0.22, strikeP) - flareP * 0.25,
       neckArc: 0.22 + roarP * 0.65,
       headPitch: lerp(0.06, 0.28, strikeP) - flareP * 0.12,
       jaw: 0.14 + roarP * 0.78,
-      // 尾部随压弯自然反甩平衡
       tailAmp: 0.85,
       tailYaw: -flightRoll * 1.2,
       tailLift: -finalPitch * 0.55,
       tailCurl: 0.25 + strikeP * 0.42,
-      // 四肢飞行动力学：高飞向后收爪流线化 → 俯冲扑击前伸张爪抓袭！
       legTuckFront: lerp(0.88, 0.12, strikeP),
       legTuckHind: lerp(0.94, 0.26, strikeP),
       legPaddle: lerp(0.32, 0.12, strikeP),
@@ -338,7 +324,6 @@ export const s4 = {
       glow: 1.25 + decay(clashAge, 5) * 1.5,
     }, animT);
 
-    // 史蒂夫抬头追踪俯冲中的末影龙
     const steveLookYaw = Math.atan2(dx - sx, dz - sz);
     const steveYaw = lerp(Math.PI, steveLookYaw, smooth(sat((animBt - 62.0) / 5.0)));
     steveRig.update({
@@ -370,7 +355,6 @@ export const s4 = {
     dragonLight.position.set(dx - 1.5, dy + 1.0, dz + 4.5);
     dragonLight.intensity = 70 + decay(clashAge, 5) * 150;
 
-    // 剑龙对撞冲击波
     const clashPoint = [(sx + dx) * 0.48, (3.6 + jumpY + dy) * 0.48, (sz + dz) * 0.52];
     const rp = sat(clashAge / 0.85);
     clashRing.visible = clashAge >= 0 && rp < 0.99;
@@ -389,8 +373,7 @@ export const s4 = {
       sparks.update(-1, [0, 0, 0]);
     }
 
-    // 100% 无遮挡电影运镜
-    const shShake = decay((bt - EV.shatter) * BP, 10) * 0.30 + decay(clashAge, 7) * 0.74;
+    const shShake = decay((bt - EV.shatter) * BP, 10) * 0.32 + decay(clashAge, 7) * 0.76;
     let cx, cy, cz, lx, ly, lz;
     if (bt < 60.5) {
       const f = smooth(sat((bt - 56) / 4.5));
@@ -440,9 +423,9 @@ export const s4 = {
     const cl = decay((bt - EV.clash) * BP, 7);
     return {
       mb: cl > 0.15 ? 6 : 3,
-      ca: 0.22 + sh * 0.65 + cl * 1.2,
-      zoom: sh * 0.10 + cl * 0.22,
-      flash: sh * 0.09 + cl * 0.18,
+      ca: 0.22 + sh * 0.68 + cl * 1.2,
+      zoom: sh * 0.12 + cl * 0.22,
+      flash: sh * 0.10 + cl * 0.18,
       flashCol: new THREE.Color('#e0f4ff'),
       vig: 0.24,
       exposure: 1.18 + cl * 0.10,
@@ -456,79 +439,101 @@ export const s4 = {
   draw(ctx, t, u) {
     const bt = u / BP + 56;
 
-    if (bt >= 56.2 && bt <= 62.2) {
-      const cx = 960, cy = 232;
-      if (bt < EV.shatter) {
-        const enter = expoOut(sat((bt - 56.2) / 0.35));
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(lerp(0.88, 1, enter), lerp(0.88, 1, enter));
-        rr(ctx, -350, -68, 700, 136, 24);
-        ctx.fillStyle = 'rgba(28, 8, 16, 0.90)'; ctx.fill();
-        ctx.strokeStyle = PAL.red; ctx.lineWidth = 3.5; ctx.stroke();
-        cinemaTitle(ctx, '截图不算验证', 0, 2, { size: 74, color: '#ffffff', ls: 4, shadowAlpha: 0.4 });
-        ctx.restore();
-      } else {
-        const sp = sat((bt - EV.shatter) / 0.9);
-        const aShard = 1 - sp;
-        if (aShard > 0.02) {
-          SHARDS.forEach((s) => {
-            const x = cx + s.ox + s.dx * eout(sp, 2);
-            const y = cy + s.oy + s.dy * eout(sp, 2) + sp * sp * 180;
-            ctx.save();
-            ctx.globalAlpha = aShard * 0.9;
-            ctx.translate(x, y);
-            ctx.rotate(s.rot * sp);
-            ctx.fillStyle = 'rgba(255, 82, 102, 0.42)';
-            ctx.strokeStyle = 'rgba(255, 220, 225, 0.88)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(-s.w * 0.5, -s.h * 0.4);
-            ctx.lineTo(s.w * 0.5, -s.h * 0.2);
-            ctx.lineTo(s.w * 0.3, s.h * 0.5);
-            ctx.lineTo(-s.w * 0.4, s.h * 0.3);
-            ctx.closePath();
-            ctx.fill(); ctx.stroke();
-            ctx.restore();
-          });
-        }
-        const badgeP = backOut(sat((bt - EV.shatter - 0.1) / 0.35), 1.6);
-        const fade = sat((62.0 - bt) / 0.5);
-        if (fade > 0.02) {
-          cinemaTitle(ctx, '真编译 · 真运行', cx, cy, {
-            size: 76, color: PAL.green, alpha: fade, scale: badgeP, ls: 4, strokeWidth: 4,
-          });
-        }
+    // 1. 开场文拍（56.0–59.6 拍）：居中挑战标语 → 57.6 拍被龙剑物理劈碎 → 居中绿字重击阐明真机验证！
+    if (bt >= 56.0 && bt < EV.shatter) {
+      const enter = expoOut(sat((bt - 56.0) / 0.32));
+      drawCinemaScrim(ctx, enter, { accent: PAL.red, dim: 0.64, y: CY });
+      // 顶部红字疑问 Kicker
+      const kStr = 'AI 写完代码就结束？';
+      const kw = measure(ctx, kStr, { size: 46, font: FONT.sans, weight: 900, ls: 4 }) + 64;
+      ctx.save();
+      ctx.globalAlpha = enter;
+      ctx.translate(CX, CY - 146 + (1 - enter) * 18);
+      rr(ctx, -kw / 2, -33, kw, 66, 14);
+      ctx.fillStyle = 'rgba(34, 10, 18, 0.90)'; ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.red; ctx.stroke();
+      text(ctx, kStr, 0, 2, { size: 46, font: FONT.sans, weight: 900, color: '#ff7a8a', align: 'center', base: 'middle', ls: 4 });
+      ctx.restore();
+
+      // 居中巨幅红框警示牌
+      ctx.save();
+      ctx.globalAlpha = enter;
+      ctx.translate(CX, CY + 12);
+      const sc = lerp(1.14, 1.0, backOut(sat((bt - 56.0) / 0.35), 1.4));
+      ctx.scale(sc, sc);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.6)'; ctx.shadowBlur = 32; ctx.shadowOffsetY = 12;
+      rr(ctx, -560, -86, 1120, 172, 26);
+      ctx.fillStyle = 'rgba(30, 8, 16, 0.94)'; ctx.fill();
+      ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+      ctx.strokeStyle = PAL.red; ctx.lineWidth = 4.5; ctx.stroke();
+      cinemaTitle(ctx, '只看截图，不算验证！', 0, 4, { size: 102, color: '#ffffff', ls: 4, shadowAlpha: 0.45 });
+      ctx.restore();
+    } else if (bt >= EV.shatter && bt <= EV.s4ClearAt + 0.15) {
+      // 劈碎玻璃渣飞溅特效
+      const sp = sat((bt - EV.shatter) / 0.85);
+      const aShard = 1 - sp;
+      if (aShard > 0.02) {
+        SHARDS.forEach((s) => {
+          const x = CX + s.ox + s.dx * eout(sp, 2);
+          const y = CY + s.oy + s.dy * eout(sp, 2) + sp * sp * 220;
+          ctx.save();
+          ctx.globalAlpha = aShard * 0.92;
+          ctx.translate(x, y);
+          ctx.rotate(s.rot * sp);
+          ctx.fillStyle = 'rgba(255, 82, 102, 0.45)';
+          ctx.strokeStyle = 'rgba(255, 226, 230, 0.92)';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(-s.w * 0.5, -s.h * 0.4);
+          ctx.lineTo(s.w * 0.5, -s.h * 0.2);
+          ctx.lineTo(s.w * 0.3, s.h * 0.5);
+          ctx.lineTo(-s.w * 0.4, s.h * 0.3);
+          ctx.closePath();
+          ctx.fill(); ctx.stroke();
+          ctx.restore();
+        });
       }
-    }
 
-    if (bt >= 60.5) {
-      const ox0 = 1480, oy0 = 132;
-      EV.checks.forEach((cb, i) => {
-        const done = bt >= cb;
-        const pop = done ? backOut(sat((bt - cb) / 0.3), 1.8) : 1;
-        ctx.save();
-        ctx.translate(ox0 + i * 74, oy0);
-        ctx.scale(pop, pop);
-        ctx.beginPath(); ctx.arc(0, 0, 26, 0, TAU);
-        ctx.fillStyle = done ? 'rgba(92, 230, 138, 0.34)' : 'rgba(6, 12, 26, 0.72)'; ctx.fill();
-        ctx.strokeStyle = done ? PAL.green : 'rgba(210, 226, 255, 0.38)'; ctx.lineWidth = 3; ctx.stroke();
-        if (done) {
-          ctx.strokeStyle = PAL.green; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-          ctx.beginPath(); ctx.moveTo(-10, 1); ctx.lineTo(-2, 9); ctx.lineTo(11, -8); ctx.stroke();
-        }
-        ctx.restore();
+      // 劈碎瞬间居中绿字重击点题 → 59.6 拍彻底退场把 100% 画面还给末影龙空战！
+      kineticCard(ctx, bt, {
+        from: EV.shatter + 0.06,
+        to: EV.s4ClearAt,
+        kicker: '自动编译 · 真实启动',
+        title: '进真游戏 · 实机跑测验证',
+        sub: 'AI 亲自进入我的世界验收每个功能',
+        accent: PAL.green,
+        titleColor: PAL.green,
+        subColor: PAL.ink,
+        style: 'slam',
+        dim: 0.58,
+        y: CY,
+        titleSize: 108,
+        inDur: 0.30,
+        outDur: 0.28,
       });
     }
 
-    if (bt >= EV.clash) {
-      const pe = backOut(sat((bt - EV.clash) / 0.35), 1.6);
-      const out = sat((71.8 - bt) / 0.3);
-      bigBadge(ctx, 1628, 252, '实机 PASS', {
-        size: 62, padX: 42, h: 108, borderColor: PAL.green,
-        fillColor: 'rgba(6, 22, 16, 0.90)', textColor: PAL.green,
-        alpha: out, scale: pe, radius: 22,
-      });
-    }
+    // 59.6–68.8 拍（4.6s）：100% 零文字、零右上角空心圆！纯享无滑步史蒂夫 × 真空气动力学末影龙高空决战！
+
+    // 2. 决战对撞后胜利验证印章（68.8–71.8 拍，1.5s）：居中绿色重击印章 + 三项清晰实测指标！
+    kineticCard(ctx, bt, {
+      from: EV.passFrom,
+      to: EV.passTo,
+      kicker: 'MODCRAFTING · 自动化实机验测',
+      title: '✓ 实机验证 PASS',
+      pills: [
+        { label: '真编译通过',   color: PAL.green },
+        { label: '真启动进服',   color: '#7dd3fc' },
+        { label: '实机交互达标', color: PAL.gold },
+      ],
+      accent: PAL.green,
+      titleColor: PAL.green,
+      style: 'slam',
+      dim: 0.62,
+      y: 530,
+      titleSize: 118,
+      inDur: 0.34,
+      outDur: 0.30,
+    });
   },
 };

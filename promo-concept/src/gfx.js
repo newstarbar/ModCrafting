@@ -59,13 +59,13 @@ export const rgb = (r, g, b, a = 1) => `rgba(${r | 0},${g | 0},${b | 0},${a})`;
 export const mixHex = (a, b, t) => { const A = hex(a), Bc = hex(b); return rgb(lerp(A[0], Bc[0], t), lerp(A[1], Bc[1], t), lerp(A[2], Bc[2], t)); };
 export const rgba = (h, a) => { const c = hex(h); return rgb(c[0], c[1], c[2], a); };
 
-// v12 字体体系：废除瘦圆卡通黄油体，主标题全面切换为厚重锐利思源黑体 900 + Unbounded 900
+// v14 字体体系：厚重锐利思源黑体 900 + Unbounded 900（附带系统粗黑兜底，防止任意生僻汉字漏字形）
 export const FONT = {
-  display: 'MCSans', // 思源黑体 900 Heavy：电影级中文大标题
-  sans: 'MCSans',    // 思源黑体
-  wide: 'MCWide',    // Unbounded：数字 / 英文巨字标题
-  mono: 'MCMono',    // JetBrains Mono：仓库地址 / 精确技术标注
-  pixel: 'MCPixel',  // Silkscreen：像素点缀
+  display: 'MCSans, "Microsoft YaHei", "PingFang SC", sans-serif',
+  sans: 'MCSans, "Microsoft YaHei", "PingFang SC", sans-serif',
+  wide: 'MCWide, MCSans, "Microsoft YaHei", sans-serif',
+  mono: 'MCMono, Consolas, monospace',
+  pixel: 'MCPixel, MCSans, sans-serif',
 };
 
 export const PAL = {

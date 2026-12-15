@@ -1,6 +1,9 @@
-// ModCrafting 概念宣传片 v13（44.000s 16:9 电影标杆精修版）—— 画面与配乐共用的唯一时间表。
+// ModCrafting 概念宣传片 v14（44.000s 16:9 文画错开·吸睛动效精修版）—— 画面与配乐共用的唯一时间表。
 // 严格锁死 Split_Second_Torque.mp3：120.000 BPM × 22 小节 = 88 拍 = 44.000 s = 2640 帧 @ 60fps。
-// v13 极速开场（S0 仅 2.0s 瞬间抓人）→ 第一人称转第三人称重力俯冲重锤 → 零穿模龙甲 → 实景三生态版本群岛 → 无滑步真物理末影龙决战！
+// v14 核心升级：
+//   1. 黄金 2 秒开屏即 3D 蓄能风弹重锤 + 清晰定位大字 + 回车能量直灌重锤穿越风弹传送门，零断层衔接 S1！
+//   2. 彻底修正 S1 重力公式 (H0 - v0*dt - 0.5*g*dt^2)，消除 2–3s 高空停顿，3.0s(6拍)极速首砸 → 丝滑 1st→3rd 人称 → 6.0s(12拍)暴扣成林！
+//   3. 全片严格执行「文拍（0.85–1.1s 居中吸睛动效字卡，一眼看懂）↔ 画拍（纯享无字 3D 高光演出）」交替节奏，文字与画面彻底错开不打架！
 
 export const BPM = 120;
 export const BP = 60 / BPM; // 一拍 0.500 s
@@ -25,12 +28,12 @@ export function accelRange(b0, b1, n, p = 2.0, m = 0.28) {
 }
 
 export const SECTIONS = [
-  { id: 'spark',   name: 'SPARK',   cn: '极速开场', from: 0,  to: 4  }, // 0.0–2.0s  黄金2秒破幕入场！
-  { id: 'strike',  name: 'STRIKE',  cn: '风弹重锤', from: 4,  to: 20 }, // 2.0–10.0s 1st→3rd人称重力俯冲砸出世界
-  { id: 'forge',   name: 'FORGE',   cn: '工坊锻造', from: 20, to: 44 }, // 10.0–22.0s Drop #1 四连零重复演化
-  { id: 'matrix',  name: 'MATRIX',  cn: '多版本',   from: 44, to: 56 }, // 22.0–28.0s Drop #2 真实三生态群岛飞跃
-  { id: 'truth',   name: 'TRUTH',   cn: '实机决战', from: 56, to: 72 }, // 28.0–36.0s 满月森林 × 真实飞行末影龙 × PASS
-  { id: 'finale',  name: 'FINALE',  cn: '宿主定版', from: 72, to: 88 }, // 36.0–44.0s 26+ AI 宿主 → 一锤定版
+  { id: 'spark',   name: 'SPARK',   cn: '高能开场', from: 0,  to: 4  }, // 0.0–2.0s  3D 蓄能重锤 + 清晰钩子 → 穿门直入 S1
+  { id: 'strike',  name: 'STRIKE',  cn: '风弹重锤', from: 4,  to: 20 }, // 2.0–10.0s 零停顿真重力 1st→3rd 暴扣 + 音乐呼吸居中点题
+  { id: 'forge',   name: 'FORGE',   cn: '工坊锻造', from: 20, to: 44 }, // 10.0–22.0s 四连「0.9s 居中动效开题 → 2.1s 纯享 3D」
+  { id: 'matrix',  name: 'MATRIX',  cn: '多版本',   from: 44, to: 56 }, // 22.0–28.0s 居中开题 → 纯享三生态岛航拍 → 30目标定标
+  { id: 'truth',   name: 'TRUTH',   cn: '实机决战', from: 56, to: 72 }, // 28.0–36.0s 劈碎伪验证 → 纯享末影龙决战 → 实机 PASS 印章
+  { id: 'finale',  name: 'FINALE',  cn: '宿主定版', from: 72, to: 88 }, // 36.0–44.0s 居中开题 → 26宿主矩阵 → 40.0s 一锤定版 Logo
 ];
 
 export const sectionAt = (beat) => SECTIONS.find((s) => beat >= s.from && beat < s.to) || SECTIONS[SECTIONS.length - 1];
@@ -40,37 +43,46 @@ export const VERSIONS = ['1.20.1', '1.20.4', '1.20.6', '1.21.1', '1.21.4', '1.21
 export const LOADERS = ['Fabric', 'NeoForge', 'Forge'];
 export const FLAGSHIP_HOSTS = ['Claude Code', 'Cursor', 'Codex', 'Gemini CLI'];
 export const REPO_URL = 'github.com/newstarbar/ModCrafting';
-export const TAGLINE = '一句话，造一个世界';
+export const TAGLINE = '一句话，让 AI 造一个我的世界';
 
-// ───────────────────────── 精确 88 拍事件表（全部与原曲鼓点毫秒对齐） ─────────────────────────
+// ───────────────────────── 精确 88 拍事件表（全部与原曲鼓点/能量呼吸毫秒对齐） ─────────────────────────
 export const EV = {
-  // S0 SPARK（0–4 拍，0.0–2.0s：极速黄金 2 秒钩子！）
-  type: accelRange(0.08, 2.35, [...PROMPT_TEXT].length, 1.7, 0.35),
-  send: 2.65,      // 1.325s 极速回车！
-  crack: 2.90,     // 1.45s 瞬间撕裂暗幕直冲 S1 晴空！
+  // S0 SPARK（0–4 拍，0.0–2.0s：开屏即 3D 风弹重锤蓄能 + 极速打字 → 1.375s 回车穿越风弹传送门！）
+  type: accelRange(0.18, 2.45, [...PROMPT_TEXT].length, 1.65, 0.35),
+  send: 2.75,      // 1.375s 回车：输入能量化作金流直灌 3D 重锤！
+  portal: 2.95,    // 1.475s 相机全速穿过风弹旋涡传送门，带初速度冲入 S1 晴空！
 
-  // S1 STRIKE（4–20 拍，2.0–10.0s：第一人称重力俯冲 → 砸地风弹弹起 → 丝滑切第三人称终极暴扣！）
-  slam1: 8.0,      // 4.0s 第一人称重力俯冲首砸！
-  apex: 11.0,      // 5.5s 弹射至最高点滞空悬停（此时已完全切至第三人称全景！）
-  slam2: 14.0,     // 7.0s 真重力加速度终极第二砸，绿意森林爆发！
-  dive: 16.5,      // 8.25–10.0s 镜头俯冲切入 S2 暖金工坊
+  // S1 STRIKE（4–20 拍，2.0–10.0s：零停顿 1.0s 第一人称加速俯冲 → 6拍首砸 → 1st→3rd 抛物线 → 12拍暴扣成林 → 15.6–19.2 音乐呼吸居中点题！）
+  slam1: 6.0,      // 3.0s 第一人称真重力加速首砸！（彻底消灭 2–3s 空档！）
+  apex: 9.0,       // 4.5s 弹射最高点（已完全丝滑拉远为第三人称英雄视角！）
+  slam2: 12.0,     // 6.0s Bar 4 重音拍第三人称终极暴扣，森林与瀑布全岛绽放！
+  s1TitleFrom: 15.6, // 7.8s 音乐能量自然回落呼吸处：居中吸睛大字点题！
+  s1TitleTo: 19.2,   // 9.6s 干脆退场，让路俯冲切入 Drop #1！
+  dive: 18.6,      // 9.3–10.0s 极速俯冲切入 S2 工坊
 
-  // S2 FORGE（20–44 拍，10.0–22.0s，Drop #1：4 × 6 拍）
-  forgeSegs: [20, 26, 32, 38], // 画贴图 / 配配方 / 建工坊 / 锻龙甲
-  armorHits: [38.5, 39.5, 40.5, 41.5, 42.5], // 靴 / 腿 / 胸 / 盔 / 拔剑展锋
+  // S2 FORGE（20–44 拍，10.0–22.0s，Drop #1：4 × 6 拍，每段严格「0.9s 文拍开题 → 2.1s 纯享 3D」）
+  forgeSegs: [20, 26, 32, 38],
+  forgeAnvil: 30.0, // 15.0s Seg 1 铁砧锻出风弹重锤（精准踩半小节强拍！）
+  armorHits: [40.0, 40.7, 41.4, 42.1, 42.8], // Seg 3 纯享画拍内 5 连龙甲着装 + 拔剑展锋！
 
-  // S3 MULTI-VERSION REALMS（44–56 拍，22.0–28.0s，Drop #2 前半：3 座真实 MC 生态群岛）
-  realms: [44, 48, 52],
-  matrixPeak: 54.0,
+  // S3 MULTI-VERSION REALMS（44–56 拍，22.0–28.0s：44–46.4 居中开题 → 46.4–53.6 纯享三岛航拍 → 53.6–55.8 30目标定标）
+  s3IntroFrom: 44.0,
+  s3IntroTo: 46.4,
+  s3OutroFrom: 53.6,
+  s3OutroTo: 55.8,
 
-  // S4 TRUTH & DRAGON（56–72 拍，28.0–36.0s，无滑步史蒂夫 × 真空气动力学飞行末影龙 × 34.0s Final Drop）
-  shatter: 59.0,   // 29.5s 疾冲劈碎「截图不算验证」
-  checks: [61.0, 63.0, 65.0, 67.0, 68.0],
-  clash: 68.0,     // 34.0s Final Drop 剑龙对撞顿帧 + 实机 PASS！
+  // S4 TRUTH & DRAGON（56–72 拍，28.0–36.0s：56–59.6 劈碎「只看截图不算验证」→ 59.6–68.8 零文字纯享末影龙决战 → 68.8–71.8 实机验证 PASS 印章）
+  shatter: 57.6,   // 28.8s 史蒂夫一剑劈碎红框挑战标语！
+  s4ClearAt: 59.6, // 29.8s 全部文字退场，100% 纯享末影龙空战！（精准踩 60 拍音乐爆点！）
+  clash: 68.0,     // 34.0s Final Drop 剑龙对撞顿帧！
+  passFrom: 68.8,  // 34.4s 对撞绽放后弹出居中绿色「✓ 实机验证 PASS」清晰印章！
+  passTo: 71.8,
 
-  // S5 HOSTS & FINALE（72–88 拍，36.0–44.0s）
-  hostBadges: [73.0, 74.5, 76.0, 77.5],
-  hostConverge: 78.5,
+  // S5 HOSTS & FINALE（72–88 拍，36.0–44.0s：72–74.2 居中开题 → 74.2–79.6 26宿主石碑+4旗舰 → 80.0 一锤定版官方 Logo）
+  s5IntroFrom: 72.0,
+  s5IntroTo: 74.2,
+  hostBadges: [74.4, 75.3, 76.2, 77.1],
+  hostConverge: 78.6,
   logoSlam: 80.0,  // 40.0s 重锤砸出官方 3D Logo（对齐原曲自带鼓掌尾奏起点！）
   wordmarkLock: 81.0,
   taglineLock: 82.0,
