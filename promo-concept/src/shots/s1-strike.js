@@ -1,26 +1,81 @@
 // S1 STRIKE & WORLD（4–20 拍，2.0–10.0s）：
-// 彻底消灭 2–3s 空档与停顿 + 真重力加速度 + 无缝衔接 S0 传送门 + 文画彻底错开！
-//   - 4.0–6.0 拍（2.0–3.0s，纯享 3D 零文字）：直接承接 S0 穿门下坠初速 (v0 = -6 m/s, g = 24 m/s², 高度 18m → 0m 真加速！)，
-//     开帧即近距离锁定发光星辉祭坛光柱 + 满屏高速风流隧道 + 右下角 MC 第一人称风弹重锤 → 第 6 拍(3.0s) 雷霆首砸！
-//   - 6.0–12.0 拍（3.0–6.0s，纯享 3D 零文字）：风弹气柱喷发 → 真重力抛物线高跃，丝滑拉远切第三人称全身史蒂夫（重锤死锁右手）→
-//     第 9 拍云端滞空蓄力 → 加速猛砸 → 第 12 拍(6.0s Bar4 重拍) 终极第二砸！
-//   - 12.0–15.6 拍（6.0–7.8s，纯享 3D 零文字）：冲击波席卷全岛，瀑布飞泻、星辉晶簇涌出、橡树森海瞬间绽放！
-//   - 15.6–19.2 拍（7.8–9.6s，文拍 · 精准对齐原曲呼吸处！）：画面转柔和缓推暗幕，居中吸睛动效大字「一句话 · 造出可玩模组 / 武器·贴图·配方·建筑·装备 全链生成」瞬间点透全局！
+// v15 升级：
+//   1. 新增 6 座环绕远景晴空浮空群岛 + 悬崖瀑布与橡树，彻底消除主岛四周空荡蓝天虚空感！
+//   2. 连续角标锚定 + 居中破题滑行归位：
+//      - 4.2–14.2 拍（俯冲→双连砸地）：左上角轻巧承接「星辉风弹重锤」，右上角同步提示「第一人称实装俯冲 → 风弹连击 · 地形重塑」，边缘饱满且 0% 遮挡中心动作！
+//      - 14.4–19.7 拍（成林大景）：仅 1 行简明大字「一句话 · 造出可玩模组」在中央轻暗幕破题 0.7s → 丝滑滑行归位左上角，右上角呼应「武器·贴图·配方·建筑·装备」，零抽离感！
 
 import * as THREE from 'three';
 import { BP, EV } from '../timeline.js';
-import { sat, lerp, eout, ein, decay, TAU, PAL, shake, hash1 } from '../gfx.js';
-import { kineticCard } from '../ui.js';
+import { sat, lerp, eout, ein, expoOut, decay, TAU, PAL, shake, hash1 } from '../gfx.js';
+import { kineticAnchor, cornerPill, cinemaFrameTicks } from '../ui.js';
 import { makeCinemaSky, makeCinemaLights, makeVoxelClouds, VoxelSparks, Dust, WarpLines } from '../world.js';
 import { buildWindMace } from '../vox.js';
 import { mcBlockMaterial } from '../textures.js';
 import { Island } from '../island.js';
 import { createSteveRig } from '../assets3d/steve.ts';
 
-// 真正向下的自由落体加速运动学（y = H0 - v0*dt - 0.5*g*dt^2，彻底修复此前反向减速 bug！）
 const V0_FALL1 = 6.0;
-const G_FALL1 = 24.0; // T1 = 1.0s → H0 = 6*1 + 0.5*24*1 = 18.0m，落地速度 -30 m/s！
+const G_FALL1 = 24.0;
 const G_ARC2 = 16.0;
+const _m = new THREE.Matrix4();
+
+function addDistantArchipelago(scene) {
+  const boxGeo = new THREE.BoxGeometry(2.0, 2.0, 2.0);
+  const grass = [], dirt = [], stone = [], log = [], leaf = [], water = [];
+
+  const specs = [
+    { x: -46, y: -4,  z: -32, rx: 5, rz: 4, tree: true,  fall: true,  seed: 11 },
+    { x:  48, y: -2,  z: -28, rx: 6, rz: 5, tree: true,  fall: true,  seed: 23 },
+    { x: -38, y:  5,  z: -62, rx: 7, rz: 5, tree: true,  fall: false, seed: 37 },
+    { x:  36, y:  7,  z: -68, rx: 6, rz: 5, tree: true,  fall: true,  seed: 41 },
+    { x: -58, y: -8,  z:  10, rx: 5, rz: 4, tree: true,  fall: false, seed: 53 },
+    { x:  56, y: -6,  z:  14, rx: 5, rz: 5, tree: true,  fall: false, seed: 67 },
+    { x:   0, y: 10,  z: -86, rx: 9, rz: 6, tree: true,  fall: true,  seed: 79 },
+  ];
+
+  for (const sp of specs) {
+    for (let ix = -sp.rx; ix <= sp.rx; ix++) {
+      for (let iz = -sp.rz; iz <= sp.rz; iz++) {
+        const d = Math.hypot(ix / sp.rx, iz / sp.rz);
+        if (d > 1.0 + (hash1(ix * 5 + iz * 13 + sp.seed) - 0.5) * 0.25) continue;
+        const h = d < 0.55 && hash1(ix * 7 + iz * 3 + sp.seed) > 0.5 ? 1 : 0;
+        const dep = Math.max(1, Math.round((1.05 - d) * 3.5));
+        const wx = sp.x + ix * 2, wy = sp.y + h * 2, wz = sp.z + iz * 2;
+        grass.push([wx, wy, wz]);
+        for (let dy = 1; dy <= dep; dy++) {
+          (dy === 1 ? dirt : stone).push([wx, wy - dy * 2, wz]);
+        }
+      }
+    }
+    if (sp.tree) {
+      for (let ty = 1; ty <= 2; ty++) log.push([sp.x, sp.y + ty * 2, sp.z]);
+      for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+        if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+        leaf.push([sp.x + dx * 2, sp.y + 6, sp.z + dz * 2]);
+      }
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        leaf.push([sp.x + dx * 2, sp.y + 8, sp.z + dz * 2]);
+      }
+    }
+    if (sp.fall) {
+      for (let fy = 0; fy >= -8; fy--) water.push([sp.x + 2, sp.y + fy * 2, sp.z + sp.rz * 2]);
+    }
+  }
+
+  const pushIm = (coords, mat) => {
+    if (!coords.length) return;
+    const im = new THREE.InstancedMesh(boxGeo, mat, coords.length);
+    coords.forEach(([x, y, z], i) => { _m.makeTranslation(x, y, z); im.setMatrixAt(i, _m); });
+    scene.add(im);
+  };
+  pushIm(grass, mcBlockMaterial('grass', { roughness: 0.9 }));
+  pushIm(dirt, mcBlockMaterial('dirt', { roughness: 0.92 }));
+  pushIm(stone, mcBlockMaterial('cobble', { roughness: 0.9 }));
+  pushIm(log, mcBlockMaterial('oak_log'));
+  pushIm(leaf, mcBlockMaterial('leaves'));
+  pushIm(water, mcBlockMaterial('water', { emissiveIntensity: 0.22, transparent: true, opacity: 0.85 }));
+}
 
 export const s1 = {
   id: 's1', from: 4, to: 20,
@@ -28,13 +83,13 @@ export const s1 = {
     const scene = new THREE.Scene();
     const sky = makeCinemaSky('day');
     scene.add(sky);
-    scene.fog = new THREE.FogExp2(sky.userData.fogColor, 0.0030);
+    scene.fog = new THREE.FogExp2(sky.userData.fogColor, 0.0026);
 
     const cam = new THREE.PerspectiveCamera(62, 16 / 9, 0.08, 2000);
     scene.add(cam);
 
     const clouds = makeVoxelClouds({
-      count: 26, y: 40, spread: 240, zMin: -210, zMax: 40,
+      count: 32, y: 38, spread: 260, zMin: -220, zMax: 50,
       color: '#ffffff', emissive: '#e6f3ff', emissiveIntensity: 0.22, opacity: 0.94, seed: 21,
     });
     scene.add(clouds);
@@ -45,6 +100,9 @@ export const s1 = {
     const flash = new THREE.PointLight('#7dd3fc', 0, 130, 1.3);
     flash.position.set(0, 12, 8);
     scene.add(flash);
+
+    // 远景晴空浮空群岛群，填满天际线景深！
+    addDistantArchipelago(scene);
 
     const island = new Island({ size: 26, seed: 3 });
     island.update(1);
@@ -70,7 +128,6 @@ export const s1 = {
     altar.position.set(0, altarY, 0);
     scene.add(altar);
 
-    // ── 第一人称俯冲视觉锚点：从祭坛冲天而起的青金目标能量光柱 + 3 道迎面穿过的风弹气环！ ──
     const beamMat = new THREE.MeshBasicMaterial({ color: '#66e0ff', transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     const targetBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 1.6, 36, 16, 1, true), beamMat);
     targetBeam.position.set(0, altarY + 19.5, 0);
@@ -86,7 +143,7 @@ export const s1 = {
       tunnelRings.push({ mesh: tr, mat: tm, baseY: altarY + 4.5 + i * 5.2 });
     }
 
-    // ── 第一人称 Viewmodel（右下角 MC 右手握紧星辉风弹重锤） ──
+    // ── 第一人称 Viewmodel ──
     const fpRig = new THREE.Group();
     const fpSkinMat = new THREE.MeshStandardMaterial({ color: '#d49a6a', roughness: 0.85 });
     const fpSleeveMat = new THREE.MeshStandardMaterial({ color: '#14b8a6', roughness: 0.88 });
@@ -106,7 +163,7 @@ export const s1 = {
     fpRig.add(fpArm);
     cam.add(fpRig);
 
-    // ── 第三人称全身史蒂夫 + 风弹重锤直接锁在 armR.grip 右手拳心 ──
+    // ── 第三人称全身史蒂夫 + 风弹重锤锁在右手 ──
     const steveRig = createSteveRig();
     steveRig.pickaxe.visible = false;
     steveRig.shadow.visible = false;
@@ -128,7 +185,6 @@ export const s1 = {
     ringB.rotation.x = Math.PI / 2;
     scene.add(ringB);
 
-    // 风弹弹射垂直喷流气柱（首砸弹起瞬间清晰呈现风弹推力！）
     const burstMat = new THREE.MeshBasicMaterial({ color: '#7ce8ff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     const windBurstCol = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.8, 12, 16, 1, true), burstMat);
     scene.add(windBurstCol);
@@ -161,7 +217,7 @@ export const s1 = {
       ringA, ringMatA, ringB, ringMatB, windStreaks, sparks, dust, lights,
     } = S;
     env.scene = env.s1; env.camera = cam;
-    const bt = u / BP + 4; // 4..20 拍
+    const bt = u / BP + 4;
 
     const hit1Age = (bt - EV.slam1) * BP;
     const hit2Age = (bt - EV.slam2) * BP;
@@ -181,7 +237,6 @@ export const s1 = {
     const groundY = altarY + 1.8 - hitP * 0.52;
     altar.position.y = altarY - hitP * 0.52;
 
-    // ── 真正向下的自由落体加速 + 真实风弹抛物线运动学 ──
     let steveY = groundY;
     let vy = 0;
     let squash = 1.0;
@@ -193,12 +248,11 @@ export const s1 = {
     let headPitch = 0.0;
 
     if (bt < EV.slam1) {
-      // 4.0..6.0 拍（2.0..3.0s，恰好 1.00s！）：y(dt) = H0 - v0*dt - 0.5*g*dt^2，越来越快俯冲直砸！
-      const T1 = (EV.slam1 - 4.0) * BP; // 1.00s
+      const T1 = (EV.slam1 - 4.0) * BP;
       const dt = Math.max(0, (bt - 4.0) * BP);
-      const H0 = V0_FALL1 * T1 + 0.5 * G_FALL1 * T1 * T1; // 18.0m
+      const H0 = V0_FALL1 * T1 + 0.5 * G_FALL1 * T1 * T1;
       steveY = groundY + Math.max(0, H0 - V0_FALL1 * dt - 0.5 * G_FALL1 * dt * dt);
-      vy = -(V0_FALL1 + G_FALL1 * dt); // -6 m/s → -30 m/s 真加速！
+      vy = -(V0_FALL1 + G_FALL1 * dt);
     } else if (bt < EV.slam2) {
       const hold = 0.11;
       const dtRaw = (bt - EV.slam1) * BP;
@@ -211,9 +265,9 @@ export const s1 = {
         legLSwing = -0.35; legLBend = 0.65;
         legRSwing = 0.35; legRBend = 0.65;
       } else {
-        const T2 = (EV.slam2 - EV.slam1) * BP - hold; // 2.89s
+        const T2 = (EV.slam2 - EV.slam1) * BP - hold;
         const dt = dtRaw - hold;
-        const v0 = 0.5 * G_ARC2 * T2; // 23.12 m/s → 峰值 16.7m
+        const v0 = 0.5 * G_ARC2 * T2;
         steveY = groundY + Math.max(0, v0 * dt - 0.5 * G_ARC2 * dt * dt);
         vy = v0 - G_ARC2 * dt;
 
@@ -261,7 +315,6 @@ export const s1 = {
       headPitch = lerp(0.32, -0.06, post);
     }
 
-    // 第一人称俯冲目标光柱与穿行风环（仅在首砸前高能引导视线！）
     const preSlamA = 1 - sat((bt - EV.slam1 + 0.1) / 0.35);
     targetBeam.visible = preSlamA > 0.01;
     beamMat.opacity = preSlamA * (0.28 + sat((bt - 4.0) / 2.0) * 0.24);
@@ -276,7 +329,6 @@ export const s1 = {
       mat.opacity = preSlamA * (0.35 + nearBoost * 0.55);
     });
 
-    // 首砸瞬间风弹喷流气柱（克制透明度，不糊住史蒂夫本体！）
     const burstP = sat(hit1Age / 0.50);
     windBurstCol.visible = hit1Age >= 0 && burstP < 0.99;
     windBurstCol.position.set(0, groundY + 3.2 + burstP * 3.0, -0.5);
@@ -284,14 +336,13 @@ export const s1 = {
     windBurstCol.rotation.y = t * 8.0;
     burstMat.opacity = (1 - burstP) * 0.36;
 
-    // ── 第一人称 (4..6.0 拍) → 首砸闪光瞬间无缝切出 9.5m 英雄第三人称视角并继续拉远（100% 杜绝锤头贴脸！） ──
     const inFP = bt < EV.slam1;
     const pullOut = inFP ? 0 : 1;
     fpRig.visible = inFP;
     steveRig.root.visible = !inFP;
 
     if (inFP) {
-      const fallP = sat((bt - 4.0) / 2.0); // 0→1 over 1.0s
+      const fallP = sat((bt - 4.0) / 2.0);
       const strikeDown = ein(sat((bt - 5.45) / 0.55), 2.4);
       fpArm.position.set(
         0.52 - strikeDown * 0.16 + Math.sin(t * 11) * 0.012,
@@ -324,11 +375,9 @@ export const s1 = {
     mace.userData.vortexA.rotation.z = t * (5.5 + sat(-vy / 18) * 8.5);
     mace.userData.vortexB.rotation.z = -t * (7.2 + sat(-vy / 18) * 10.5);
 
-    // 第一人称机位：干净俯视脚下飞速迫近的星辉祭坛
     const fpCamPos = new THREE.Vector3(0.0, steveY + 2.6, 2.5);
     const fpLookAt = new THREE.Vector3(0.0, groundY + 0.5, 0.0);
 
-    // 第三人称英雄机位（首砸瞬间从左前 9.5m 清晰展示砸地蹲压与风弹喷射 → 拉远至 13.5m 仰拍云端持锤 → Slam2 拉远展露整座绿意浮空岛！）
     const launchPull = eout(sat((bt - EV.slam1) / 2.2), 2.0);
     const wide = eout(sat((bt - EV.slam2) / 2.4), 2.1);
     const diveOut = ein(sat((bt - EV.dive) / 1.4), 2.2);
@@ -360,7 +409,6 @@ export const s1 = {
     cam.lookAt(lookTarget);
     cam.updateProjectionMatrix();
 
-    // 迎面风流线：第 0 帧(2.0s) 就已全速开启（承接 S0 穿门速度，彻底消除冷清停顿感！）
     const windGain = inFP ? (0.68 + fallSpeedNorm * 0.32) : sat((-vy - 5) / 20) * 0.85;
     windStreaks.lines.visible = windGain > 0.02;
     if (windStreaks.lines.visible) {
@@ -430,22 +478,36 @@ export const s1 = {
 
   draw(ctx, t, u) {
     const bt = u / BP + 4;
-    // 4.0–15.6 拍（2.0–7.8s）：100% 零文字！让观众沉浸看完第一人称俯冲 → 弹射切第三人称 → 暴扣成林！
-    // 15.6–19.2 拍（7.8–9.6s）：精准踩原曲自然呼吸，居中吸睛动效大字彻底点明产品价值，绝不与砸地特效抢视线！
-    kineticCard(ctx, bt, {
+
+    // 1. 动作段（4.2–14.3 拍）：精致对称双角标紧扣 S0 提示词，绝不遮挡中心高空俯冲与暴扣，也绝不让画面四周显得空荡！
+    if (bt >= 4.2 && bt < EV.s1TitleFrom + 0.1) {
+      const aIn = expoOut(sat((bt - 4.2) / 0.35));
+      const aOut = sat((EV.s1TitleFrom + 0.1 - bt) / 0.3);
+      const a = Math.min(aIn, aOut);
+      cinemaFrameTicks(ctx, 0.28 * a, '#ffffff');
+      cornerPill(ctx, '实装武器 · 星辉风弹重锤', 62, 96, {
+        align: 'left', accent: PAL.gold, alpha: a, size: 42,
+      });
+      const stageTag = bt < EV.slam1 ? '第一人称 · 俯冲蓄力' : bt < EV.slam2 ? '风弹腾空 · 蓄力暴扣' : '冲击波 · 重塑生态';
+      const stageCol = bt < EV.slam1 ? '#66e0ff' : bt < EV.slam2 ? PAL.gold : PAL.green;
+      cornerPill(ctx, stageTag, 1920 - 62, 96, {
+        align: 'right', accent: stageCol, alpha: a, size: 42,
+      });
+    }
+
+    // 2. 成林全景段（14.4–19.7 拍）：1 行大字居中破题 0.7s → 丝滑归位左上角，右上角亮出全链能力标签！
+    kineticAnchor(ctx, bt, {
       from: EV.s1TitleFrom,
+      dockAt: EV.s1TitleDock,
+      dockDur: 0.56,
       to: EV.s1TitleTo,
-      kicker: 'MODCRAFTING · AI 自动开发',
       title: '一句话 · 造出可玩模组',
-      sub: '武器 · 贴图 · 配方 · 建筑 · 装备 全链生成',
       accent: PAL.gold,
-      titleColor: PAL.ink,
-      subColor: PAL.gold,
-      style: 'slash',
-      dim: 0.62,
-      titleSize: 116,
-      inDur: 0.38,
-      outDur: 0.32,
+      cornerTag: '武器 · 贴图 · 配方 · 建筑 · 装备',
+      cornerColor: '#7dd3fc',
+      dim: 0.34,
+      baseSize: 108,
+      dockScale: 0.46,
     });
   },
 };

@@ -1,23 +1,23 @@
 // S5 HOSTS & CLEAN FINALE（72–88 拍，36.0–44.0s，Final Surge + 原曲自带鼓掌定版尾奏）：
-// 严格「文画错开」终章收束：
-//   1. 72.0–74.2 拍（36.0–37.1s 文拍）：居中动效大字「开放 MCP 协议 · 47 项工具 / 接入你正在用的 AI 助手 / 26+ 主流开发工具一键即用」！
-//   2. 74.2–79.8 拍（37.1–39.9s 画拍）：26 座黑曜石金边石碑逐一点亮汇聚核心 + 4 枚旗舰宿主大徽章（Claude Code / Cursor / Codex / Gemini CLI）对称亮牌！
-//   3. 80.0–88.0 拍（40.0–44.0s 一锤定版）：40.0s 风弹重锤凌空砸出官方 3D Logo，踩原曲自带鼓掌切分拍锁定 MODCRAFTING + 一句话，让 AI 造一个我的世界 + GitHub 仓库！
+// v15 升级：
+//   1. 72.0–79.4 拍：1 行大字「接入你的 AI 编程助手」居中破题 (0.7s) → 丝滑归位左上角，右上角亮出「开放 MCP · 47 项工具」，
+//      同时 26 座黑曜石金边石碑逐一点亮、4 枚旗舰宿主徽章对称落位、底部浮现「26+ 主流开发工具一键兼容」，全帧饱满无虚空！
+//   2. 80.0–88.0 拍：40.0s 风弹重锤凌空砸出官方 3D Logo，踩原曲自带鼓掌拍锁定 MODCRAFTING + 一句话，让 AI 造一个我的世界 + GitHub 仓库！
 
 import * as THREE from 'three';
 import { BP, EV, FLAGSHIP_HOSTS, TAGLINE, REPO_URL } from '../timeline.js';
 import { sat, lerp, eout, ein, expoOut, backOut, decay, TAU, PAL, FONT, shake, hash1 } from '../gfx.js';
-import { cinemaTitle, bigBadge, kineticCard, text, rr } from '../ui.js';
+import { cinemaTitle, bigBadge, kineticAnchor, text, rr } from '../ui.js';
 import { makeCinemaSky, makeCinemaLights, makeStars, makeSpotlightStage, VoxelSparks, Dust, glowTexture } from '../world.js';
 import { buildWindMace, buildLogo } from '../vox.js';
 import { mcBlockMaterial } from '../textures.js';
 
 const W = 1920, H = 1080;
 const BADGE_POS = [
-  { x: 310,  y: 340, col: PAL.gold },
-  { x: 1610, y: 340, col: '#7dd3fc' },
-  { x: 310,  y: 680, col: PAL.green },
-  { x: 1610, y: 680, col: '#d8b4fe' },
+  { x: 310,  y: 350, col: PAL.gold },
+  { x: 1610, y: 350, col: '#7dd3fc' },
+  { x: 310,  y: 670, col: PAL.green },
+  { x: 1610, y: 670, col: '#d8b4fe' },
 ];
 
 export const s5 = {
@@ -91,8 +91,7 @@ export const s5 = {
       mg.add(body, topTrim, midTrim);
       mg.position.copy(pos);
       mg.lookAt(0, y, 0);
-      // 文拍 74.2 退场后依次从内向外高速点亮全部 26 座石碑！
-      mg.userData = { topTrim, midTrim, offMat: matTrimOff, litMat: trimLitMats[i % 4], actBt: 74.15 + i * 0.145, home: pos.clone() };
+      mg.userData = { topTrim, midTrim, offMat: matTrimOff, litMat: trimLitMats[i % 4], actBt: 73.2 + i * 0.17, home: pos.clone() };
       hostGroup.add(mg);
       monoliths.push(mg);
 
@@ -243,27 +242,24 @@ export const s5 = {
   draw(ctx, t, u) {
     const bt = u / BP + 72;
 
-    // 1. 开题文拍（72.0–74.2 拍，1.1s）：先一眼看懂什么是「MCP + 26+ AI 助手接入」，再放开 3D 宿主矩阵！
     if (bt < EV.logoSlam) {
-      kineticCard(ctx, bt, {
-        from: EV.s5IntroFrom,
-        to: EV.s5IntroTo,
-        kicker: '开放 MCP 协议 · 47 项专业工具',
-        title: '接入你正在用的 AI 助手',
-        sub: '26+ 主流开发工具一键即用',
+      // 1. 1 行大字居中破题 (72.0..73.4拍) → 丝滑归位左上角，右上角呼应「开放 MCP · 47 项工具」！
+      kineticAnchor(ctx, bt, {
+        from: EV.s5TitleFrom,
+        dockAt: EV.s5TitleDock,
+        dockDur: 0.56,
+        to: EV.s5TitleTo,
+        title: '接入你的 AI 编程助手',
         accent: '#7dd3fc',
-        titleColor: PAL.ink,
-        subColor: PAL.gold,
-        style: 'slash',
-        dim: 0.66,
-        titleSize: 108,
-        inDur: 0.34,
-        outDur: 0.28,
+        cornerTag: '开放 MCP · 47 项专业工具',
+        cornerColor: PAL.gold,
+        dim: 0.32,
+        baseSize: 104,
+        dockScale: 0.46,
       });
 
-      // 2. 画拍（74.2–79.8 拍）：26 石碑点亮的同时，4 枚旗舰 AI 助手徽章依次落位左右空域（绝不遮挡中央核心！）
       const out = 1 - ein(sat((bt - EV.hostConverge) / 1.15), 2);
-      if (bt >= EV.s5IntroTo - 0.1 && out > 0.02) {
+      if (bt >= EV.s5TitleDock + 0.3 && out > 0.02) {
         FLAGSHIP_HOSTS.forEach((name, idx) => {
           const hb = EV.hostBadges[idx];
           const p = sat((bt - hb) / 0.32);
@@ -275,6 +271,16 @@ export const s5 = {
             alpha: sat(p * 2.5) * out, scale: backOut(p, 1.7), radius: 20,
           });
         });
+
+        // 底部稳健收束：26+ 主流宿主原生兼容
+        if (bt >= 76.4) {
+          const bp = sat((bt - 76.4) / 0.35);
+          bigBadge(ctx, 960, 946 + (1 - expoOut(bp)) * 22, '26+ AI 宿主 · 一键即用', {
+            size: 46, padX: 42, h: 82, borderColor: PAL.gold,
+            fillColor: 'rgba(8, 14, 28, 0.88)', textColor: PAL.gold,
+            alpha: sat(bp * 2.4) * out, scale: backOut(bp, 1.4), radius: 20,
+          });
+        }
       }
       return;
     }

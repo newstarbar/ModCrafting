@@ -1,15 +1,14 @@
 // S4 TRUTH & DRAGON CLIMAX（56–72 拍，28.0–36.0s，Drop #2 高潮 → 34.0s Final Drop）：
-// 严格「文画错开」+ 零滑步史蒂夫 + 真空气动力学飞行末影龙：
-//   1. 56.0–59.6 拍（28.0–29.8s 文拍冲突与劈碎）：居中醒目红框「AI 写完代码就结束？/ 只看截图，不算验证！」→ 57.6 拍史蒂夫挥剑劈碎成玻璃渣 →
-//      居中绿字重击「真编译 · 启动游戏实测 / AI 亲自进服验证每一项功能」→ 59.6 拍全部清空！
-//   2. 59.6–68.8 拍（29.8–34.4s 纯享画拍 · 零文字零神秘空心圆！）：4.6 秒无遮挡满月末影龙决战！
-//      弧长锁定无滑步冲刺 + 末影龙掠月向心滚转俯冲 + 真实重力起跳 → 68.0 拍(34.0s Final Drop) 剑龙对撞顿帧！
-//   3. 68.8–71.8 拍（34.4–35.9s 文拍实机印章）：居中绿色重击印章「✓ 实机验证 PASS」+ 三枚清晰达标胶囊（真编译通过 / 真启动进服 / 实机交互达标）！
+// v15 升级（彻底消除抽离感 + 零神秘空心圆 + 全程清晰角标陪伴）：
+//   1. 56.0–57.5 拍：极简 1 行红框破题「只看截图，不算验证！」（轻透压暗，一眼扫清！）→ 57.5 拍史蒂夫挥剑物理劈碎成玻璃渣！
+//   2. 57.6–59.6 拍：1 行绿字「进真游戏 · 实机跑测」居中弹入 → 丝滑归位左上角，全程稳驻伴随末影龙决战！
+//   3. 59.6–68.6 拍：右上角 3 枚清晰中文实测状态胶囊（真编译 / 真进服 / 实机验测）随战局逐个点亮绿色 ✓，彻底取代神秘空心圆！
+//   4. 68.6–71.8 拍：68.0 拍剑龙对撞后，下方通透落位绿色印章「✓ 实机验证 PASS · 全部达标」，不黑屏、不挡住月下史蒂夫与末影龙！
 
 import * as THREE from 'three';
 import { BP, EV } from '../timeline.js';
 import { sat, clamp, lerp, smooth, eout, expoOut, backOut, decay, TAU, PAL, FONT, rgba, shake, hash1 } from '../gfx.js';
-import { cinemaTitle, kineticCard, drawCinemaScrim, rr, text, measure } from '../ui.js';
+import { cinemaTitle, kineticAnchor, drawLightVeil, bigBadge, rr, text, measure } from '../ui.js';
 import { makeCinemaSky, makeCinemaLights, makeStars, makeVoxelClouds, VoxelSparks, Dust, glowTexture } from '../world.js';
 import { mcBlockMaterial } from '../textures.js';
 import { createSteveRig } from '../assets3d/steve.ts';
@@ -17,7 +16,8 @@ import { attachArmor } from '../assets3d/armor.ts';
 import { createAllayRig } from '../assets3d/allay.ts';
 import { createDragonRig } from '../assets3d/dragon.ts';
 
-const W = 1920, CX = 960, CY = 520;
+const CX = 960, CY = 510;
+const CHECK_LABELS = ['真编译', '真进服', '实机验测'];
 
 const SHARDS = Array.from({ length: 22 }, (_, i) => ({
   dx: (hash1(i * 3.1 + 1) - 0.5) * 860,
@@ -182,14 +182,13 @@ export const s4 = {
     const S = env.s4.userData;
     const { cam, stars, clouds, steveRig, armorRig, allayRig, dragonRig, clashRing, clashRingMat, dragonLight, swordLight, clashGlow, sparks, fireflies } = S;
     env.scene = env.s4; env.camera = cam;
-    const bt = u / BP + 56; // 56..72 拍
+    const bt = u / BP + 56;
 
     const clashAge = (bt - EV.clash) * BP;
     const inFreeze = bt >= EV.clash && bt < EV.clash + 0.4;
     const animBt = inFreeze ? EV.clash : bt;
     const animT = inFreeze ? (EV.clash - 56) * BP + 28 : t;
 
-    // ═══════════ 1. 史蒂夫弧长锁定步态 + 真实重力起跳迎击（彻底零滑步！） ═══════════
     const runDurSec = 10.4 * BP;
     const uRun = sat((animBt - 56.0) / 10.4);
     const fRun = smooth(uRun);
@@ -251,7 +250,6 @@ export const s4 = {
       bodyBob = 0;
     }
 
-    // 第 57.6 拍疾冲挥剑劈碎「只看截图，不算验证！」
     const cleaveAge = animBt - EV.shatter;
     if (cleaveAge >= -0.55 && cleaveAge < 0.75) {
       armRSwing = cleaveAge < 0 ? lerp(-0.35, -2.35, sat((cleaveAge + 0.55) / 0.55)) : lerp(-2.35, -0.25, eout(sat(cleaveAge / 0.25), 2.5));
@@ -259,7 +257,6 @@ export const s4 = {
       bodyLean = cleaveAge < 0 ? 0.05 : 0.32;
     }
 
-    // ═══════════ 2. 末影龙真实空气动力学样条飞行 + 全身四肢头颈联动 ═══════════
     const sD = sat((animBt - 56.0) / 16.0);
     const eps = 0.004;
     const pNow = DRAGON_CURVE.getPoint(sD);
@@ -432,44 +429,30 @@ export const s4 = {
       sat: 1.16,
       warmth: -0.12,
       bloom: 0.34,
-      letter: 0.42,
+      letter: 0.36,
     };
   },
 
   draw(ctx, t, u) {
     const bt = u / BP + 56;
 
-    // 1. 开场文拍（56.0–59.6 拍）：居中挑战标语 → 57.6 拍被龙剑物理劈碎 → 居中绿字重击阐明真机验证！
+    // 1. 极简 1 行红框破题（56.0–57.5 拍）：0.3s 一眼扫清 → 57.5 拍物理劈碎成玻璃渣！
     if (bt >= 56.0 && bt < EV.shatter) {
-      const enter = expoOut(sat((bt - 56.0) / 0.32));
-      drawCinemaScrim(ctx, enter, { accent: PAL.red, dim: 0.64, y: CY });
-      // 顶部红字疑问 Kicker
-      const kStr = 'AI 写完代码就结束？';
-      const kw = measure(ctx, kStr, { size: 46, font: FONT.sans, weight: 900, ls: 4 }) + 64;
+      const enter = expoOut(sat((bt - 56.0) / 0.30));
+      drawLightVeil(ctx, enter, { accent: PAL.red, dim: 0.36, y: CY });
       ctx.save();
       ctx.globalAlpha = enter;
-      ctx.translate(CX, CY - 146 + (1 - enter) * 18);
-      rr(ctx, -kw / 2, -33, kw, 66, 14);
-      ctx.fillStyle = 'rgba(34, 10, 18, 0.90)'; ctx.fill();
-      ctx.lineWidth = 2.5; ctx.strokeStyle = PAL.red; ctx.stroke();
-      text(ctx, kStr, 0, 2, { size: 46, font: FONT.sans, weight: 900, color: '#ff7a8a', align: 'center', base: 'middle', ls: 4 });
-      ctx.restore();
-
-      // 居中巨幅红框警示牌
-      ctx.save();
-      ctx.globalAlpha = enter;
-      ctx.translate(CX, CY + 12);
-      const sc = lerp(1.14, 1.0, backOut(sat((bt - 56.0) / 0.35), 1.4));
+      ctx.translate(CX, CY);
+      const sc = lerp(1.14, 1.0, backOut(sat((bt - 56.0) / 0.34), 1.4));
       ctx.scale(sc, sc);
       ctx.shadowColor = 'rgba(0, 0, 0, 0.6)'; ctx.shadowBlur = 32; ctx.shadowOffsetY = 12;
       rr(ctx, -560, -86, 1120, 172, 26);
-      ctx.fillStyle = 'rgba(30, 8, 16, 0.94)'; ctx.fill();
+      ctx.fillStyle = 'rgba(30, 8, 16, 0.90)'; ctx.fill();
       ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
       ctx.strokeStyle = PAL.red; ctx.lineWidth = 4.5; ctx.stroke();
-      cinemaTitle(ctx, '只看截图，不算验证！', 0, 4, { size: 102, color: '#ffffff', ls: 4, shadowAlpha: 0.45 });
+      cinemaTitle(ctx, '只看截图，不算验证！', 0, 4, { size: 100, color: '#ffffff', ls: 4, shadowAlpha: 0.45 });
       ctx.restore();
-    } else if (bt >= EV.shatter && bt <= EV.s4ClearAt + 0.15) {
-      // 劈碎玻璃渣飞溅特效
+    } else if (bt >= EV.shatter && bt <= EV.shatter + 0.90) {
       const sp = sat((bt - EV.shatter) / 0.85);
       const aShard = 1 - sp;
       if (aShard > 0.02) {
@@ -493,47 +476,70 @@ export const s4 = {
           ctx.restore();
         });
       }
-
-      // 劈碎瞬间居中绿字重击点题 → 59.6 拍彻底退场把 100% 画面还给末影龙空战！
-      kineticCard(ctx, bt, {
-        from: EV.shatter + 0.06,
-        to: EV.s4ClearAt,
-        kicker: '自动编译 · 真实启动',
-        title: '进真游戏 · 实机跑测验证',
-        sub: 'AI 亲自进入我的世界验收每个功能',
-        accent: PAL.green,
-        titleColor: PAL.green,
-        subColor: PAL.ink,
-        style: 'slam',
-        dim: 0.58,
-        y: CY,
-        titleSize: 108,
-        inDur: 0.30,
-        outDur: 0.28,
-      });
     }
 
-    // 59.6–68.8 拍（4.6s）：100% 零文字、零右上角空心圆！纯享无滑步史蒂夫 × 真空气动力学末影龙高空决战！
-
-    // 2. 决战对撞后胜利验证印章（68.8–71.8 拍，1.5s）：居中绿色重击印章 + 三项清晰实测指标！
-    kineticCard(ctx, bt, {
-      from: EV.passFrom,
-      to: EV.passTo,
-      kicker: 'MODCRAFTING · 自动化实机验测',
-      title: '✓ 实机验证 PASS',
-      pills: [
-        { label: '真编译通过',   color: PAL.green },
-        { label: '真启动进服',   color: '#7dd3fc' },
-        { label: '实机交互达标', color: PAL.gold },
-      ],
+    // 2. 劈碎后 1 行绿字居中破题 (57.6..59.0拍) → 丝滑归位左上角全程陪伴龙战！
+    const { dockE } = kineticAnchor(ctx, bt, {
+      from: EV.s4TitleFrom,
+      dockAt: EV.s4TitleDock,
+      dockDur: 0.56,
+      to: EV.s4TitleTo,
+      title: '进真游戏 · 实机跑测',
       accent: PAL.green,
-      titleColor: PAL.green,
-      style: 'slam',
-      dim: 0.62,
-      y: 530,
-      titleSize: 118,
-      inDur: 0.34,
-      outDur: 0.30,
+      titleColor: PAL.ink,
+      dim: 0.32,
+      baseSize: 106,
+      dockScale: 0.46,
     });
+
+    // 3. 右上角三项清晰中文实测状态胶囊（随归位优雅浮现，每过一步实时点亮绿色 ✓！）
+    if (bt >= EV.s4TitleDock + 0.2 && bt <= EV.s4TitleTo) {
+      const aIn = expoOut(sat((bt - (EV.s4TitleDock + 0.2)) / 0.45));
+      const aOut = sat((EV.s4TitleTo - bt) / 0.28);
+      const a = Math.min(aIn, aOut);
+      if (a > 0.01) {
+        const fs = 36;
+        const ph = 64;
+        const padX = 24;
+        const gap = 14;
+        const items = CHECK_LABELS.map((lbl, idx) => {
+          const done = bt >= EV.checks[idx];
+          const str = done ? `✓ ${lbl}` : `○ ${lbl}`;
+          const w = measure(ctx, str, { size: fs, font: FONT.sans, weight: 900, ls: 1 }) + padX * 2;
+          return { str, w, done, pop: done ? backOut(sat((bt - EV.checks[idx]) / 0.30), 1.6) : 1 };
+        });
+        const totalW = items.reduce((acc, it) => acc + it.w, 0) + gap * (items.length - 1);
+        let curX = 1920 - 62 - totalW;
+        items.forEach((it) => {
+          const cx = curX + it.w / 2;
+          ctx.save();
+          ctx.globalAlpha = a;
+          ctx.translate(cx, 96);
+          ctx.scale(it.pop, it.pop);
+          rr(ctx, -it.w / 2, -ph / 2, it.w, ph, 14);
+          ctx.fillStyle = it.done ? 'rgba(6, 30, 20, 0.86)' : 'rgba(7, 13, 28, 0.72)';
+          ctx.fill();
+          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = it.done ? PAL.green : rgba('#94a3b8', 0.45);
+          ctx.stroke();
+          text(ctx, it.str, 0, 2, {
+            size: fs, font: FONT.sans, weight: 900, color: it.done ? PAL.green : '#cbd5e1', align: 'center', base: 'middle', ls: 1,
+          });
+          ctx.restore();
+          curX += it.w + gap;
+        });
+      }
+    }
+
+    // 4. 剑龙对撞后（68.6–71.8 拍）：下方通透落位绿色胜利印章，不遮挡月下决战余韵！
+    if (bt >= EV.passFrom && bt <= EV.s4TitleTo) {
+      const p = sat((bt - EV.passFrom) / 0.34);
+      const out = sat((EV.s4TitleTo - bt) / 0.28);
+      bigBadge(ctx, 960, 932 + (1 - expoOut(p)) * 28, '✓ 实机验证 PASS · 功能全部达标', {
+        size: 52, padX: 48, h: 96, borderColor: PAL.green,
+        fillColor: 'rgba(6, 26, 18, 0.90)', textColor: PAL.green,
+        alpha: Math.min(sat(p * 2.5), out), scale: backOut(p, 1.5), radius: 22,
+      });
+    }
   },
 };

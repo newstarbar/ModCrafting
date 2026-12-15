@@ -326,48 +326,50 @@ add_stereo(sfx_sub, b(12.0), mk_mace_slam(1.32), gain=0.96)
 for i in range(26):
     t_pop = b(12.20 + i * 0.12)
     add_stereo(sfx_dry, t_pop, mk_block_pop(0.85 + (i % 7) * 0.08), gain=0.22, pan=rng.uniform(-0.75, 0.75))
-add_stereo(sfx_dry, b(15.6), mk_title_slash(1.0), gain=0.52)
+add_stereo(sfx_dry, b(14.4), mk_title_slash(1.0), gain=0.52)
 add_stereo(sfx_dry, b(19.0), mk_whoosh(0.55, 260, 3200, 0.80), gain=0.56)
 
-# S2 (20–44 拍): 四连「0.9s 吸睛文拍 → 2.1s 纯享 3D」
+# S2 (20–44 拍): 四连「居中 1 行破题 → 丝滑归位左上角」
 for idx, sb in enumerate([20.0, 26.0, 32.0, 38.0]):
-    add_stereo(sfx_dry, b(sb), mk_title_slash(0.92 + idx * 0.14), gain=0.48)
+    add_stereo(sfx_dry, b(sb), mk_title_slash(0.92 + idx * 0.14), gain=0.46)
 for i in range(6):
-    add_stereo(sfx_dry, b(21.85 + i * 0.32), mk_chime(FM_PENT[i % 5], 0.34), gain=0.22, pan=-0.4 + i * 0.16)
-for i, lb in enumerate([1.80, 2.15, 2.50, 2.85, 3.20]):
+    add_stereo(sfx_dry, b(21.45 + i * 0.34), mk_chime(FM_PENT[i % 5], 0.34), gain=0.22, pan=-0.4 + i * 0.16)
+for i, lb in enumerate([1.45, 1.82, 2.18, 2.55, 2.92]):
     add_stereo(sfx_dry, b(26 + lb), mk_block_pop(1.05 + i * 0.08), gain=0.38, pan=-0.45 + i * 0.18)
-add_stereo(sfx_dry, b(30.0), mk_anvil_clang(1.0), gain=0.80, pan=0.25)
-add_stereo(sfx_sub, b(30.0), mk_mace_slam(0.76), gain=0.52)
+add_stereo(sfx_dry, b(29.8), mk_anvil_clang(1.0), gain=0.80, pan=0.25)
+add_stereo(sfx_sub, b(29.8), mk_mace_slam(0.76), gain=0.52)
 for i in range(28):
-    add_stereo(sfx_dry, b(33.75 + i * 0.12), mk_block_pop(0.82 + (i % 8) * 0.06), gain=0.24, pan=rng.uniform(-0.7, 0.7))
-for idx, hb in enumerate([40.0, 40.7, 41.4, 42.1, 42.8]):
+    add_stereo(sfx_dry, b(33.30 + i * 0.13), mk_block_pop(0.82 + (i % 8) * 0.06), gain=0.24, pan=rng.uniform(-0.7, 0.7))
+for idx, hb in enumerate([39.6, 40.35, 41.1, 41.85, 42.6]):
     add_stereo(sfx_dry, b(hb), mk_armor_clink(idx), gain=0.68, pan=(-0.3 if idx % 2 == 0 else 0.3))
-add_stereo(sfx_dry, b(42.8), mk_anvil_clang(1.25), gain=0.58)
+add_stereo(sfx_dry, b(42.6), mk_anvil_clang(1.25), gain=0.58)
 
-# S3 (44–56 拍): 44.0 居中开题 → 46.4–53.6 纯享三岛航拍 → 53.6 定标字卡
-add_stereo(sfx_dry, b(44.0), mk_title_slash(1.05), gain=0.50)
-for idx, rb in enumerate([46.4, 48.8, 51.2]):
+# S3 (44–56 拍): 44.0 居中破题→归位 + 三岛掠过 + 53.6 底部定标
+add_stereo(sfx_dry, b(44.0), mk_title_slash(1.05), gain=0.48)
+for idx, rb in enumerate([45.8, 48.6, 51.8]):
     add_stereo(sfx_dry, b(rb), mk_whoosh(0.62, 220 + idx * 80, 2400 + idx * 300, 0.55), gain=0.46, pan=(idx - 1) * 0.4)
     add_stereo(sfx_dry, b(rb + 0.12), mk_chime(FM_PENT[idx + 2], 0.62), gain=0.30, pan=(idx - 1) * 0.4)
-add_stereo(sfx_dry, b(53.6), mk_title_slash(1.18), gain=0.52)
+add_stereo(sfx_dry, b(53.6), mk_title_slash(1.18), gain=0.48)
 add_stereo(sfx_dry, b(53.7), mk_chord([FM_PENT[0], FM_PENT[2], FM_PENT[3], FM_PENT[5]], 0.95), gain=0.44)
 
-# S4 (56–72 拍): 56.0 警示红牌 → 57.6 一剑劈碎 → 59.6–68.8 纯享龙战 → 68.0 对撞 → 68.8 实机 PASS 印章！
-add_stereo(sfx_dry, b(56.0), mk_title_slash(0.82), gain=0.48)
-add_stereo(sfx_dry, b(57.6), mk_glass_shatter(), gain=0.84)
-add_stereo(sfx_dry, b(57.75), mk_chime(FM_PENT[5], 0.48), gain=0.36)
+# S4 (56–72 拍): 56.0 红牌 → 57.5 劈碎 → 57.6 绿字归位 → 61/64/67 三项实时点亮 → 68.0 对撞 → 68.6 PASS 印章！
+add_stereo(sfx_dry, b(56.0), mk_title_slash(0.82), gain=0.46)
+add_stereo(sfx_dry, b(57.5), mk_glass_shatter(), gain=0.84)
+add_stereo(sfx_dry, b(57.65), mk_chime(FM_PENT[5], 0.48), gain=0.36)
 add_stereo(sfx_dry, b(60.2), mk_dragon_roar(1.9), gain=0.86, pan=-0.18)
+for idx, cb in enumerate([61.0, 64.0, 67.0]):
+    add_stereo(sfx_dry, b(cb), mk_chime(FM_PENT[idx + 3], 0.46), gain=0.38, pan=0.45)
 add_stereo(sfx_dry, b(62.6), mk_whoosh(0.55, 110, 900, 0.5), gain=0.55, pan=0.25)
 add_stereo(sfx_dry, b(64.8), mk_whoosh(0.52, 120, 1050, 0.5), gain=0.58, pan=-0.2)
 add_stereo(sfx_dry, b(66.8), mk_whoosh(0.48, 130, 1150, 0.5), gain=0.52, pan=0.15)
 add_stereo(sfx_sub, b(68.0), mk_mace_slam(1.32), gain=0.96)
 add_stereo(sfx_dry, b(68.0), mk_anvil_clang(1.35), gain=0.68)
-add_stereo(sfx_dry, b(68.8), mk_title_slash(1.22), gain=0.56)
-add_stereo(sfx_dry, b(68.9), mk_chord([FM_PENT[0], FM_PENT[3], FM_PENT[5], FM_PENT[7]], 1.4), gain=0.56)
+add_stereo(sfx_dry, b(68.6), mk_title_slash(1.22), gain=0.54)
+add_stereo(sfx_dry, b(68.7), mk_chord([FM_PENT[0], FM_PENT[3], FM_PENT[5], FM_PENT[7]], 1.4), gain=0.56)
 
-# S5 (72–88 拍): 72.0 居中开题 → 74.4–77.1 旗舰宿主 → 80.0(40.0s) 一锤定版官方 Logo!
-add_stereo(sfx_dry, b(72.0), mk_title_slash(1.08), gain=0.50)
-for idx, hb in enumerate([74.4, 75.3, 76.2, 77.1]):
+# S5 (72–88 拍): 72.0 居中破题→归位 + 4 旗舰宿主 + 80.0(40.0s) 一锤定版官方 Logo!
+add_stereo(sfx_dry, b(72.0), mk_title_slash(1.08), gain=0.48)
+for idx, hb in enumerate([74.2, 75.1, 76.0, 76.9]):
     add_stereo(sfx_dry, b(hb), mk_chime(FM_PENT[idx + 3], 0.45), gain=0.35, pan=(-0.55 if idx % 2 == 0 else 0.55))
 add_stereo(sfx_dry, b(78.9), mk_whoosh(0.62, 220, 3200, 0.85), gain=0.62)
 add_stereo(sfx_sub, b(80.0), mk_mace_slam(1.28), gain=0.96)
@@ -406,8 +408,8 @@ pk = np.max(np.abs(mix))
 if pk > 0:
     mix = mix / pk * 0.92
 
-raw_path = os.path.join(OUT, 'audio_v14_torque_raw.wav')
-final_wav = os.path.join(OUT, 'audio_v14_torque.wav')
+raw_path = os.path.join(OUT, 'audio_v15_torque_raw.wav')
+final_wav = os.path.join(OUT, 'audio_v15_torque.wav')
 write_wav(raw_path, mix)
 
 subprocess.run([

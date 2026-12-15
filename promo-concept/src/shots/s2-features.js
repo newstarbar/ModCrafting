@@ -1,12 +1,12 @@
 // S2 CRAFT & FORGE（20–44 拍，10.0–22.0s，Drop #1）：
-// 严格执行「文画错开」四连高能演出（每段精确 6 拍 = 3.0s）：
-//   - 前 1.85 拍（0.92s 文拍）：暗幕居中吸睛动效大字，一眼看懂 AI 正在自动做哪一步！
-//   - 后 4.15 拍（2.08s 纯享画拍）：文字彻底退场！100% 全屏零遮挡展示 3D 像素挤出武器 / 3×3 配方锻锤 / 双层工坊搭建 / 零穿模龙甲着装！
+// v15 升级：
+//   1. 彻底扩充 3D 远景谷地地形（延绵阶梯草坡 + 远景石崖 + 26 棵高低错落的橡树云杉林脊线），消灭画面四周“草皮浮在虚空里”的空洞感！
+//   2. 连续「居中一眼破题 (0.58s 极简 1 行) → 丝滑滑行归位左上角 (0.27s) → 右上角实时场景标签呼应」，文画完全一体、零抽离感、边缘饱满！
 
 import * as THREE from 'three';
 import { BP, EV } from '../timeline.js';
 import { sat, lerp, eout, expoOut, backOut, decay, TAU, PAL, clamp, hash1, shake } from '../gfx.js';
-import { kineticCard, rr } from '../ui.js';
+import { kineticAnchor, rr } from '../ui.js';
 import { makeCinemaSky, makeCinemaLights, makeVoxelClouds, VoxelSparks, Dust } from '../world.js';
 import { SWORD, SWORD_PAL, GEM, GEM_PAL, STICK, STICK_PAL, spriteMesh, buildWindMace, buildDragonWorkshopCells } from '../vox.js';
 import { mcBlockMaterial } from '../textures.js';
@@ -18,40 +18,98 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vect
 const WORKSHOP_CELLS = buildDragonWorkshopCells();
 const WS_COUNT = WORKSHOP_CELLS.length;
 
-const SEG_CARDS = [
+const SEG_FLOW = [
   {
-    kicker: '01 · 自动美术',
-    title: 'AI 绘制 16×16 像素贴图',
-    sub: '直接生成 3D 立体武器',
+    num: '01',
+    title: 'AI 画贴图 · 变 3D 武器',
     accent: '#66e0ff',
-    subColor: PAL.gold,
-    style: 'slash',
+    cornerTag: '16×16 像素 → 3D 立体挤出',
+    cornerColor: PAL.gold,
   },
   {
-    kicker: '02 · 自动合成',
-    title: 'AI 编写工作台配方',
-    sub: '原料自动入槽 · 铁砧锻造实装',
+    num: '02',
+    title: 'AI 写配方 · 锻造重锤',
     accent: PAL.gold,
-    subColor: '#7dd3fc',
-    style: 'slam',
+    cornerTag: '3×3 工作台自动配置',
+    cornerColor: '#7dd3fc',
   },
   {
-    kicker: '03 · 自动建造',
-    title: 'AI 搭建大型建筑结构',
-    sub: '双层龙裔工坊逐块生成',
+    num: '03',
+    title: 'AI 建工坊 · 逐块搭建',
     accent: PAL.gold,
-    subColor: PAL.gold,
-    style: 'slash',
+    cornerTag: '双层石木结构自动生成',
+    cornerColor: PAL.gold,
   },
   {
-    kicker: '04 · 自动装备',
-    title: 'AI 锻造全套自定义龙甲',
-    sub: '建模 · 穿戴 · 武器属性一次配齐',
+    num: '04',
+    title: 'AI 锻龙甲 · 全套实装',
     accent: '#66e0ff',
-    subColor: PAL.gold,
-    style: 'slam',
+    cornerTag: '四件套龙甲 + 星辉巨剑',
+    cornerColor: PAL.gold,
   },
 ];
+
+function buildScenicValley(scene) {
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const grassList = [], stoneList = [], logList = [], leafList = [];
+
+  // 1. 中央平缓阳光草坪 + 延绵向外抬升的阶梯丘陵山谷（覆盖 r = 56m 视野，彻底填满暖金地平线！）
+  const cell = 2.0;
+  for (let gx = -26; gx <= 26; gx++) {
+    for (let gz = -28; gz <= 14; gz++) {
+      const wx = gx * cell, wz = gz * cell;
+      const dist = Math.hypot(wx, wz);
+      let elev = 0;
+      if (dist > 17.5) {
+        const ring = (dist - 17.5) / 26.0;
+        const wave = Math.sin(gx * 0.24) * 1.4 + Math.cos(gz * 0.22) * 1.4 + hash1(gx * 7.3 + gz * 11.9) * 1.2;
+        elev = Math.max(0, Math.round(ring * 5.2 + wave * sat(ring * 1.8)));
+      }
+      // 保留前方机位视野通畅（z > 10 保持低地平）
+      if (wz > 9 && Math.abs(wx) < 16) elev = 0;
+      grassList.push([wx, elev * cell - 1.0, wz]);
+      if (elev >= 2) {
+        for (let dy = 1; dy <= Math.min(3, elev); dy++) {
+          stoneList.push([wx, (elev - dy) * cell - 1.0, wz]);
+        }
+      }
+    }
+  }
+
+  // 2. 环绕丘陵的 28 棵高低错落橡树林脊线（远近景层次分明！）
+  const treeCoords = [
+    [-12.5, -10.5, 0], [12.5, -10.0, 0], [-14.5, -2.5, 0], [14.5, -2.0, 0],
+    [-20, -16, 1], [20, -15, 1], [-8, -22, 1], [8, -23, 1], [0, -26, 2],
+    [-26, -8, 1], [26, -7, 1], [-24, 4, 1], [24, 5, 1],
+    [-32, -20, 3], [32, -19, 3], [-18, -32, 3], [18, -31, 3], [-6, -36, 4], [7, -37, 4],
+    [-38, -30, 4], [38, -28, 4], [-28, -38, 5], [28, -38, 5],
+    [-42, -10, 3], [42, -12, 3], [-36, 6, 2], [36, 6, 2],
+  ];
+  for (const [tx, tz, baseH] of treeCoords) {
+    const by = baseH * cell;
+    for (let y = 0; y < 3; y++) logList.push([tx, by + 1.0 + y * 1.6, tz]);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      leafList.push([tx + dx * 1.8, by + 5.6, tz + dz * 1.8]);
+    }
+    leafList.push([tx, by + 7.4, tz]);
+  }
+
+  const mkIm = (list, sx, sy, sz, mat, shadow = false) => {
+    const im = new THREE.InstancedMesh(boxGeo, mat, list.length);
+    list.forEach(([x, y, z], i) => {
+      _p.set(x, y, z); _s.set(sx, sy, sz);
+      _m.compose(_p, _q.identity(), _s);
+      im.setMatrixAt(i, _m);
+    });
+    im.receiveShadow = true;
+    im.castShadow = shadow;
+    scene.add(im);
+  };
+  mkIm(grassList, cell, cell, cell, mcBlockMaterial('grass', { roughness: 0.90 }));
+  if (stoneList.length) mkIm(stoneList, cell, cell, cell, mcBlockMaterial('cobble', { roughness: 0.92 }));
+  mkIm(logList, 1.4, 1.65, 1.4, mcBlockMaterial('oak_log'), true);
+  mkIm(leafList, 1.9, 1.85, 1.9, mcBlockMaterial('leaves'), true);
+}
 
 export const s2 = {
   id: 's2', from: 20, to: 44,
@@ -59,11 +117,11 @@ export const s2 = {
     const scene = new THREE.Scene();
     const sky = makeCinemaSky('forge');
     scene.add(sky);
-    scene.fog = new THREE.FogExp2(sky.userData.fogColor, 0.0044);
+    scene.fog = new THREE.FogExp2(sky.userData.fogColor, 0.0040);
 
     const cam = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 1800);
     const clouds = makeVoxelClouds({
-      count: 22, y: 30, spread: 220, zMin: -200, zMax: 30,
+      count: 26, y: 30, spread: 240, zMin: -210, zMax: 35,
       color: '#fff6ea', emissive: '#ffdfb8', emissiveIntensity: 0.25, opacity: 0.92, seed: 35,
     });
     scene.add(clouds);
@@ -82,37 +140,8 @@ export const s2 = {
 
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 
-    const ground = new THREE.Group();
-    const grassIm = new THREE.InstancedMesh(boxGeo, mcBlockMaterial('grass', { roughness: 0.9 }), 27 * 23);
-    let gi = 0;
-    for (let x = -13; x <= 13; x++) {
-      for (let z = -11; z <= 11; z++) {
-        _m.makeTranslation(x * 1.4, -0.7, z * 1.4);
-        _s.set(1.4, 1.4, 1.4);
-        _m.scale(_s);
-        grassIm.setMatrixAt(gi++, _m);
-      }
-    }
-    grassIm.receiveShadow = true;
-    ground.add(grassIm);
-    const logM = mcBlockMaterial('oak_log');
-    const leafM = mcBlockMaterial('leaves');
-    const addBgTree = (tx, tz, sc = 1) => {
-      const tg = new THREE.Group();
-      const tr = new THREE.Mesh(new THREE.BoxGeometry(1.3, 4.8, 1.3), logM);
-      tr.position.y = 2.4; tr.castShadow = true; tg.add(tr);
-      const lf1 = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.4, 4.4), leafM);
-      lf1.position.y = 5.2; lf1.castShadow = true; tg.add(lf1);
-      const lf2 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.8, 2.8), leafM);
-      lf2.position.y = 7.0; lf2.castShadow = true; tg.add(lf2);
-      tg.position.set(tx, 0, tz); tg.scale.setScalar(sc);
-      ground.add(tg);
-    };
-    addBgTree(-12.5, -10.0, 1.15);
-    addBgTree(12.2, -9.5, 1.25);
-    addBgTree(-14.0, -2.5, 0.95);
-    addBgTree(14.2, -1.8, 1.05);
-    scene.add(ground);
+    // 阳光山谷全景地形 + 远景橡树山脊（彻底告别漂浮草皮与四周虚空！）
+    buildScenicValley(scene);
 
     // ── SEG 0：露天橡木展台 + 3D 星辉龙裔巨剑 + 悦灵 ──
     const seg0 = new THREE.Group();
@@ -229,9 +258,9 @@ export const s2 = {
     const S = env.s2.userData;
     const { cam, clouds, warmGlow, dust, sparks } = S;
     env.scene = env.s2; env.camera = cam;
-    const bt = u / BP + 20; // 20..44 拍
+    const bt = u / BP + 20;
     const seg = clamp(Math.floor((bt - 20) / 6), 0, 3);
-    const lb = bt - (20 + seg * 6); // 0..6 拍；0..1.85 文拍，1.85..6.00 纯享 3D 展示！
+    const lb = bt - (20 + seg * 6); // 0..6 拍；0..1.18 居中破题 → 1.18..1.72 滑行归位左上角，期间 3D 持续运动不冻帧！
 
     S.seg0.visible = seg === 0;
     S.seg1.visible = seg === 1;
@@ -240,10 +269,9 @@ export const s2 = {
     cam.fov = 38;
 
     if (seg === 0) {
-      // 文拍结束后（lb >= 1.75）像素画扫描完毕、3D 巨剑震撼成型旋转 + 悦灵环飞！
-      const actP = sat((lb - 1.65) / 4.2);
-      const grow = expoOut(sat((lb - 1.85) / 1.9));
-      S.heroSword.scale.setScalar(Math.max(0.001, lerp(0.14, 0.54, grow)));
+      const actP = sat((lb - 0.8) / 5.0);
+      const grow = expoOut(sat((lb - 1.35) / 2.0));
+      S.heroSword.scale.setScalar(Math.max(0.001, lerp(0.16, 0.54, grow)));
       S.heroSword.position.set(3.2, 6.2 + Math.sin(t * 2.6) * 0.35, 0);
       S.heroSword.rotation.set(0.08, lerp(-0.95, 0.72, eout(actP, 1.7)), -0.06);
       S.allayRig.update({
@@ -255,11 +283,10 @@ export const s2 = {
       }, t);
       warmGlow.position.set(4, 7, 6); warmGlow.intensity = 28;
       sparks.update(-1, [0, 0, 0]);
-      cam.position.set(lerp(-1.2, 1.4, actP), 7.2, lerp(23.5, 20.2, actP));
-      cam.lookAt(0.4, 6.0, 0);
+      cam.position.set(lerp(-1.4, 1.4, sat(lb / 6)), 7.2, lerp(23.8, 20.0, sat(lb / 6)));
+      cam.lookAt(0.4, 5.8, 0);
     } else if (seg === 1) {
-      // 文拍退场瞬间（lb = 1.80）5 件原料高速砸入 3×3 槽位 → lb = 4.0（bt = 30.0 强拍！）铁砧火花锻出风弹重锤！
-      const land = [1.80, 2.15, 2.50, 2.85, 3.20];
+      const land = [1.45, 1.82, 2.18, 2.55, 2.92];
       S.craftSlots.forEach((item, k) => {
         const p = sat((lb - land[k]) / 0.42);
         const h = item.userData.home;
@@ -268,7 +295,7 @@ export const s2 = {
         item.rotation.set((1 - p) * 1.8, (1 - p) * 2.2, 0);
         item.scale.setScalar(0.15 * Math.max(0.0001, e));
       });
-      const forgeLb = EV.forgeAnvil - 26; // 4.0 拍
+      const forgeLb = EV.forgeAnvil - 26; // 3.8 拍
       const forgeAge = (lb - forgeLb) * BP;
       const pop = backOut(sat((lb - forgeLb) / 0.65), 1.9);
       S.outMace.scale.setScalar(Math.max(0.0001, pop * 0.36));
@@ -279,12 +306,11 @@ export const s2 = {
       S.outMace.userData.cap.emissiveIntensity = 1.8 + decay(forgeAge, 5) * 4.5;
       warmGlow.position.set(5.4, 6.5, 4.5); warmGlow.intensity = 42 + decay(forgeAge, 4) * 95;
       sparks.update(forgeAge, [5.4, 7.6, 2.2], { dur: 0.95, colA: '#ffd25a', colB: '#66dcff', gravity: 22 });
-      const push = eout(sat((lb - 3.4) / 2.6), 2);
+      const push = eout(sat((lb - 2.6) / 3.4), 2);
       cam.position.set(lerp(0.2, 3.0, push), lerp(7.8, 7.0, push), lerp(25.5, 20.6, push));
       cam.lookAt(lerp(0.5, 2.4, push), 5.8, 0.4);
     } else if (seg === 2) {
-      // 文拍一退（lb = 1.70..5.45）整座双层龙裔工坊从地基到红瓦屋顶高速拼装落成，绝不浪费在暗幕后！
-      const built = sat((lb - 1.65) / 3.65) * WS_COUNT;
+      const built = sat((lb - 1.25) / 3.95) * WS_COUNT;
       for (const { list, im } of S.wsMeshes) {
         for (let j = 0; j < list.length; j++) {
           const c = list[j];
@@ -298,14 +324,12 @@ export const s2 = {
         im.instanceMatrix.needsUpdate = true;
       }
       warmGlow.position.set(0, 5.5, 6); warmGlow.intensity = 34;
-      sparks.update(((lb - 2.0) % 1.8) * BP, [3.3, 12.2, -2.2], { dur: 0.75, colA: '#ffaa44', colB: '#fff0c2', gravity: -5 });
-      const actP = sat((lb - 1.6) / 4.4);
-      const ang = lerp(-0.56, 0.52, eout(actP, 1.5));
-      const rad = lerp(24.0, 21.2, actP);
-      cam.position.set(Math.sin(ang) * rad, lerp(11.0, 9.2, actP), Math.cos(ang) * rad);
+      sparks.update(((lb - 1.8) % 1.8) * BP, [3.3, 12.2, -2.2], { dur: 0.75, colA: '#ffaa44', colB: '#fff0c2', gravity: -5 });
+      const ang = lerp(-0.56, 0.52, eout(sat(lb / 6), 1.4));
+      const rad = lerp(24.0, 21.2, sat(lb / 6));
+      cam.position.set(Math.sin(ang) * rad, lerp(11.0, 9.2, sat(lb / 6)), Math.cos(ang) * rad);
       cam.lookAt(0, 4.8, 0);
     } else {
-      // ④ 锻龙甲：文拍 38.0..39.75 退场后，40.0..43.8 纯享 5 连发力着装 + 拔剑展锋（零穿模、全员解剖精确！）
       const pieces = ['boots', 'legs', 'chest', 'helmet', 'sword'];
       let latestHitAge = 99;
       let latestY = 2.0;
@@ -370,13 +394,12 @@ export const s2 = {
       sparks.update(latestHitAge, [0, latestY, 0.6], { dur: 0.60, colA: '#60e6ff', colB: '#ffd25a', gravity: 18 });
       warmGlow.position.set(2.5, 4.5, 5.2); warmGlow.intensity = 45 + hitP * 75;
 
-      const actP = sat((lb - 1.6) / 4.4);
-      const ang = lerp(-0.55, 0.52, eout(actP, 1.4));
+      const ang = lerp(-0.55, 0.52, eout(sat(lb / 6), 1.4));
       const amp = hitP * 0.18;
       cam.position.set(
-        Math.sin(ang) * lerp(13.2, 11.4, actP) + shake(t, 7) * amp,
-        lerp(4.0, 4.6, actP) + shake(t, 8) * amp,
-        Math.cos(ang) * lerp(13.2, 11.4, actP),
+        Math.sin(ang) * lerp(13.2, 11.4, sat(lb / 6)) + shake(t, 7) * amp,
+        lerp(4.0, 4.6, sat(lb / 6)) + shake(t, 8) * amp,
+        Math.cos(ang) * lerp(13.2, 11.4, sat(lb / 6)),
       );
       cam.lookAt(0.25, 3.6, 0.35);
     }
@@ -402,7 +425,7 @@ export const s2 = {
       ca: 0.2 + cut * 0.55 + evt * 0.65,
       zoom: cut * 0.1 + evt * 0.11,
       flash: evt * 0.07,
-      vig: 0.18,
+      vig: 0.16,
       exposure: 1.07 + evt * 0.06,
       sat: 1.12,
       warmth: seg >= 2 ? 0.70 : 0.55,
@@ -416,30 +439,29 @@ export const s2 = {
     const segStart = 20 + seg * 6;
     const lb = bt - segStart;
 
-    // 1. 文拍（每段 0.00..1.85 拍 = 0.92s）：居中高存在感动效大字，退场后 100% 让给纯享 3D！
-    const card = SEG_CARDS[seg];
-    kineticCard(ctx, bt, {
+    // 1. 居中 1 行极简大字破题 (0..1.18拍) → 丝滑归位左上角 (1.18..1.74拍) → 全程伴随右上角实时标注，绝不抽离！
+    const flow = SEG_FLOW[seg];
+    kineticAnchor(ctx, bt, {
       from: segStart,
-      to: segStart + 1.85,
-      kicker: card.kicker,
-      title: card.title,
-      sub: card.sub,
-      accent: card.accent,
-      titleColor: PAL.ink,
-      subColor: card.subColor,
-      style: card.style,
-      dim: 0.68,
-      titleSize: 110,
-      inDur: 0.34,
-      outDur: 0.28,
+      dockAt: segStart + 1.18,
+      dockDur: 0.54,
+      to: segStart + 5.90,
+      num: flow.num,
+      title: flow.title,
+      accent: flow.accent,
+      cornerTag: flow.cornerTag,
+      cornerColor: flow.cornerColor,
+      dim: 0.34,
+      baseSize: 100,
+      dockScale: 0.47,
     });
 
-    // 2. Seg 0 画拍专属（仅在文拍退场后 lb >= 1.75 显现）：左侧 16×16 像素画扫描板与右侧 3D 武器同框呼应！
-    if (seg === 0 && lb >= 1.72) {
-      const ba = Math.min(sat((lb - 1.72) / 0.30), sat((5.75 - lb) / 0.28));
+    // 2. Seg 0 左侧 16×16 像素画扫描板（随主标题归位左上角后顺滑出现，与右侧 3D 巨剑遥相呼应！）
+    if (seg === 0 && lb >= 1.35) {
+      const ba = Math.min(sat((lb - 1.35) / 0.30), sat((5.75 - lb) / 0.28));
       if (ba > 0.01) {
-        const px = 26, ox = 148, oy = 316, sz = px * 16;
-        const slide = (1 - expoOut(sat((lb - 1.72) / 0.35))) * -36;
+        const px = 26, ox = 148, oy = 326, sz = px * 16;
+        const slide = (1 - expoOut(sat((lb - 1.35) / 0.35))) * -36;
         ctx.save();
         ctx.globalAlpha = ba;
         ctx.translate(slide, 0);
@@ -449,7 +471,7 @@ export const s2 = {
         ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
         ctx.strokeStyle = 'rgba(255, 210, 90, 0.72)'; ctx.lineWidth = 2.8; ctx.stroke();
 
-        const rows = sat((lb - 1.80) / 1.75) * 16;
+        const rows = sat((lb - 1.40) / 1.75) * 16;
         SWORD.forEach((row, y) => {
           if (y > rows) return;
           for (let x = 0; x < 16; x++) {

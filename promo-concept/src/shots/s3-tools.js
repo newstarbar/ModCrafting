@@ -1,13 +1,12 @@
 // S3 MULTI-VERSION REALMS（44–56 拍，22.0–28.0s，Drop #2 前半）：
-// 严格「文画错开」三段节奏（彻底告别航拍时角落乱跳版本号让观众一头雾水！）：
-//   1. 44.0–46.4 拍（22.0–23.2s 文拍 · 精准踩原曲自然低谷呼吸！）：居中动效大字「3 大加载器 × 10 代 MC」+ Fabric / NeoForge / Forge 胶囊开题！
-//   2. 46.4–53.6 拍（23.2–26.8s 纯享画拍 · 精准踩 48 拍音乐爆点！）：零文字遮挡！无人机航拍丝滑串联橡木村落岛 → 雪山堡垒岛 → 下界末地尖塔岛 → 三岛齐耀全景！
-//   3. 53.6–55.8 拍（26.8–27.9s 文拍定标）：居中重击字卡「MC 1.20.1 — 26.3 全线覆盖 / 30 套官方构建目标」！
+// v15 升级：
+//   1. 新增 6 座远景黄金黄昏浮空岛轮廓，消除天空边缘空洞感！
+//   2. 连续「居中 1 行破题 (3 大加载器 × 10 代 MC) → 丝滑归位左上角」+ 右上角随无人机掠过三岛实时高亮当前加载器与版本段 + 底部通透定标胶囊（绝不黑屏遮挡三岛全景！）
 
 import * as THREE from 'three';
 import { BP, EV } from '../timeline.js';
-import { sat, lerp, smooth, ein, decay, TAU, PAL, shake, hash1 } from '../gfx.js';
-import { kineticCard } from '../ui.js';
+import { sat, lerp, smooth, ein, expoOut, backOut, decay, TAU, PAL, shake, hash1 } from '../gfx.js';
+import { kineticAnchor, cornerPill, bigBadge } from '../ui.js';
 import { makeCinemaSky, makeCinemaLights, makeVoxelClouds, Dust } from '../world.js';
 import { mcBlockMaterial } from '../textures.js';
 
@@ -71,6 +70,35 @@ function buildBeacon(colorHex, beamHeight = 65) {
   return g;
 }
 
+function addDistantSkyIslands(scene, matTop, matRock) {
+  const g = new THREE.BoxGeometry(2.2, 2.2, 2.2);
+  const tops = [], rocks = [];
+  const specs = [
+    [-54, -4, -36, 5, 4, 1],
+    [-38, 12, -88, 6, 5, 2],
+    [48,  -2, -26, 5, 4, 3],
+    [60,  10, -82, 7, 5, 4],
+    [-8,  16, -120, 8, 5, 5],
+    [34,  18, -124, 7, 5, 6],
+  ];
+  for (const [cx, cy, cz, rx, rz, sd] of specs) {
+    for (let x = -rx; x <= rx; x++) for (let z = -rz; z <= rz; z++) {
+      const d = Math.hypot(x / rx, z / rz);
+      if (d > 1.0) continue;
+      const dep = Math.max(1, Math.round((1.05 - d) * 3.0));
+      tops.push([cx + x * 2.2, cy, cz + z * 2.2]);
+      for (let dy = 1; dy <= dep; dy++) rocks.push([cx + x * 2.2, cy - dy * 2.2, cz + z * 2.2]);
+    }
+  }
+  const add = (arr, m) => {
+    const im = new THREE.InstancedMesh(g, m, arr.length);
+    arr.forEach(([x, y, z], i) => { _m.makeTranslation(x, y, z); im.setMatrixAt(i, _m); });
+    scene.add(im);
+  };
+  add(tops, matTop);
+  add(rocks, matRock);
+}
+
 export const s3 = {
   id: 's3', from: 44, to: 56,
   init(env) {
@@ -81,11 +109,11 @@ export const s3 = {
       sunColor: '#fff4d4', haloColor: '#ffae5c', sunSize: 0.062, haloStrength: 0.85,
     });
     scene.add(sky);
-    scene.fog = new THREE.FogExp2('#9d8ea8', 0.0046);
+    scene.fog = new THREE.FogExp2('#9d8ea8', 0.0042);
 
     const cam = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 1800);
     const clouds = makeVoxelClouds({
-      count: 28, y: 28, spread: 260, zMin: -280, zMax: 50,
+      count: 30, y: 28, spread: 260, zMin: -280, zMax: 50,
       color: '#fff4e6', emissive: '#ffbe82', emissiveIntensity: 0.28, opacity: 0.90, seed: 47,
     });
     scene.add(clouds);
@@ -115,6 +143,9 @@ export const s3 = {
     const matEnd = mcBlockMaterial('end_stone');
     const matObs = mcBlockMaterial('obsidian', { roughness: 0.48, metalness: 0.2 });
     const matMagma = mcBlockMaterial('magma', { emissiveIntensity: 1.05 });
+
+    // 远景黄昏浮空岛轮廓，增加世界层次
+    addDistantSkyIslands(scene, matGrass, matCobble);
 
     // ═══════════ REALM 1：阳光橡木溪谷村落岛（Fabric） ═══════════
     const r1 = new THREE.Group();
@@ -245,7 +276,6 @@ export const s3 = {
     r3.position.set(22, 6.0, -72);
     scene.add(r3);
 
-    // 木石天空吊桥串联三座群岛
     const bridgeBlocks = [];
     const addBridge = (p0, p1, steps) => {
       for (let i = 0; i <= steps; i++) {
@@ -271,36 +301,35 @@ export const s3 = {
   frame(t, u, env) {
     const { cam, clouds, beacons, endCrystals, dust } = env.s3.userData;
     env.scene = env.s3; env.camera = cam;
-    const bt = u / BP + 44; // 44..56 拍
+    const bt = u / BP + 44;
 
-    // 44..46.2 文拍期间无人机缓慢高空铺垫；46.2..53.8 纯享画拍全速飞越三岛；53.8..56.0 全景定格配合定标字卡！
-    const pFly = sat((bt - 46.0) / 8.0);
+    // 无人机全程保持顺滑飞行（绝不冻帧！）
+    const pFly = sat((bt - 44.8) / 10.6);
 
     endCrystals.forEach((c, i) => {
       c.rotation.set(t * 1.6 + i, t * 2.2, 0);
       c.position.y += Math.sin(t * 3 + i) * 0.008;
     });
     beacons.forEach((bc, i) => {
-      const active = bt >= 46.0 + i * 2.4;
+      const active = bt >= 45.2 + i * 3.0;
       bc.userData.beamIn.rotation.y = t * 1.8;
       bc.userData.beamOut.rotation.y = -t * 1.1;
-      bc.userData.outerMat.opacity = active ? 0.44 + Math.sin(t * 5 + i) * 0.08 : 0.18;
+      bc.userData.outerMat.opacity = active ? 0.44 + Math.sin(t * 5 + i) * 0.08 : 0.20;
     });
 
     const pts = [
-      { pos: [-28, 11.0, 18],  look: [-15, 2.8, -6]  }, // 开场 & 橡木村落岛
-      { pos: [-11, 10.5, -14], look: [3, 5.2, -38]   }, // 飞越吊桥逼近雪山堡垒岛
-      { pos: [14, 13.5, -47],  look: [22, 9.0, -72]  }, // 掠过下界要塞与末影水晶
-      { pos: [28, 24.0, 16],   look: [2, 4.5, -38]   }, // 黄金夕阳三岛齐耀全景
+      { pos: [-28, 11.0, 18],  look: [-15, 2.8, -6]  },
+      { pos: [-11, 10.5, -14], look: [3, 5.2, -38]   },
+      { pos: [14, 13.5, -47],  look: [22, 9.0, -72]  },
+      { pos: [28, 24.0, 16],   look: [2, 4.5, -38]   },
     ];
     const segF = pFly * 3;
     const idx = Math.min(2, Math.floor(segF));
     const f = smooth(segF - idx);
     const a = pts[idx], b = pts[idx + 1];
     const arcLift = Math.sin(f * Math.PI) * 2.2;
-    const preDrift = sat((bt - 44) / 2.0) * 1.8;
     cam.position.set(
-      lerp(a.pos[0], b.pos[0], f) + preDrift + shake(t, 11) * 0.06,
+      lerp(a.pos[0], b.pos[0], f) + shake(t, 11) * 0.06,
       lerp(a.pos[1], b.pos[1], f) + arcLift + shake(t, 12) * 0.06,
       lerp(a.pos[2], b.pos[2], f),
     );
@@ -340,43 +369,37 @@ export const s3 = {
   draw(ctx, t, u) {
     const bt = u / BP + 44;
 
-    // 1. 开题文拍（44.0–46.4 拍，1.2s）：先一眼讲清「3 大加载器 × 10 代 MC」再放飞三岛纯享航拍！
-    kineticCard(ctx, bt, {
-      from: EV.s3IntroFrom,
-      to: EV.s3IntroTo,
-      kicker: '一次生成 · 跨端多版本适配',
+    // 随无人机航拍实时更新右上角当前生态岛对应的加载器与版本区间！
+    const realm = bt < 48.6
+      ? { tag: 'Fabric · MC 1.20.1 — 1.21.4', col: PAL.gold }
+      : bt < 51.8
+        ? { tag: 'NeoForge · MC 1.21.5 — 1.21.11', col: '#7dd3fc' }
+        : { tag: 'Forge · MC 26.1 — 26.3', col: '#ffaa5e' };
+
+    // 1. 居中 1 行破题 (44.0..45.4拍) → 丝滑归位左上角，全程伴随右上角加载器版本实时标签！
+    kineticAnchor(ctx, bt, {
+      from: EV.s3TitleFrom,
+      dockAt: EV.s3TitleDock,
+      dockDur: 0.56,
+      to: EV.s3TitleTo,
       title: '3 大加载器 × 10 代 MC',
-      pills: [
-        { label: 'Fabric',   color: PAL.gold },
-        { label: 'NeoForge', color: '#7dd3fc' },
-        { label: 'Forge',    color: '#ffaa5e' },
-      ],
       accent: PAL.gold,
-      titleColor: PAL.ink,
-      style: 'slash',
-      dim: 0.68,
-      titleSize: 112,
-      inDur: 0.36,
-      outDur: 0.30,
+      cornerTag: realm.tag,
+      cornerColor: realm.col,
+      dim: 0.34,
+      baseSize: 104,
+      dockScale: 0.46,
     });
 
-    // 46.4–53.6 拍（3.6s）：100% 零文字纯享黄金夕阳三生态岛航拍！
-
-    // 2. 定标文拍（53.6–55.8 拍，1.1s）：三岛同框全景上稳健落下最终数字背书！
-    kineticCard(ctx, bt, {
-      from: EV.s3OutroFrom,
-      to: EV.s3OutroTo,
-      kicker: 'MC 1.20.1 — 26.3 全线覆盖',
-      title: '30 套官方构建目标',
-      sub: '一套创意，跨版本自动对齐编译',
-      accent: PAL.gold,
-      titleColor: PAL.gold,
-      subColor: PAL.ink,
-      style: 'slam',
-      dim: 0.60,
-      titleSize: 116,
-      inDur: 0.34,
-      outDur: 0.30,
-    });
+    // 2. 全景三岛同框时（53.6–55.8 拍），下方通透浮现金色定标徽章，完全不遮挡上方三座生态岛！
+    if (bt >= EV.s3OutroFrom && bt <= EV.s3TitleTo) {
+      const p = sat((bt - EV.s3OutroFrom) / 0.35);
+      const out = sat((EV.s3TitleTo - bt) / 0.28);
+      bigBadge(ctx, 960, 946 + (1 - expoOut(p)) * 28, '30 套官方构建目标 · 一套源码全系适配', {
+        size: 48, padX: 46, h: 90, borderColor: PAL.gold,
+        fillColor: 'rgba(8, 14, 28, 0.86)', textColor: PAL.gold,
+        alpha: Math.min(sat(p * 2.5), out), scale: backOut(p, 1.4), radius: 22,
+      });
+    }
   },
 };
