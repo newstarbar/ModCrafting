@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react'
-import type { WorkspaceMemberState } from '../../../modcrafting-core/src/contracts.ts'
+import { useState, type ReactNode } from 'react'
+import type { UserFeedbackItem, WorkspaceMemberState } from '../../../modcrafting-core/src/contracts.ts'
 import { isPanelId, type PanelId } from '../../../modcrafting-core/src/panels.ts'
+import { IconSend, PanelIcon } from '../Icon.tsx'
 import { PANEL_META, panelGroups, panelLabel } from './registry.ts'
 
 export interface WorkbenchContext {
@@ -18,6 +19,10 @@ export interface WorkbenchContext {
   activeMemberId?: string
   /** Omitted when the session is read-only or still connecting. */
   onSelectMember?: (memberId: string) => void
+  /** Unacknowledged human-in-the-loop items waiting for the AI to read. */
+  pendingFeedback?: readonly UserFeedbackItem[]
+  /** Submit a quick note/annotation from the right-hand context rail to the AI. */
+  onQuickFeedback?: (summary: string, panel: PanelId) => Promise<void>
 }
 
 const KIND_LABELS: Record<'mod' | 'modpack' | 'unknown', string> = {
@@ -37,13 +42,8 @@ const MEMBER_ROLE_LABELS: Record<WorkspaceMemberState['role'], string> = {
  *
  * Three columns are not cosmetic. Navigation answers "where can I go", the
  * context column answers "what am I inside right now" (workspace kind, target,
- * current phase, Agent recommendations), and the main column is the panel. A
- * panel therefore never has to reproduce session or workspace status, and App
- * only decides what to render in the middle.
- *
- * Mobile keeps the same information architecture: the two side columns collapse
- * and the grouped `<select>` becomes the navigation, still built from the same
- * registry rather than a second list.
+ * current phase, Agent recommendations, and Human-in-the-Loop feedback queue),
+ * and the main column is the active Studio panel.
  */
 export function WorkbenchShell({ active, context, header, banners, onNavigate, children }: {
   active: PanelId
@@ -56,6 +56,26 @@ export function WorkbenchShell({ active, context, header, banners, onNavigate, c
   const navigation = panelGroups(context.kind)
   const meta = PANEL_META[active]
   const recommendations = context.recommended.filter(isPanelId)
+  const [note, setNote] = useState('')
+  const [sending, setSending] = useState(false)
+  const [sentHint, setSentHint] = useState('')
+  const unreadFeedback = (context.pendingFeedback ?? []).filter((item) => !item.acknowledgedAt)
+
+  async function sendQuickNote() {
+    const text = note.trim()
+    if (!text || !context.onQuickFeedback) return
+    setSending(true); setSentHint('')
+    try {
+      await context.onQuickFeedback(text, active)
+      setNote('')
+      setSentHint('已推送给 AI，下一轮工具调用会自动读取。')
+    } catch (cause) {
+      setSentHint(String(cause))
+    } finally {
+      setSending(false)
+    }
+  }
+
   return <>
     {header}
     {banners}
@@ -68,11 +88,12 @@ export function WorkbenchShell({ active, context, header, banners, onNavigate, c
             aria-current={active === id ? 'page' : undefined}
             onClick={() => onNavigate(id)}
           >
-            <span aria-hidden>{entryMeta.icon}</span>{entryMeta.label}
+            <span className="nav-icon" aria-hidden><PanelIcon id={id} size="sm" /></span>
+            <span>{entryMeta.label}</span>
             {context.recommended.includes(id) && <i title="Agent 当前推荐" />}
           </button>)}
         </section>)}
-        <details><summary>更多工具</summary><p className="muted">知识库和 Fabric 工具由聊天 Agent 按任务调用。作业日志收在主栏底部的诊断区。</p></details>
+        <details><summary>更多说明</summary><p className="muted">源码逻辑由 AI 在宿主 IDE 中直接编写；本工作台通过 SSE 实时同步贴图、3D 模型、双语语言、构建诊断与真机验证。</p></details>
       </aside>
 
       <aside className="workbench-context" aria-label="工作区上下文">
@@ -98,8 +119,8 @@ export function WorkbenchShell({ active, context, header, banners, onNavigate, c
 
         <section className="context-card">
           <p className="eyebrow">当前面板</p>
-          <strong>{meta.icon} {meta.label}</strong>
-          <p className="muted">{meta.hint ?? '这个面板直接读写当前会话的工作区。'}</p>
+          <strong className="context-panel-title"><PanelIcon id={active} size="sm" /> {meta.label}</strong>
+          <p className="muted">{meta.hint ?? '这个面板直接读写当前会话的工作区，改动实时推送给 AI。'}</p>
         </section>
 
         <section className="context-card">
@@ -117,10 +138,40 @@ export function WorkbenchShell({ active, context, header, banners, onNavigate, c
           <p className="eyebrow">Agent 推荐</p>
           <div className="context-recommended">
             {recommendations.map((id) => <button key={id} onClick={() => onNavigate(id)}>
-              <span aria-hidden>{PANEL_META[id].icon}</span>{panelLabel(id)}
+              <span aria-hidden><PanelIcon id={id} size="xs" /></span>{panelLabel(id)}
             </button>)}
           </div>
         </section>}
+
+        <section className="context-card context-feedback">
+          <div className="row between">
+            <p className="eyebrow">给 AI 发批注</p>
+            {unreadFeedback.length > 0 && <span className="pill pill-accent">待 AI 读取 {unreadFeedback.length}</span>}
+          </div>
+          {!context.readOnly && context.onQuickFeedback && (
+            <div className="context-feedback-form">
+              <textarea
+                rows={2}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder={`针对“${meta.label}”提出修改意见或问题…`}
+              />
+              <button className="primary" disabled={sending || !note.trim()} onClick={() => void sendQuickNote()}>
+                <IconSend size="xs" />{sending ? '发送中…' : '推送给 AI'}
+              </button>
+              {sentHint && <small className="tone-ok">{sentHint}</small>}
+            </div>
+          )}
+          {unreadFeedback.length > 0 && (
+            <ul className="context-feedback-list">
+              {unreadFeedback.slice(-3).reverse().map((item) => (
+                <li key={item.id}>
+                  <span>{item.summary}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </aside>
 
       <main className="workbench-main">{children}</main>
@@ -133,6 +184,6 @@ export function WorkbenchShell({ active, context, header, banners, onNavigate, c
         </optgroup>)}
       </select></label>
     </nav>
-    <footer>ModCrafting Core · 关闭页面不会停止本会话作业 · 报告按会话隔离</footer>
+    <footer>ModCrafting Studio · SSE 实时同步 · 关闭页面不会停止本会话作业 · 报告按会话隔离</footer>
   </>
 }

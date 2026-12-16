@@ -115,8 +115,9 @@ test('the discover panel is modpack-only and mounted on both surfaces', () => {
   assert.match(app, /discover:\s*\(\)\s*=>/, 'the shell must mount the discover panel')
   assert.match(app, /<DiscoverPanel/, 'the discover panel must be imported and mounted')
 
-  const server = read('plugins/modcrafting-fabric/src/mcp-server.ts')
-  assert.match(server, /modcrafting_pack_discover/, 'the MCP surface must expose pack discovery')
+  const ext = read('plugins/modcrafting-fabric/src/tools/extension-tools.ts')
+  assert.match(ext, /modpack_workspace/, 'the MCP surface must expose consolidated pack workspace')
+  assert.match(ext, /'discover'/, 'modpack_workspace must support discover action')
 })
 
 test('the baseline panel is modpack-only and mounted on both surfaces', () => {
@@ -128,7 +129,7 @@ test('the baseline panel is modpack-only and mounted on both surfaces', () => {
   const app = read('packages/modcrafting-view/src/App.tsx')
   assert.match(app, /baseline:\s*\(\)\s*=>/, 'the shell must mount the baseline panel')
   assert.match(app, /<BaselinePanel/, 'the baseline panel must be imported and mounted')
-  assert.match(read('plugins/modcrafting-fabric/src/mcp-server.ts'), /modcrafting_pack_baseline/)
+  assert.match(read('plugins/modcrafting-fabric/src/tools/extension-tools.ts'), /'baseline'/)
 })
 
 test('the pack panel is modpack-only and mounted on both surfaces', () => {
@@ -141,8 +142,8 @@ test('the pack panel is modpack-only and mounted on both surfaces', () => {
   assert.match(app, /pack:\s*\(\)\s*=>/, 'the shell must mount the pack panel')
   assert.match(app, /<PackPanel/, 'the pack panel must be imported and mounted')
 
-  const server = read('plugins/modcrafting-fabric/src/mcp-server.ts')
-  assert.match(server, /modcrafting_pack_workspace/, 'the MCP surface must expose the pack workspace')
+  const ext = read('plugins/modcrafting-fabric/src/tools/extension-tools.ts')
+  assert.match(ext, /modpack_workspace/, 'the MCP surface must expose the pack workspace')
 })
 
 test('the bridge panel is modpack-only and mounted on both surfaces', () => {
@@ -155,8 +156,8 @@ test('the bridge panel is modpack-only and mounted on both surfaces', () => {
   assert.match(app, /bridge:\s*\(\)\s*=>/, 'the shell must mount the bridge panel')
   assert.match(app, /<BridgePanel/, 'the bridge panel must be imported and mounted')
 
-  const server = read('plugins/modcrafting-fabric/src/mcp-server.ts')
-  assert.match(server, /modcrafting_bridge_scaffold/, 'the MCP surface must expose bridge scaffolding')
+  const ext = read('plugins/modcrafting-fabric/src/tools/extension-tools.ts')
+  assert.match(ext, /bridgeScaffold/, 'the MCP surface must expose bridge scaffolding')
 })
 
 test('the transform panel is modpack-only and mounted on both surfaces', () => {
@@ -169,8 +170,8 @@ test('the transform panel is modpack-only and mounted on both surfaces', () => {
   assert.match(app, /transform:\s*\(\)\s*=>/, 'the shell must mount the transform panel')
   assert.match(app, /<TransformPanel/, 'the transform panel must be imported and mounted')
 
-  const server = read('plugins/modcrafting-fabric/src/mcp-server.ts')
-  assert.match(server, /modcrafting_transform/, 'the MCP surface must expose transforms')
+  const ext = read('plugins/modcrafting-fabric/src/tools/extension-tools.ts')
+  assert.match(ext, /modpack_transform/, 'the MCP surface must expose transforms')
   const browser = read('plugins/modcrafting-fabric/src/browser-server.ts')
   assert.match(browser, /z\.literal\('transform'\)/, 'the browser must accept a transform operation')
   assert.match(browser, /transformAction\(/, 'the browser operation must call the shared transform action')
@@ -194,8 +195,8 @@ test('the quest panel is wired into both the shell and the MCP surface', () => {
   const core = read('packages/modcrafting-core/src/panels.ts')
   assert.match(core, /'quest'/, 'the shared id list must declare quest')
 
-  const server = read('plugins/modcrafting-fabric/src/mcp-server.ts')
-  assert.match(server, /modcrafting_quest_workspace/, 'the MCP surface must expose the quest workspace')
+  const ext = read('plugins/modcrafting-fabric/src/tools/extension-tools.ts')
+  assert.match(ext, /modpack_quest/, 'the MCP surface must expose the quest workspace')
 })
 
 test('the replay panel is mounted in the shell and backed by the saved builds', () => {
@@ -245,21 +246,24 @@ test('the workbench context column switches pack members from the session state'
 })
 
 test('the MCP surface no longer hard-codes the panel list', () => {
-  const source = readFileSync(path.join(repositoryRoot, 'plugins/modcrafting-fabric/src/mcp-server.ts'), 'utf8')
+  const sources = [
+    read('plugins/modcrafting-fabric/src/mcp-server.ts'),
+    read('plugins/modcrafting-fabric/src/tools/core-tools.ts')
+  ].join('\n')
   assert.equal(
-    /currentModule:\s*z\.enum\(\[/.test(source),
+    /currentModule:\s*z\.enum\(\[/.test(sources),
     false,
     'currentModule must use panelIdSchema, not a hand-written enum'
   )
   assert.equal(
-    /recommendedModules:\s*z\.array\(z\.enum\(\[/.test(source),
+    /recommendedModules:\s*z\.array\(z\.enum\(\[/.test(sources),
     false,
     'recommendedModules must use panelIdSchema, not a hand-written enum'
   )
   assert.equal(
-    /view:\s*z\.enum\(\['overview'/.test(source),
+    /view:\s*z\.enum\(\['overview'/.test(sources),
     false,
     'open_workbench view must use panelIdSchema, not a hand-written enum'
   )
-  assert.match(source, /panelIdSchema/, 'mcp-server must import the shared schema')
+  assert.match(sources, /panelIdSchema/, 'MCP tool registration must import the shared schema')
 })

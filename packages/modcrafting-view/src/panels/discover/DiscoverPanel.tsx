@@ -129,7 +129,7 @@ export function DiscoverPanel({ workspacePath, initialTargetId, readOnly }: { wo
       <label>必须具备<textarea rows={3} value={mustHave} onChange={(event) => setMustHave(event.target.value)} placeholder="每行一个，例如：skyblock" /></label>
       <label>希望具备<textarea rows={3} value={niceToHave} onChange={(event) => setNiceToHave(event.target.value)} placeholder="每行一个，例如：map" /></label>
       <label>功能点<textarea rows={4} value={features} onChange={(event) => setFeatures(event.target.value)} placeholder="每行一个，例如：quest book / rewards" /></label>
-      <label>检索关键词<textarea rows={4} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="中英文都写，例如：ftb quests / 任务书" /></label>
+      <label>检索关键词<textarea rows={4} value={keywords} onChange={(event) => setKeywords(event.target.value)} placeholder="推荐英文能力词，例如：ftb quests, minimap, automation（Modrinth / CurseForge 检索命中率更高）" /></label>
       <label>领域<input value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="例如：adventure" /></label>
     </div>
 

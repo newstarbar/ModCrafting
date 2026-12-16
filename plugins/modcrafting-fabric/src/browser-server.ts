@@ -11,7 +11,10 @@ import {
   isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook,
   discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema,
   packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema,
-  transformAction, transformActionRequestSchema, workspaceRevisions, buildWorkspace
+  transformAction, transformActionRequestSchema, workspaceRevisions, buildWorkspace,
+  scanModProject, listNativeTextures, readNativeTexture, saveNativeTexture,
+  listNativeModels, resolveNativeModel, saveNativeModelJson, readBlockstateJson,
+  readNativeLang, saveNativeLang
 } from '../../../packages/modcrafting-core/src/index.ts'
 import { guiWorkspace, guiRequestSchema } from '../../../packages/modcrafting-core/src/gui-workspace.ts'
 import { readBuildForReplay } from '../../../packages/modcrafting-core/src/build-workspace.ts'
@@ -37,8 +40,20 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('texture'), request: textureRequestSchema }).strict(),
   z.object({ operation: z.literal('recipe'), request: recipeRequestSchema }).strict(),
   z.object({ operation: z.literal('project'), projectPath }).strict(),
+  z.object({ operation: z.literal('scan'), projectPath }).strict(),
   z.object({ operation: z.literal('validate'), projectPath }).strict(),
   z.object({ operation: z.literal('plan_read'), projectPath }).strict(),
+  z.object({ operation: z.literal('native_textures'), projectPath }).strict(),
+  z.object({ operation: z.literal('native_texture_read'), projectPath, texturePath: z.string().min(1) }).strict(),
+  z.object({ operation: z.literal('native_texture_save'), projectPath, texturePath: z.string().min(1), width: z.number().int().min(1).max(512), height: z.number().int().min(1).max(512), pixelsBase64: z.string().optional(), pngBase64: z.string().optional(), expectedRevision: z.string().nullable().optional() }).strict(),
+  z.object({ operation: z.literal('native_models'), projectPath }).strict(),
+  z.object({ operation: z.literal('native_model_read'), projectPath, modelId: z.string().min(1) }).strict(),
+  z.object({ operation: z.literal('native_model_save'), projectPath, modelId: z.string().min(1), json: z.record(z.string(), z.unknown()), expectedRevision: z.string().nullable().optional() }).strict(),
+  z.object({ operation: z.literal('native_blockstate_read'), projectPath, name: z.string().min(1) }).strict(),
+  z.object({ operation: z.literal('native_lang_read'), projectPath }).strict(),
+  z.object({ operation: z.literal('native_lang_save'), projectPath, zh_cn: z.record(z.string(), z.string()).optional(), en_us: z.record(z.string(), z.string()).optional(), expectedRevisions: z.object({ zh_cn: z.string().nullable().optional(), en_us: z.string().nullable().optional() }).optional() }).strict(),
+  z.object({ operation: z.literal('reload_assets'), instanceId: instanceId.optional() }).strict(),
+  z.object({ operation: z.literal('hotswap'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('feedback_add'), kind: feedbackKindSchema, panel: z.string().min(1).max(64), targetPath: z.string().max(400).optional(), summary: z.string().min(1).max(400), detail: z.string().max(2000).optional() }).strict(),
   z.object({ operation: z.literal('feedback_ack'), ids: z.array(z.string().uuid()).max(50).optional() }).strict(),
   z.object({ operation: z.literal('environment'), projectPath: projectPath.optional() }).strict(),
@@ -94,6 +109,11 @@ const BROWSER_WRITES: Record<string, readonly string[] | true> = {
   texture: ['import', 'save', 'bind'],
   recipe: ['save', 'migrate'],
   'gui-texture': ['save'],
+  native_texture_save: true,
+  native_model_save: true,
+  native_lang_save: true,
+  reload_assets: true,
+  hotswap: true,
   quest: ['save'],
   pack_baseline: ['write'],
   pack_workspace: ['create', 'save', 'add_entries', 'add_candidate', 'remove_entries', 'set_enabled', 'write_lock', 'solve', 'export'],
@@ -119,6 +139,11 @@ const BROWSER_LABELS: Record<string, string> = {
   'recipe.save': '浏览器保存了配方',
   'recipe.migrate': '浏览器迁移了配方',
   'gui-texture.save': '浏览器保存了 GUI 纹理',
+  native_texture_save: '浏览器保存了原生贴图',
+  native_model_save: '浏览器保存了原生 3D 模型',
+  native_lang_save: '浏览器保存了中英语言表',
+  reload_assets: '浏览器热重载了游戏资源',
+  hotswap: '浏览器执行了 JDWP 代码热替换',
   'quest.save': '浏览器保存了任务书修改',
   'pack_baseline.write': '浏览器替换了通用底座',
   'pack_workspace.create': '浏览器创建了整合包',
@@ -136,7 +161,8 @@ const BROWSER_LABELS: Record<string, string> = {
 
 /** Actions in the browser that represent human asset/config edits the AI should know about. */
 const FEEDBACK_WORTHY: ReadonlySet<string> = new Set([
-  'gui.save', 'content.save', 'texture.save', 'texture.bind', 'recipe.save', 'gui-texture.save', 'quest.save', 'profile_write'
+  'gui.save', 'content.save', 'texture.save', 'texture.bind', 'recipe.save', 'gui-texture.save',
+  'native_texture_save', 'native_model_save', 'native_lang_save', 'quest.save', 'profile_write'
 ])
 
 function nestedAction(action: BrowserAction): string | undefined {
@@ -487,6 +513,29 @@ export async function startBrowserView(
           watcher.watch(root)
           if (project.valid) runtime.updateSession(sessionId, { projectPath: project.path, currentModule: 'overview' })
           value = { ok: true, project }; break
+        }
+        case 'scan': {
+          const root = resolveProjectPath(action.projectPath)
+          watcher.watch(root)
+          value = { ok: true, index: scanModProject(root) }; break
+        }
+        case 'native_textures': value = listNativeTextures(resolveProjectPath(action.projectPath)); break
+        case 'native_texture_read': value = readNativeTexture(resolveProjectPath(action.projectPath), action.texturePath); break
+        case 'native_texture_save': value = saveNativeTexture({ projectPath: resolveProjectPath(action.projectPath), texturePath: action.texturePath, width: action.width, height: action.height, pixelsBase64: action.pixelsBase64, pngBase64: action.pngBase64, expectedRevision: action.expectedRevision }); break
+        case 'native_models': value = listNativeModels(resolveProjectPath(action.projectPath)); break
+        case 'native_model_read': value = resolveNativeModel(resolveProjectPath(action.projectPath), action.modelId, runtime.paths); break
+        case 'native_model_save': value = saveNativeModelJson({ projectPath: resolveProjectPath(action.projectPath), modelId: action.modelId, json: action.json, expectedRevision: action.expectedRevision }); break
+        case 'native_blockstate_read': value = readBlockstateJson(resolveProjectPath(action.projectPath), action.name); break
+        case 'native_lang_read': value = readNativeLang(resolveProjectPath(action.projectPath)); break
+        case 'native_lang_save': value = saveNativeLang({ projectPath: resolveProjectPath(action.projectPath), zh_cn: action.zh_cn, en_us: action.en_us, expectedRevisions: action.expectedRevisions }); break
+        case 'reload_assets': value = await runtime.reloadAssets(action.instanceId, sessionId); break
+        case 'hotswap': {
+          if (typeof (runtime as unknown as { hotswapClient?: (instanceId?: string, sessionId?: string) => Promise<Record<string, unknown>> }).hotswapClient === 'function') {
+            value = await (runtime as unknown as { hotswapClient: (instanceId?: string, sessionId?: string) => Promise<Record<string, unknown>> }).hotswapClient(action.instanceId, sessionId)
+          } else {
+            value = { ok: false, code: 'HOTSWAP_UNAVAILABLE', error: 'JDWP 热替换引擎尚未就绪，请重启客户端加载 Java 变更。', restartRequired: true }
+          }
+          break
         }
         case 'validate': {
           const root = resolveProjectPath(action.projectPath)
