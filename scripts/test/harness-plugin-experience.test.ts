@@ -33,7 +33,11 @@ test('workbench routes one backend to a selected project/editor, supports opt-ou
   assert.equal(fallback.code, 'BROWSER_OPEN_FAILED'); assert.ok(fallback.browserUrl); assert.equal(fallback.opened, false)
   assert.equal((await openWorkbench(undefined, {})).code, 'WORKBENCH_DISABLED')
   const empty = await mkdtemp(path.join(parent, 'empty-'))
-  assert.equal((await openWorkbench(url.href, { projectPath: empty, sessionId, backendId: 'backend-fixture' }, async () => { assert.fail('invalid project') })).code, 'PROJECT_UNAVAILABLE')
+  const emptyOpened = await openWorkbench(url.href, { projectPath: empty, sessionId, backendId: 'backend-fixture', open: false })
+  assert.equal(emptyOpened.ok, true)
+  assert.equal(emptyOpened.workspaceKind, 'empty')
+  const notADir = path.join(empty, 'file.txt'); await writeFile(notADir, 'not a dir')
+  assert.equal((await openWorkbench(url.href, { projectPath: notADir, sessionId, backendId: 'backend-fixture' }, async () => { assert.fail('invalid project') })).code, 'PROJECT_UNAVAILABLE')
 })
 
 test('PATH-only JDK becomes the same JAVA_HOME for a Windows build; cache stays under configured data', { skip: process.platform !== 'win32' }, async () => {

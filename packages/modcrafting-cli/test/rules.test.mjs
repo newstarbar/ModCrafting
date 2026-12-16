@@ -66,7 +66,7 @@ test('shared rules file keeps outside content and removes only the managed block
 test('user-modified managed block is kept on uninstall', () => {
   const home = makeHome('rules-kept'), file = path.join(home, 'RULES.md'), rulesHost = host(file)
   const records = installRules(rulesHost, ctx(home), options)
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('ModCrafting Fabric', 'My edited rules'))
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('# ModCrafting', '# My edited rules'))
   const result = removeRules(records)
   assert.equal(result.kept.length, 1)
   assert.match(fs.readFileSync(file, 'utf8'), /My edited rules/)
@@ -269,7 +269,7 @@ test('updating an existing file creates a backup', () => {
 test('rulesStatus reports a user-edited block as stale', () => {
   const home = makeHome('rules-status-stale'), file = path.join(home, 'RULES.md'), rulesHost = host(file)
   installRules(rulesHost, ctx(home), options)
-  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('ModCrafting Fabric', 'Edited by user'))
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('# ModCrafting', '# Edited by user'))
   const status = rulesStatus(rulesHost, ctx(home), options)[0]
   assert.equal(status.installed, true)
   assert.equal(status.current, false)

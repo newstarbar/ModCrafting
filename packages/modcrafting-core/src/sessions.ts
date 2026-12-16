@@ -223,12 +223,13 @@ export class SessionRegistry {
   }
 
   close(): void {
-    // Release leases for idle sessions on clean shutdown so a rapid restart can immediately
-    // reclaim the session without waiting for the OS process table; sessions with running child
-    // jobs still keep their lock until the process exits.
+    // Release leases for idle/settled sessions on clean shutdown so a rapid restart can immediately
+    // reclaim the session without waiting for the OS process table; sessions with running or
+    // still-settling stopped child jobs keep their lock until the process finishes exiting.
     for (const sessionId of [...this.owned]) {
       const record = this.readRecord(sessionId)
-      if (!record || !record.jobs.some((job) => job.status === 'running')) {
+      const unsettled = record?.jobs.some((job) => job.status === 'running' || (job.status === 'stopped' && !job.result && !job.error))
+      if (!unsettled) {
         this.release(sessionId)
       }
     }

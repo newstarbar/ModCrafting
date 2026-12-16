@@ -278,6 +278,7 @@ export class FabricRuntime {
   private sessions: SessionRegistry
   private observer?: BundledObserver
   private builder?: BundledBuilder
+  private closed = false
   private scaffoldIncludesWrapper: boolean
   readonly paths: RuntimePaths
   readonly version: string
@@ -1461,6 +1462,17 @@ export class FabricRuntime {
     return { ok: true, jobId, mode: 'headless' as const, projectPath: root, targetId: target.id, scenarioId: spec.id }
   }
   jobStatus(id: string, requestedSessionId?: string): JobSnapshot | CoreFailure {
+    if (this.closed) {
+      const value = this.jobs.status(id, requestedSessionId)
+      if ('status' in value) return value as JobSnapshot
+      if (requestedSessionId) {
+        try {
+          const saved = this.sessions.read(requestedSessionId).jobs.find((row) => row.id === id)
+          if (saved) return saved
+        } catch { /* ignore */ }
+      }
+      return value as CoreFailure
+    }
     if (requestedSessionId) {
       const storedSession = this.sessions.read(requestedSessionId)
       if (storedSession.status === 'ended') return storedSession.jobs.find((row) => row.id === id) || { ok: false, code: 'JOB_NOT_FOUND', error: '这个已结束任务中没有该作业。' }
@@ -1580,6 +1592,7 @@ export class FabricRuntime {
     return value
   }
   close(): void {
+    this.closed = true
     this.jobs.stopAll()
     for (const session of this.sessions.list()) {
       try { this.sessions.assertOwned(session.sessionId); this.syncSession(session.sessionId) } catch { /* another backend owns this session */ }
