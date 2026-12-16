@@ -106,5 +106,5 @@ node "${CODEBUDDY_PLUGIN_ROOT}/dist/mcp-server.js" --plan="<计划文件绝对�
 ## 8. 相关文档
 
 - `docs/host-distribution.md`：四宿主分发方式对照
-- `docs/agent-integration-boundaries.md`：谁负责对话、谁负责构建与验收
+- `docs/architecture.md`：Core、MCP、工作台与宿主边界
 - `docs/workbuddy-hooks.md`：三个钩子的契约与排错

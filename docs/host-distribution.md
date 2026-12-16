@@ -20,7 +20,7 @@ Core/MCP bundle 与 Skills 在各宿主之间复用；宿主清单和安装机�
 
 ## Agent Packs
 
-`ModCrafting-Agent-Packs-<tag>.zip` 覆盖 11 个宿主，默认输出到 `temp/agent-packs/`。每个包都带共享 bundle、三份 Skills、`pack.json` 与安装说明：
+`ModCrafting-Agent-Packs-<tag>.zip` 覆盖 11 个宿主，默认输出到 `temp/agent-packs/`。每个包都带共享 bundle、四份 Skills、`pack.json` 与安装说明：
 
 | Pack | 宿主 | 形态 |
 |---|---|---|
@@ -66,7 +66,7 @@ pnpm run candidate:build
 pnpm run plugin:qoder -- --source 'D:\path\to\product\plugin'
 ```
 
-`plugin:qoder` 在 `temp/qoder-artifacts/` 写出 ZIP。包内含 Qoder manifest、MCP 启动配置、commands、三份 Skills、许可证和兼容性指纹。默认使用 Qoder 管理的插件数据目录占位符，不需要修改 `settings.json`。
+`plugin:qoder` 在 `temp/qoder-artifacts/` 写出 ZIP。包内含 Qoder manifest、MCP 启动配置、commands、四份 Skills、许可证和兼容性指纹。默认使用 Qoder 管理的插件数据目录占位符，不需要修改 `settings.json`。
 
 安装和首次使用步骤见 [Qoder 使用指南](qoder-user-guide.md)。升级前应在 Qoder 中禁用旧版本或执行宿主支持的替换操作，再安装新 ZIP；不要直接覆盖正在运行的插件缓存。实际新聊天调用需登录 Qoder 后单独验收。
 

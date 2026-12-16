@@ -30,7 +30,7 @@ pnpm run candidate:build
 pnpm run plugin:qoder -- --source 'D:\path\to\candidate\plugin'
 ```
 
-ZIP 输出到 `temp/qoder-artifacts/`。它包含 Qoder manifest、`.mcp.json`、三份 Skills、命令、MCP bundle、许可证和兼容性指纹。默认使用 `${QODER_PLUGIN_DATA}` 独立数据目录，不写入 Qoder 设置。
+ZIP 输出到 `temp/qoder-artifacts/`。它包含 Qoder manifest、`.mcp.json`、四份 Skills、命令、MCP bundle、许可证和兼容性指纹。默认使用 `${QODER_PLUGIN_DATA}` 独立数据目录，不写入 Qoder 设置。
 
 ## 首次使用与游戏测试
 

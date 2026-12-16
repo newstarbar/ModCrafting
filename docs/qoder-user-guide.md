@@ -38,7 +38,7 @@
 2. 更新后重新连接并新建聊天。旧聊天可能仍连接旧后端。
 3. 以前单独添加过 ModCrafting 连接器时，保留其配置和数据，只启用一个来源，避免连到不同后端。
 
-当前发布版本：`0.2.10`（版本号语义见 AGENTS.md：Z=本地验证更新、Y=GitHub 发行版变更、X=大版本更新）。物品/食物/方块/工具/护甲可以在内容页直接画纹理；“纹理画板”工作区可以绘制 GUI 血条、Buff 图标和 HUD 图片，并在界面编辑器中作为“图片”元素使用。完整包包含四份技能、三个命令和 47 个工具，以及配套的第二版游戏测试组件。游戏启动时自动应用组件，无需自行下载或替换 JAR。
+产品版本以仓库 `package.json` / 发布包 `compatibility.json` 为准（版本号语义见 `AGENTS.md`）。物品/食物/方块/工具/护甲可以在内容页直接画纹理；“纹理画板”工作区可以绘制 GUI 血条、Buff 图标和 HUD 图片，并在界面编辑器中作为“图片”元素使用。完整包包含四份技能、三个命令、全部 MCP 工具以及配套的第二版游戏测试组件。游戏启动时自动应用组件，无需自行下载或替换 JAR。
 
 插件支持的 Minecraft 目标仍是 1.21.4；“插件版本”“Minecraft 版本”和“游戏测试组件版本”分别显示，不能互相替代。
 
@@ -96,4 +96,4 @@ pnpm run plugin:qoder --source "D:/your-checkout/temp/plugin-artifacts/modcrafti
 
 参考：[Qoder 官方插件文档](https://docs.qoder.com/qoder/plugins)、[插件结构参考](https://docs.qoder.com/cli/plugins-reference)、[Gradle 环境配置](https://docs.gradle.org/current/userguide/build_environment.html)。
 
-本地后端回归、浏览器检查、Qoder 组件加载和真实模型聊天是不同证据。具体本轮验证结果与未验证范围见仓库归档，不把工具发现成功当作真实模组验收。
+本地后端回归、浏览器检查、Qoder 组件加载和真实模型聊天是不同证据。本轮验证结果与未验证范围见 `CHANGELOG.md` 与 `docs/candidate-validation.md`，不把工具发现成功当作真实模组验收。

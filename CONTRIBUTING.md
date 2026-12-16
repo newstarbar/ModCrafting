@@ -25,7 +25,7 @@ pnpm test
 ## 改动前的检查
 
 1. 在 `packages/modcrafting-core` 和插件里找到现有调用点，再决定改哪里；MCP 层保持薄适配。
-2. 涉及宿主安装器的改动，同步更新 `scripts/hosts/hosts.mjs` 并运行 `pnpm run hosts:matrix`。
+2. 涉及宿主安装器的改动，同步更新 `packages/modcrafting-cli/lib/hosts.mjs` 并运行 `pnpm run hosts:matrix`。
 3. 涉及分发包的改动，确认 `pnpm run claude:check` 不会因插件清单漂移失败。
 
 ## 提交前必须通过

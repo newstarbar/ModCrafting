@@ -38,7 +38,7 @@ Node 的 `fetch` 不读取 `HTTPS_PROXY`，公司代理下联网安装会失败�
 
 1. 把自包含 MCP bundle 放到 `~/.modcrafting/versions/<version>/`（SHA-256 校验）。
 2. 在你的宿主配置里写入 `modcrafting-fabric` 一个条目（写前备份为 `.bak`，只动这一个键）。
-3. 把 3 个技能复制到宿主的 skills 目录（已存在且内容相同则不写）。
+3. 把 4 个技能复制到宿主的 skills 目录（已存在且内容相同则不写）。
 4. 记录到 `~/.modcrafting/state.json`，`uninstall` 只会删自己写过的内容。
 
 不会碰你的其它 MCP 服务器、模型配置、会话历史或项目文件。

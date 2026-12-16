@@ -1,6 +1,6 @@
 # 架构概览
 
-ModCrafting 的当前产品由一个本地 Node.js MCP 后端、可选浏览器工作台、Minecraft Observer V2 和外部 Agent 组成。旧 Electron/Desktop 程序不属于 `release` 分支。
+ModCrafting 由本地 Node.js MCP 后端、可选浏览器工作台、Minecraft Observer V2 / 建筑工作室模组和外部宿主 Agent 组成；宿主负责对话、模型与代码编辑，ModCrafting 负责工程、构建、创作工作区与确定性验证。
 
 ```mermaid
 flowchart LR
@@ -21,7 +21,8 @@ flowchart LR
 | `plugins/modcrafting-fabric/src/mcp-server.ts` | 工具注册和输入校验；将操作委托给 Core |
 | `plugins/modcrafting-fabric/src/browser-server.ts` | Token 鉴权、静态工作台服务、按 session 查询和操作 |
 | `plugins/modcrafting-fabric/src/workbench.ts` | 本地浏览器打开与链接返回 |
-| `bridge-mod/` | Observer V2 的游戏内状态、命令和准备阶段接口 |
+| `bridge-mod/` | Observer V2 的游戏内状态、输入守卫、命令和准备阶段接口（MC 1.21.4） |
+| `builder-mod/` | 游戏内虚空建筑工作室模组：结构导入、提交回写、逐步搭建回放与撤销（MC 1.21.4） |
 | `scripts/plugin/` | 插件构建、验证、Stage、Qoder ZIP 和候选包 |
 | `scripts/bench/` | 离线案例集与可选的真实游戏回归 |
 
