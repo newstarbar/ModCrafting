@@ -638,6 +638,11 @@ export class FabricRuntime {
       }
     }, sessionId)
     this.syncSession(sessionId)
+    try {
+      const startedSnap = this.jobs.status(jobId, sessionId)
+      if ('status' in startedSnap) this.emit({ type: 'job_status', sessionId, job: startedSnap as JobSnapshot })
+      this.emit({ type: 'session_updated', sessionId, session: this.sessions.read(sessionId) })
+    } catch { /* ignore */ }
     return { ok: true, jobId }
   }
   /**
@@ -751,12 +756,25 @@ export class FabricRuntime {
             job.output.push(`[modcrafting] JDWP HotSwap 监听 127.0.0.1:${jdwpPort}`)
           } catch { /* non-fatal: runClient continues without JDWP */ }
         }
-        const child = await this.toolchainProvider.startGradle(root, 'runClient', { onLog: (_, line) => job.output.push(line) }, extraGradleArgs)
+        const child = await this.toolchainProvider.startGradle(root, 'runClient', {
+          onLog: (_, line) => {
+            job.output.push(line)
+            this.emit({ type: 'job_log', sessionId, jobId: job.id, stream: 'minecraft', chunk: line })
+          }
+        }, extraGradleArgs)
         job.setChild(child); const code = await waitForChild(child)
         if (job.cancelled()) return { exitCode: code, code: 'CANCELLED' }
         if (code !== 0) throw new CoreError('CLIENT_FAILED', `Minecraft runClient exited ${code}`)
         return { exitCode: code }
-      } finally { releaseGameLease() }
+      } finally {
+        releaseGameLease()
+        setTimeout(() => {
+          try {
+            const snap = this.jobs.status(job.id, sessionId)
+            if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+          } catch { /* session ended */ }
+        }, 0).unref()
+      }
     }, sessionId)
     instance.jobId = jobId
     this.instances.set(instanceId, instance)
@@ -765,6 +783,13 @@ export class FabricRuntime {
     const preparationJobId = this.jobs.start('minecraft_prepare', async (job) => this.prepareInstance(instance, profile, job), sessionId)
     instance.preparationJobId = preparationJobId
     this.syncSession(sessionId)
+    try {
+      const gameSnap = this.jobs.status(jobId, sessionId)
+      if ('status' in gameSnap) this.emit({ type: 'job_status', sessionId, job: gameSnap as JobSnapshot })
+      const prepSnap = this.jobs.status(preparationJobId, sessionId)
+      if ('status' in prepSnap) this.emit({ type: 'job_status', sessionId, job: prepSnap as JobSnapshot })
+      this.emit({ type: 'session_updated', sessionId, session: this.sessions.read(sessionId) })
+    } catch { /* ignore */ }
     return { ok: true, instanceId, jobId, preparationJobId, gameDirectory: gameDir, sessionId, profile, ...(quickPlay ? { quickPlay: true } : {}) }
     } catch (cause) { releaseGameLease(); throw cause }
   }
@@ -958,11 +983,25 @@ export class FabricRuntime {
   }
   async runtimeStatus(id?: string, requestedSessionId?: string): Promise<GameRuntimeStatus> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId), job = this.jobStatus(current.jobId, sessionId)
-    const discovery = 'status' in job && job.status === 'running' ? readBridgeDiscovery(current.gameDirectory) : null
+    const jobRunning = 'status' in job && job.status === 'running'
+    const discovery = jobRunning ? readBridgeDiscovery(current.gameDirectory) : null
     const capabilities = discovery ? await bridgeRequest(discovery, 'GET', '/v2/capabilities') : undefined
     const bridgeReady = Boolean(capabilities?.ok && capabilities.data.protocolVersion === 2)
     const incompatible = capabilities?.status === 404 || discovery?.apiVersions && !discovery.apiVersions.includes(2)
-    let prep = this.preparationState.get(current.instanceId) || { phase: bridgeReady ? 'checking_world' : 'waiting_bridge' }
+    const preparationJob = current.preparationJobId ? this.jobStatus(current.preparationJobId, sessionId) : undefined
+    let prep = this.preparationState.get(current.instanceId)
+    if (!prep) {
+      if (!jobRunning) {
+        if (preparationJob && 'status' in preparationJob && preparationJob.status === 'failed') {
+          prep = { phase: 'failed', blockedReason: preparationJob.error || '上次准备测试世界失败' }
+        } else {
+          const jobStatus = 'status' in job ? job.status : 'stopped'
+          prep = { phase: jobStatus === 'failed' ? 'failed' : 'stopped', blockedReason: jobStatus === 'failed' && 'error' in job && job.error ? job.error : 'Minecraft 实例当前未运行' }
+        }
+      } else {
+        prep = { phase: bridgeReady ? 'checking_world' : 'waiting_bridge' }
+      }
+    }
     if (bridgeReady && discovery) {
       const status = await bridgeRequest(discovery, 'GET', '/v2/test-preparation')
       if (status.ok && typeof status.data.phase === 'string') {
@@ -970,7 +1009,6 @@ export class FabricRuntime {
         this.preparationState.set(current.instanceId, prep)
       }
     }
-    const preparationJob = current.preparationJobId ? this.jobStatus(current.preparationJobId, sessionId) : undefined
     // canRunTests is a contract, not a UI hint: an instance on a target without
     // an Observer runtime must report false even if the bridge happens to be ready.
     const resolved = this.instanceTarget(current.targetId) ?? this.inspectProjectTarget(current.projectPath)
@@ -982,7 +1020,9 @@ export class FabricRuntime {
         : undefined
     const canRunTests = Boolean(resolved) && !targetProblem && bridgeReady && prep.phase === 'test_ready'
     const control = bridgeReady && discovery ? await this.readControl(current) : this.cachedControl(current)
-    return { ok: true, ...current, job, bridgeReady, canRunTests, control, ...(resolved && runtimeTest ? { target: { id: resolved.id, runtimeTest } } : {}), preparation: { ...prep, ...(preparationJob ? { job: preparationJob } : {}) }, capabilities: capabilities?.data, ...(!canRunTests ? { code: targetProblem ? 'TARGET_RUNTIME_UNAVAILABLE' : incompatible ? 'OBSERVER_UPDATE_REQUIRED' : prep.phase === 'failed' ? 'GAME_PREPARATION_FAILED' : 'GAME_NOT_READY', message: targetProblem ?? (incompatible ? '游戏测试组件版本不匹配，请停止并用新版插件重启游戏。' : prep.blockedReason || '游戏仍在准备中；进入专用测试世界后才会运行测试。') } : {}) }
+    const notReadyCode = targetProblem ? 'TARGET_RUNTIME_UNAVAILABLE' : incompatible ? 'OBSERVER_UPDATE_REQUIRED' : !jobRunning ? 'INSTANCE_NOT_RUNNING' : prep.phase === 'failed' ? 'GAME_PREPARATION_FAILED' : 'GAME_NOT_READY'
+    const notReadyMessage = targetProblem ?? (incompatible ? '游戏测试组件版本不匹配，请停止并用新版插件重启游戏。' : !jobRunning ? (prep.blockedReason || 'Minecraft 客户端当前未运行；点击“启动测试世界”重新拉起实例。') : prep.blockedReason || '游戏仍在准备中；进入专用测试世界后才会运行测试。')
+    return { ok: true, ...current, job, bridgeReady, canRunTests, control, ...(resolved && runtimeTest ? { target: { id: resolved.id, runtimeTest } } : {}), preparation: { ...prep, ...(preparationJob ? { job: preparationJob } : {}) }, capabilities: capabilities?.data, ...(!canRunTests ? { code: notReadyCode, message: notReadyMessage } : {}) }
   }
   stopClient(id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return this.stopJob(this.instance(id, sessionId).jobId, sessionId) }
   async snapshot(id?: string, spec?: GameTestSpec, requestedSessionId?: string, options?: SnapshotOptions): Promise<BridgeResult> {
@@ -1121,7 +1161,24 @@ export class FabricRuntime {
       assetsReloaded
     }
   }
-  async screenshot(id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', '/v1/screenshot') }
+  async screenshot(id?: string, requestedSessionId?: string, options?: { hideObserverHud?: boolean }) {
+    const sessionId = this.sessionId(requestedSessionId)
+    const query = options?.hideObserverHud ? '?clean=1' : ''
+    return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', `/v1/screenshot${query}`)
+  }
+  async captureSequence(options: { frames?: number; intervalMs?: number; hideObserverHud?: boolean; label?: string } = {}, id?: string, requestedSessionId?: string) {
+    const sessionId = this.sessionId(requestedSessionId)
+    const frames = Math.max(2, Math.min(24, Math.floor(options.frames ?? 8)))
+    const intervalMs = Math.max(150, Math.min(3000, Math.floor(options.intervalMs ?? 500)))
+    const timeoutMs = Math.max(20_000, frames * intervalMs + 15_000)
+    return bridgeRequest(
+      await this.readyDiscovery(this.instance(id, sessionId)),
+      'POST',
+      '/v1/capture-sequence',
+      { frames, intervalMs, hideObserverHud: options.hideObserverHud !== false, ...(options.label ? { label: options.label } : {}) },
+      timeoutMs
+    )
+  }
   private async action(current: GameInstance, action: GameAction) {
     if (action.type === 'wait') { await new Promise((resolve) => setTimeout(resolve, action.ms)); return { ok: true, data: {} } }
     const discovery = await this.readyDiscovery(current)
@@ -1149,9 +1206,25 @@ export class FabricRuntime {
     // Fast failure for callers that start a test while the user holds control;
     // the in-job gate below still catches the race where takeover happens later.
     if (this.controlStates.get(current.instanceId)?.mode === 'manual') throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
-    const jobId = this.jobs.start('game_test', async (job) => this.runLiveGameTest(parsed.spec, current, job, minecraftVersion, sessionId), sessionId)
+    const jobId = this.jobs.start('game_test', async (job) => {
+      try {
+        return await this.runLiveGameTest(parsed.spec, current, job, minecraftVersion, sessionId)
+      } finally {
+        setTimeout(() => {
+          try {
+            const snap = this.jobs.status(job.id, sessionId)
+            if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+          } catch { /* session ended */ }
+        }, 0).unref()
+      }
+    }, sessionId)
     this.sessions.update(sessionId, { phase: '正在验证游戏效果', currentModule: 'tests', recommendedModules: ['tests'] })
     this.syncSession(sessionId)
+    try {
+      const snap = this.jobs.status(jobId, sessionId)
+      if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+      this.emit({ type: 'session_updated', sessionId, session: this.sessions.read(sessionId) })
+    } catch { /* ignore */ }
     return { ok: true, jobId, scenarioId: parsed.spec.id, mode: 'live' as const }
   }
 
@@ -1441,7 +1514,12 @@ export class FabricRuntime {
     const reportPath = headlessReportPath(root), minecraftVersion = target.minecraft
     const jobId = this.jobs.start('game_test', async (job) => {
       try {
-        const child = await this.toolchainProvider.startGradle(root, harnessTask, { onLog: (_, line) => job.output.push(line) })
+        const child = await this.toolchainProvider.startGradle(root, harnessTask, {
+          onLog: (_, line) => {
+            job.output.push(line)
+            this.emit({ type: 'job_log', sessionId, jobId: job.id, stream: 'test', chunk: line })
+          }
+        })
         job.setChild(child)
         const exitCode = await waitForChild(child)
         if (job.cancelled()) return { ok: false, code: 'CANCELLED', mode: 'headless', exitCode }
@@ -1455,10 +1533,21 @@ export class FabricRuntime {
         return { ...result, reportPath: written, mode: 'headless', projectPath: root, harnessError: String(cause) }
       } finally {
         this.headlessProjects.delete(key)
+        setTimeout(() => {
+          try {
+            const snap = this.jobs.status(job.id, sessionId)
+            if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+          } catch { /* session ended */ }
+        }, 0).unref()
       }
     }, sessionId)
     this.sessions.update(sessionId, { phase: '正在运行无头游戏测试', currentModule: 'tests', recommendedModules: ['tests'] })
     this.syncSession(sessionId)
+    try {
+      const snap = this.jobs.status(jobId, sessionId)
+      if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+      this.emit({ type: 'session_updated', sessionId, session: this.sessions.read(sessionId) })
+    } catch { /* ignore */ }
     return { ok: true, jobId, mode: 'headless' as const, projectPath: root, targetId: target.id, scenarioId: spec.id }
   }
   jobStatus(id: string, requestedSessionId?: string): JobSnapshot | CoreFailure {
@@ -1535,14 +1624,12 @@ export class FabricRuntime {
     return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), events: this.events(sessionId), workspaceMembers: this.workspaceMembers(sessionId), jobs: [...byId.values()], instances: [...instances.values()] }
   }
 
-  /** Append one event to a session's collaboration feed. The newest 100 are kept. */
+  /** Append one event to a session's collaboration feed. Persisted on disk (newest 200 kept). */
   recordEvent(sessionId: string, input: { source: SessionEventSource; kind: string; summary: string; operation?: string }): SessionEvent {
     this.sessions.read(sessionId)
     const event: SessionEvent = { eventId: randomUUID(), at: new Date().toISOString(), ...input }
-    const list = this.sessionEvents.get(sessionId) ?? []
-    list.push(event)
-    if (list.length > 100) list.splice(0, list.length - 100)
-    this.sessionEvents.set(sessionId, list)
+    const persisted = this.sessions.appendEvent(sessionId, event)
+    this.sessionEvents.set(sessionId, persisted)
     this.emit({ type: 'activity', sessionId, entry: structuredClone(event) })
     return structuredClone(event)
   }
@@ -1562,12 +1649,26 @@ export class FabricRuntime {
     return acked
   }
 
+  deleteUserFeedback(sessionId: string, ids: readonly string[]): string[] {
+    const removed = this.sessions.deleteUserFeedback(sessionId, ids)
+    if (removed.length > 0) this.emit({ type: 'feedback_acknowledged', sessionId, ids: removed })
+    return removed
+  }
+
   pendingUserActions(sessionId: string): UserFeedbackItem[] {
     return this.sessions.pendingUserActions(sessionId)
   }
 
+  allUserFeedback(sessionId: string): UserFeedbackItem[] {
+    return this.sessions.allUserFeedback(sessionId)
+  }
+
   events(sessionId: string): SessionEvent[] {
-    return structuredClone(this.sessionEvents.get(sessionId) ?? [])
+    const cached = this.sessionEvents.get(sessionId)
+    if (cached) return structuredClone(cached)
+    const loaded = this.sessions.readEvents(sessionId)
+    if (loaded.length > 0) this.sessionEvents.set(sessionId, loaded)
+    return structuredClone(loaded)
   }
 
   /**
@@ -1589,6 +1690,10 @@ export class FabricRuntime {
     const sessionId = this.sessionId(requestedSessionId), value = this.jobs.stop(id, sessionId)
     if (value.code === 'JOB_NOT_OWNED') throw new CoreError('JOB_NOT_OWNED', '不能停止其他任务会话的作业。')
     this.syncSession(sessionId)
+    try {
+      const snap = this.jobs.status(id, sessionId)
+      if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+    } catch { /* ignore */ }
     return value
   }
   close(): void {

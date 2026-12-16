@@ -53,7 +53,7 @@ test('Browser view uses loopback, authenticates APIs and rejects cross-site/rebi
   const rebinding = await new Promise<number>((resolve, reject) => { const request = httpRequest(f.url.origin + '/api/state', { headers: { ...f.headers, host: 'outside.example' } }, (reply) => { reply.resume(); resolve(reply.statusCode!) }); request.once('error', reject); request.end() })
   assert.equal(rebinding, 403)
   assert.equal((await fetch(f.url.origin + '/api/action', { method: 'POST', headers: f.headers, body: '{' })).status, 400)
-  assert.equal((await fetch(f.url.origin + '/api/action', { method: 'POST', headers: f.headers, body: 'x'.repeat(256 * 1024 + 1) })).status, 413)
+  assert.equal((await fetch(f.url.origin + '/api/action', { method: 'POST', headers: f.headers, body: 'x'.repeat(4 * 1024 * 1024 + 1) })).status, 413)
   assert.equal((await f.call({ operation: 'command', command: 'unsafe' })).code, 'INVALID_ARGUMENT')
   assert.equal((await f.call({ operation: 'build', projectPath: f.project, task: 'build & anything' })).code, 'INVALID_ARGUMENT')
   assert.equal((await f.call({ operation: 'project', projectPath: path.join(f.root, 'missing') })).code, 'PROJECT_UNAVAILABLE')

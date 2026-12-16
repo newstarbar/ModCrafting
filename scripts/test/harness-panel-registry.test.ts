@@ -34,7 +34,7 @@ test('the sidebar derives from the shared id list instead of copying it', () => 
   const app = read('packages/modcrafting-view/src/App.tsx')
   assert.equal(/type Module = '[a-z]+' \|/.test(app), false, 'App.tsx must use PanelId, not its own union')
   assert.equal(/const modules: Array<\{ id:/.test(app), false, 'App.tsx must not declare its own panel array')
-  assert.match(read('packages/modcrafting-view/src/shell/WorkbenchShell.tsx'), /navigation\.map/, 'the sidebar must iterate the grouped registry')
+  assert.match(read('packages/modcrafting-view/src/shell/WorkbenchShell.tsx'), /primaryGroups\.map/, 'the sidebar must iterate the grouped registry')
   assert.match(app, /PANEL_META\[activeModule\]/, 'labels must come from the registry')
 
   const registry = read('packages/modcrafting-view/src/shell/registry.ts')
@@ -60,10 +60,10 @@ test('navigation groups follow the declared scope order and never render an empt
   assert.deepEqual(groups.flatMap((group) => group.entries.map((entry) => entry.id)).sort(), [...PANEL_ORDER].sort(), 'every declared panel appears exactly once')
 })
 
-test('the shell owns a three-column layout with a mobile navigation fallback', () => {
+test('the shell owns a spacious two-column studio layout with a collaboration drawer and mobile navigation fallback', () => {
   const shell = read('packages/modcrafting-view/src/shell/WorkbenchShell.tsx')
-  assert.match(shell, /workbench-context/, 'the shell must render the context column')
-  assert.match(shell, /aria-label="工作区上下文"/, 'the context column needs an accessible name')
+  assert.match(shell, /workbench-drawer/, 'the shell must render the toggleable collaboration drawer')
+  assert.match(shell, /aria-label="AI 协作与上下文抽屉"/, 'the drawer needs an accessible name')
   assert.match(shell, /panelGroups\(/, 'the shell must derive navigation from the shared registry')
   assert.match(shell, /mobile-nav/, 'the shell must keep a navigation control on narrow screens')
 
@@ -73,8 +73,18 @@ test('the shell owns a three-column layout with a mobile navigation fallback', (
   assert.equal(/mobile-nav/.test(app), false, 'the mobile nav belongs to the shell, not to App')
 
   const css = read('packages/modcrafting-view/src/view.css')
-  assert.match(css, /\.workbench-shell\{display:grid;grid-template-columns:205px 230px minmax\(0,1fr\)/, 'the desktop shell must be three columns')
-  assert.match(css, /\.workbench-context\{/, 'the context column needs its own layout rules')
+  assert.match(css, /\.workbench-shell\{display:grid;grid-template-columns:212px minmax\(0,1fr\)/, 'the desktop shell must be a crisp two-column grid')
+  assert.match(css, /\.workbench-drawer\{/, 'the collaboration drawer needs its own layout rules')
+})
+
+test('the plan panel is a global panel mounted in both the shell and the MCP surface', () => {
+  assert.equal(PANEL_META.plan.scope, 'global')
+  assert.ok(visiblePanels('mod').some((entry) => entry.id === 'plan'), 'a single mod has access to Plan Mode')
+  assert.ok(visiblePanels('modpack').some((entry) => entry.id === 'plan'), 'a modpack has access to Plan Mode')
+  const app = read('packages/modcrafting-view/src/App.tsx')
+  assert.match(app, /<PlanStudioPanel/, 'the plan studio panel must be mounted')
+  const tools = read('plugins/modcrafting-fabric/src/tools/core-tools.ts')
+  assert.match(tools, /'mod_plan'/, 'the MCP surface must expose mod_plan')
 })
 
 test('the instance scope owns runtime panels and is reachable from every workspace', () => {
@@ -223,7 +233,7 @@ test('the collaboration feed is a global panel backed by both writers', () => {
   assert.ok(visiblePanels('modpack').some((entry) => entry.id === 'activity'), 'a pack task also sees the feed')
 
   const app = read('packages/modcrafting-view/src/App.tsx')
-  assert.match(app, /<ActivityPanel/, 'the activity panel must be mounted')
+  assert.match(app, /<CollaborationHubPanel/, 'the collaboration hub panel must be mounted')
   assert.match(app, /runtime\.events/, 'the panel must read the session event feed')
 
   const server = read('plugins/modcrafting-fabric/src/mcp-server.ts')

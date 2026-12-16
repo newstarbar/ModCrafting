@@ -124,8 +124,13 @@ public final class BridgeHttpServer {
             Map<String, Object> result;
             long timeout = path.contains("screenshot") ? 15_000 : 8_000;
             String finalPath = path;
+            String rawQuery = exchange.getRequestURI().getRawQuery();
             if ("GET".equalsIgnoreCase(method)) {
-                result = ClientTasks.supply(() -> routeGet(finalPath, exchange.getRequestURI().getRawQuery()), timeout);
+                if ("/v1/screenshot".equals(finalPath) && "1".equals(queryString(rawQuery, "clean", "0"))) {
+                    result = GameQueries.screenshotWithCleanHud(true);
+                } else {
+                    result = ClientTasks.supply(() -> routeGet(finalPath, rawQuery), timeout);
+                }
             } else if ("POST".equalsIgnoreCase(method)) {
                 String bodyText = readBody(exchange);
                 Map<String, Object> body = bodyText.isBlank()
@@ -133,12 +138,15 @@ public final class BridgeHttpServer {
                         : GSON.fromJson(bodyText, MAP_TYPE.getType());
                 if (body == null) body = Map.of();
                 Map<String, Object> finalBody = body;
-                // Resource reload awaits both server and client futures; running
-                // it through ClientTasks would block the client thread on work
-                // that itself needs the client thread to progress.
-                result = "/v2/reload".equals(finalPath)
-                        ? ReloadApi.reload()
-                        : ClientTasks.supply(() -> routePost(finalPath, finalBody), timeout);
+                // Resource reload and burst sequence capture coordinate across ticks/frames;
+                // running them through ClientTasks would deadlock the client thread.
+                if ("/v2/reload".equals(finalPath)) {
+                    result = ReloadApi.reload();
+                } else if ("/v1/capture-sequence".equals(finalPath)) {
+                    result = GameQueries.captureSequence(finalBody);
+                } else {
+                    result = ClientTasks.supply(() -> routePost(finalPath, finalBody), timeout);
+                }
             } else {
                 writeJson(exchange, 405, Map.of("ok", false, "code", "METHOD_NOT_ALLOWED", "error", "仅支持 GET/POST"));
                 return;

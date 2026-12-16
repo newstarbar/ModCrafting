@@ -21,6 +21,8 @@ export interface PanelMeta {
   readonly requiresProject: boolean
   /** One line shown in the empty state, so a blank panel is never a dead end. */
   readonly hint?: string
+  /** Auxiliary / legacy panels tucked under a collapsible sidebar group so primary nav stays crisp. */
+  readonly legacy?: boolean
 }
 
 /** Everything a panel may read from the shell. Kept small on purpose. */

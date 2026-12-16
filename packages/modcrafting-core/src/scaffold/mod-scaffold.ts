@@ -735,6 +735,16 @@ public final class ModCreativeTabs {
   ]
 }
 
+/** Workspace/agent metadata entries that should NOT block scaffolding a new mod in an initialized folder. */
+const SAFE_SCAFFOLD_ENTRIES = new Set([
+  '.modcrafting', '.claude', '.codex', '.cursor', '.vscode', '.idea', '.git', '.mcp.json',
+  'claude.md', 'agents.md', 'readme.md', 'license', '.gitignore', 'docs', 'start-workbench.cmd'
+])
+
+function hasBlockingScaffoldEntries(entries: string[]): boolean {
+  return entries.some((name) => !SAFE_SCAFFOLD_ENTRIES.has(name.toLowerCase()))
+}
+
 /**
  * Industrial-grade Code-First mod scaffold.
  * Produces clean shared registries, CreativeModeTab, client/mixin entrypoints, and Mojmap by default.
@@ -749,7 +759,7 @@ export async function scaffoldCodeFirstMod(input: CodeFirstScaffoldInput): Promi
     throw new Error('modId must start with a lowercase letter and contain only [a-z0-9_-]')
   }
   const root = path.resolve(input.projectPath)
-  if (existsSync(root) && (await readdir(root)).length > 0) {
+  if (existsSync(root) && hasBlockingScaffoldEntries(await readdir(root))) {
     throw new Error('refusing to scaffold into a non-empty directory')
   }
   const loader = input.loader ?? 'fabric'
@@ -781,6 +791,7 @@ export async function scaffoldCodeFirstMod(input: CodeFirstScaffoldInput): Promi
   const filesWritten: string[] = []
   for (const file of files) {
     const dest = path.join(root, ...file.path.split('/'))
+    if (file.path === '.gitignore' && existsSync(dest)) continue
     await mkdir(path.dirname(dest), { recursive: true })
     await writeFile(dest, file.content, 'utf8')
     filesWritten.push(file.path)

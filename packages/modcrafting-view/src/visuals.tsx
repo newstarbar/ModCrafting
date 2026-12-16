@@ -18,5 +18,6 @@ export function useVisuals(projectPath: string, itemIds: string[], textureIds: s
 export function ItemVisual({ image, label }: { image?: string | null; label: string }) {
   const [failed, setFailed] = useState(false)
   useEffect(() => setFailed(false), [image])
-  return image && !failed ? <img className="recipe-item-image" src={image} alt="" draggable={false} onError={() => setFailed(true)} /> : <span className="recipe-item-mark" aria-hidden title="无静态贴图">{label.slice(0, 2)}</span>
+  const glyph = label.trim().slice(0, 1).toUpperCase() || '?'
+  return image && !failed ? <img className="recipe-item-image" src={image} alt="" draggable={false} onError={() => setFailed(true)} /> : <span className="recipe-item-mark" aria-hidden title="离线文字徽章">{glyph}</span>
 }

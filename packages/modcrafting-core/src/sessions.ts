@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { GameInstance, JobSnapshot, TaskSession, UserFeedbackItem, UserFeedbackKind } from './contracts.ts'
+import type { GameInstance, JobSnapshot, SessionEvent, TaskSession, UserFeedbackItem, UserFeedbackKind } from './contracts.ts'
 import { PRIMARY_MEMBER_ID, type WorkspaceKind } from './workspace-model.ts'
 
 type SessionRecord = TaskSession & { schemaVersion: 1; backendOwner?: string; ownerPid?: number }
@@ -194,6 +194,50 @@ export class SessionRegistry {
   pendingUserActions(sessionId: string): UserFeedbackItem[] {
     const record = this.mustRead(sessionId)
     return structuredClone((record.pendingUserActions ?? []).filter((item) => !item.acknowledgedAt))
+  }
+
+  allUserFeedback(sessionId: string): UserFeedbackItem[] {
+    const record = this.mustRead(sessionId)
+    return structuredClone(record.pendingUserActions ?? [])
+  }
+
+  deleteUserFeedback(sessionId: string, ids: readonly string[]): string[] {
+    const record = this.mustOwn(sessionId)
+    const targetSet = new Set(ids)
+    const before = record.pendingUserActions ?? []
+    const removed: string[] = []
+    record.pendingUserActions = before.filter((item) => {
+      if (targetSet.has(item.id)) { removed.push(item.id); return false }
+      return true
+    })
+    if (removed.length > 0) {
+      record.updatedAt = new Date().toISOString()
+      this.write(record)
+    }
+    return removed
+  }
+
+  readEvents(sessionId: string): SessionEvent[] {
+    const file = path.join(this.root, `${sessionId}.events.json`)
+    if (!existsSync(file)) return []
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'))
+      return Array.isArray(parsed) ? parsed as SessionEvent[] : []
+    } catch { return [] }
+  }
+
+  appendEvent(sessionId: string, event: SessionEvent): SessionEvent[] {
+    const list = this.readEvents(sessionId)
+    list.push(event)
+    const capped = list.length > 100 ? list.slice(-100) : list
+    try {
+      mkdirSync(this.root, { recursive: true })
+      const target = path.join(this.root, `${sessionId}.events.json`)
+      const temporary = `${target}.${process.pid}.tmp`
+      writeFileSync(temporary, JSON.stringify(capped), { encoding: 'utf8', mode: 0o600 })
+      renameSync(temporary, target)
+    } catch { /* non-fatal collaboration feed persistence */ }
+    return capped
   }
 
   sync(sessionId: string, jobs: JobSnapshot[], instances: GameInstance[]): void {

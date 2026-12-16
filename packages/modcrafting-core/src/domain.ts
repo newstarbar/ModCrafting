@@ -53,7 +53,7 @@ export interface GameTestSpec {
 }
 
 export function isAllowedBridgeApiPath(apiPath: string): boolean {
-  return /^\/v[12]\/(capabilities|command|snapshot|query|inspect|screen|inventory|world|entity|chat|input|input-guard|screenshot|reload|test-preparation)(?:[/?]|$)/.test(apiPath)
+  return /^\/v[12]\/(capabilities|command|snapshot|query|inspect|screen|inventory|world|entity|chat|input|input-guard|screenshot|capture-sequence|reload|test-preparation)(?:[/?]|$)/.test(apiPath)
 }
 
 export function pointerValue(value: unknown, pointer: string): unknown {
@@ -105,15 +105,94 @@ export function validateGameTestSpec(value: unknown): { ok: true; spec: GameTest
 }
 
 export function gameTestTemplate(featureType: GameFeatureType = 'new_item'): GameTestSpec {
-  return {
-    version: 2,
-    id: 'my_test',
-    featureType,
-    subject: {},
-    setup: [],
-    actions: [{ type: 'wait', ms: 250, label: '等待游戏状态稳定' }],
-    assertions: [{ type: 'snapshot_value', source: 'screen', pointer: '/inWorld', equals: true }],
-    cleanup: []
+  switch (featureType) {
+    case 'new_item':
+      return {
+        version: 2,
+        id: 'verify_new_item',
+        featureType: 'new_item',
+        subject: { id: 'minecraft:diamond' },
+        setup: [{ type: 'command', command: 'clear @s', label: '清空测试背包' }],
+        actions: [
+          { type: 'command', command: 'give @s minecraft:diamond 1', label: '发放目标物品' },
+          { type: 'wait', ms: 200, label: '等待背包同步' }
+        ],
+        assertions: [{ type: 'inventory_contains', itemId: 'minecraft:diamond', countAtLeast: 1 }],
+        cleanup: [{ type: 'command', command: 'clear @s', label: '清理测试物品' }]
+      }
+    case 'new_block':
+      return {
+        version: 2,
+        id: 'verify_new_block',
+        featureType: 'new_block',
+        subject: { id: 'minecraft:gold_block' },
+        setup: [{ type: 'command', command: 'setblock 0 100 4 minecraft:air', label: '清空测试方块位' }],
+        actions: [
+          { type: 'command', command: 'setblock 0 100 4 minecraft:gold_block', label: '放置目标方块' },
+          { type: 'wait', ms: 200, label: '等待区块同步' }
+        ],
+        assertions: [{ type: 'block_equals', x: 0, y: 100, z: 4, blockId: 'minecraft:gold_block' }],
+        cleanup: [{ type: 'command', command: 'setblock 0 100 4 minecraft:air', label: '还原测试方块位' }]
+      }
+    case 'new_recipe':
+      return {
+        version: 2,
+        id: 'verify_recipe_unlock',
+        featureType: 'new_recipe',
+        subject: { id: 'minecraft:stick' },
+        setup: [{ type: 'command', command: 'clear @s', label: '清空测试背包' }],
+        actions: [
+          { type: 'command', command: 'recipe give @s *', label: '解锁全部配方' },
+          { type: 'command', command: 'give @s minecraft:oak_planks 2', label: '发放合成材料' },
+          { type: 'wait', ms: 250, label: '等待配方状态同步' }
+        ],
+        assertions: [{ type: 'inventory_contains', itemId: 'minecraft:oak_planks', countAtLeast: 2 }],
+        cleanup: [{ type: 'command', command: 'clear @s', label: '清理测试材料' }]
+      }
+    case 'entity_behavior':
+      return {
+        version: 2,
+        id: 'verify_entity_behavior',
+        featureType: 'entity_behavior',
+        subject: { id: 'minecraft:armor_stand' },
+        setup: [{ type: 'command', command: 'kill @e[tag=mc_test_subject]', label: '清理残留测试实体' }],
+        actions: [
+          { type: 'command', command: 'summon minecraft:armor_stand ~ ~ ~2 {Tags:["mc_test_subject"]}', label: '召唤测试实体' },
+          { type: 'wait', ms: 350, label: '等待实体完成初始化' }
+        ],
+        assertions: [{ type: 'entity_exists', entityType: 'minecraft:armor_stand', tag: 'mc_test_subject', exists: true }],
+        cleanup: [{ type: 'command', command: 'kill @e[tag=mc_test_subject]', label: '清理测试实体' }]
+      }
+    case 'hud_gui':
+      return {
+        version: 2,
+        id: 'verify_hud_overlay',
+        featureType: 'hud_gui',
+        subject: {},
+        setup: [],
+        actions: [
+          { type: 'wait', ms: 400, label: '等待客户端界面与 HUD 稳定' }
+        ],
+        assertions: [
+          { type: 'snapshot_value', source: 'screen', pointer: '/inWorld', equals: true }
+        ],
+        cleanup: []
+      }
+    case 'player_interaction':
+    default:
+      return {
+        version: 2,
+        id: 'verify_player_interaction',
+        featureType: 'player_interaction',
+        subject: {},
+        setup: [],
+        actions: [
+          { type: 'input', action: 'jump', args: { durationMs: 120 }, label: '触发玩家跳跃交互' },
+          { type: 'wait', ms: 300, label: '等待游戏状态稳定' }
+        ],
+        assertions: [{ type: 'snapshot_value', source: 'screen', pointer: '/inWorld', equals: true }],
+        cleanup: []
+      }
   }
 }
 
@@ -127,7 +206,8 @@ export const testProfileSchema = z.object({
   map: z.object({ source: z.enum(['generated', 'save_copy']), terrain: z.enum(['flat', 'normal']), seed: z.string().max(80), sourcePath: z.string().min(1).optional() }).strict().refine((value) => value.source !== 'save_copy' || Boolean(value.sourcePath), 'save_copy requires sourcePath'),
   gameMode: z.enum(['creative', 'survival', 'adventure']),
   difficulty: z.enum(['peaceful', 'easy', 'normal', 'hard']),
-  allowCommands: z.boolean()
+  allowCommands: z.boolean(),
+  hideObserverHud: z.boolean().optional()
 }).strict()
 export type TestProfile = z.infer<typeof testProfileSchema>
 export const DEFAULT_TEST_PROFILE: TestProfile = {

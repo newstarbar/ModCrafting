@@ -3,9 +3,9 @@
  * are called.
  *
  * The id list itself lives in `core/src/panels.ts`, because the MCP session tool
- * and `open_workbench` validate against it too. This file only attaches labels
- * and layout hints, and `Record<PanelId, PanelMeta>` makes a missing entry a
- * compile error rather than a blank tab at runtime.
+ * and `mod_workbench` validate against it too. This file attaches labels,
+ * scopes, and layout hints; `Record<PanelId, PanelMeta>` makes a missing entry
+ * a compile error rather than a blank tab at runtime.
  */
 
 import { PANEL_IDS, isPanelId, type PanelId } from '../../../modcrafting-core/src/panels.ts'
@@ -18,26 +18,28 @@ export const PANEL_ORDER: readonly PanelId[] = PANEL_IDS
 export const SCOPE_ORDER: readonly PanelScope[] = ['global', 'mod', 'modpack', 'instance']
 
 export const SCOPE_LABELS: Record<PanelScope, string> = {
-  global: '通用',
-  mod: '单模组',
+  global: '工作流',
+  mod: '模组工坊',
   modpack: '整合包',
-  instance: '实例'
+  instance: '运行与测试'
 }
 
 export const PANEL_META: Record<PanelId, PanelMeta> = {
-  overview: { label: '概览', icon: '⌂', scope: 'global', requiresProject: false },
-  content: { label: '内容', icon: '◇', scope: 'mod', requiresProject: true, hint: '先打开一个有效的模组工程，再编辑物品、方块与实体。' },
-  textures: { label: '贴图', icon: '▩', scope: 'mod', requiresProject: true, hint: 'AI 贴图工作区需要一个有效工程来定位资源目录。' },
-  paint: { label: '纹理画板', icon: '▧', scope: 'mod', requiresProject: true, hint: 'GUI 纹理保存在工程的 assets 下，请先打开工程。' },
-  recipe: { label: '配方', icon: '▦', scope: 'mod', requiresProject: true, hint: '配方目录随 Minecraft 版本变化，需要一个声明了目标的工程。' },
-  gui: { label: '界面', icon: '▣', scope: 'mod', requiresProject: true, hint: '界面工作区生成 Java 源码，需要有效工程。' },
-  model: { label: '模型', icon: '⬡', scope: 'mod', requiresProject: true, hint: '体素模型编译为工程内的模型 JSON 与图集。' },
-  build: { label: '构建', icon: '⚒', scope: 'mod', requiresProject: true, hint: '构建使用工程自带的 Gradle Wrapper。' },
-  replay: { label: '搭建回放', icon: '◔', scope: 'mod', requiresProject: true, hint: '回放读取 .modcrafting/builds 里保存的建筑；先让 Agent 用 fabric_build_workspace 的 save 存一份。' },
-  game: { label: '游戏', icon: '▶', scope: 'instance', requiresProject: true, hint: '启动测试游戏需要有效工程与 JDK 21；每次启动都属于一个独立实例。' },
-  tests: { label: '测试', icon: '✓', scope: 'instance', requiresProject: true, hint: '游戏内验证要等测试世界准备完成，结果归属于当前实例。' },
-  reports: { label: '报告', icon: '▤', scope: 'global', requiresProject: false },
-  activity: { label: '协作', icon: '◷', scope: 'global', requiresProject: false },
+  overview: { label: '总览', icon: '⌂', scope: 'global', requiresProject: false, hint: '查看模组架构、Java 源码/Mixin/资产映射与环境健康度。' },
+  plan: { label: '规划', icon: '✦', scope: 'global', requiresProject: false, hint: '插件专属交互式开发规划台：审阅双版本方案、勾选里程碑、章节批注与批准。' },
+  reports: { label: '报告', icon: '▤', scope: 'global', requiresProject: false, hint: '统一查看游戏测试断言报告、构建诊断、实机截图画廊、帧序列与崩溃日志。' },
+  activity: { label: '协作', icon: '◷', scope: 'global', requiresProject: false, hint: '管理待 AI 处理的反馈队列与 Agent/浏览器/文件监听的实时协作时间线。' },
+  textures: { label: '贴图与音频', icon: '▩', scope: 'mod', requiresProject: true, hint: '统一编辑全目录原生 PNG 贴图（Item/Block/Entity/GUI/Icon）、AI 图生像素与 OGG 音频试听。' },
+  model: { label: '3D 模型', icon: '⬡', scope: 'mod', requiresProject: true, hint: '实时 Three.js 预览和编辑原生 MC 3D 模型、Blockstate 变体与体素模型。' },
+  recipe: { label: '配方与语言', icon: '▦', scope: 'mod', requiresProject: true, hint: '编辑合成/烧炼配方与中英双语翻译矩阵（自动标出缺失键）。' },
+  build: { label: '构建', icon: '⚒', scope: 'mod', requiresProject: true, hint: '使用受控 Gradle Daemon 快速编译，并自动解析 javac / Mixin / 映射诊断。' },
+  game: { label: '实机运行', icon: '▶', scope: 'instance', requiresProject: true, hint: '启动独立测试世界、热重载资源、JDWP 代码热替换、执行命令与手动接管。' },
+  tests: { label: '测试工坊', icon: '✓', scope: 'instance', requiresProject: true, hint: '可视化组装测试动作与断言、选择 Live/Headless 通道、截取干净画面与动态帧序列。' },
+  // Legacy / auxiliary authoring tools (tucked under collapsible section in sidebar, routes stay 100% live)
+  content: { label: '模板内容', icon: '◇', scope: 'mod', requiresProject: true, legacy: true, hint: '可选的声明式基础物品/方块/实体模板向导；Code-First 模组推荐直接由 AI 编写 Java。' },
+  paint: { label: 'GUI 画板', icon: '▧', scope: 'mod', requiresProject: true, legacy: true, hint: '传统 GUI 纹理画板（已合并进「贴图与音频」，保留兼容入口）。' },
+  gui: { label: '界面布局', icon: '▣', scope: 'mod', requiresProject: true, legacy: true, hint: '可视化拖拽生成基础 Screen/HUD 模板；复杂手写界面请直接编辑 Java 源码。' },
+  replay: { label: '搭建回放', icon: '◔', scope: 'mod', requiresProject: true, legacy: true, hint: '回放 .modcrafting/builds 中保存的建筑结构（启用 --toolsets=build 时由 mc_build_workspace 生成）。' },
   quest: {
     label: '任务书',
     icon: '⚑',
@@ -94,7 +96,7 @@ export function panelEntries(): Array<{ id: PanelId; meta: PanelMeta }> {
  * Panels that make sense for the current workspace kind.
  *
  * A modpack contains authored member projects, so it sees the mod panels too.
- * A single-mod workspace has no pack-level book or pack list, so those stay out.
+ * A single-mod workspace hides pack-only panels unless the user toggles modpack mode.
  */
 export function visiblePanels(kind: 'mod' | 'modpack' | undefined): Array<{ id: PanelId; meta: PanelMeta }> {
   const usable = kind ?? 'mod'
@@ -104,9 +106,9 @@ export function visiblePanels(kind: 'mod' | 'modpack' | undefined): Array<{ id: 
   return panelEntries().filter((entry) => included.includes(entry.meta.scope))
 }
 
-/** The sidebar model: ordered, non-empty groups of visible panels. */
-export function panelGroups(kind: 'mod' | 'modpack' | undefined): Array<{ scope: PanelScope; label: string; entries: Array<{ id: PanelId; meta: PanelMeta }> }> {
-  const visible = visiblePanels(kind)
+/** Primary sidebar groups (excluding auxiliary/legacy items, which render in a collapsed drawer). */
+export function panelGroups(kind: 'mod' | 'modpack' | undefined, options: { includeLegacy?: boolean } = { includeLegacy: true }): Array<{ scope: PanelScope; label: string; entries: Array<{ id: PanelId; meta: PanelMeta }> }> {
+  const visible = visiblePanels(kind).filter((entry) => options.includeLegacy !== false || !entry.meta.legacy)
   return SCOPE_ORDER
     .map((scope) => ({
       scope,
@@ -114,4 +116,8 @@ export function panelGroups(kind: 'mod' | 'modpack' | undefined): Array<{ scope:
       entries: visible.filter((entry) => entry.meta.scope === scope)
     }))
     .filter((group) => group.entries.length > 0)
+}
+
+export function legacyPanels(kind: 'mod' | 'modpack' | undefined): Array<{ id: PanelId; meta: PanelMeta }> {
+  return visiblePanels(kind).filter((entry) => entry.meta.legacy)
 }

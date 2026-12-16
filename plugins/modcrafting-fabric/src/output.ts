@@ -14,9 +14,10 @@ export type ToolAnnotations = {
 type Hint = readonly [title: string, readOnly: boolean, destructive: boolean, idempotent: boolean, openWorld: boolean]
 
 const TOOLS: Record<string, Hint> = {
-  // --- Consolidated Core Modding Surface (14 tools) ---
+  // --- Consolidated Core Modding Surface (15 tools) ---
   mod_session: ['Mod session', false, false, false, false],
   mod_workbench: ['Visual workbench', false, false, false, false],
+  mod_plan: ['Mod development plan', false, false, false, false],
   mod_environment: ['Environment & toolchain', false, false, false, true],
   mod_project: ['Project scaffold & index', false, false, false, false],
   mod_api_lookup: ['API symbols & docs', true, false, true, false],

@@ -13,11 +13,12 @@ type EventTarget = {
 const AGENT_WRITES: Record<string, readonly string[] | true> = {
   // Consolidated v1.0 tools
   mod_session: ['create', 'update', 'end', 'ack_feedback'],
+  mod_plan: ['write', 'set_status', 'toggle_milestone', 'add_milestone', 'add_comment', 'resolve_comment'],
   mod_environment: ['toolchain_write', 'toolchain_clear', 'storage_write', 'storage_migrate', 'storage_clean', 'prepare_assets'],
   mod_project: ['scaffold'],
   mod_validate: true,
   mod_build: ['start', 'stop'],
-  mod_texture: ['save', 'import', 'bind'],
+  mod_texture: ['save', 'import'],
   mod_model: ['save_model'],
   mod_data: ['recipe_save', 'recipe_migrate', 'lang_save'],
   mc_client: ['run', 'stop', 'profile_write', 'reload_assets', 'hotswap'],
@@ -58,6 +59,7 @@ const AGENT_WRITES: Record<string, readonly string[] | true> = {
 }
 const AGENT_LABELS: Record<string, string> = {
   mod_session: 'Agent 更新了任务会话',
+  mod_plan: 'Agent 更新了开发规划',
   mod_environment: 'Agent 更新了环境/工具链',
   mod_project: 'Agent 创建了 Code-First 模组工程',
   mod_validate: 'Agent 执行了工程静态体检',
@@ -139,7 +141,7 @@ export function recordAgentEvent(
   }
   if (!sessionId) return
   const object = record.value && typeof record.value === 'object' ? record.value as Record<string, unknown> : undefined
-  const details = [...['level', 'entryId', 'textureId', 'recipeId', 'contentId', 'memberId', 'activeMemberId'].map((key) => record[key] ?? nested?.[key]), object?.id]
+  const details = [...['level', 'entryId', 'textureId', 'texturePath', 'modelId', 'recipeId', 'contentId', 'memberId', 'activeMemberId', 'doc', 'status'].map((key) => record[key] ?? nested?.[key]), object?.id]
     .filter((value) => typeof value === 'string' && value)
     .slice(0, 2)
   const label = AGENT_LABELS[name] ?? `Agent 调用了 ${name}`

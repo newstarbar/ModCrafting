@@ -236,22 +236,32 @@ export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
       </label>}
 
       <h3>外观</h3>
-      <label className="quest-field">形状
-        <select disabled={readOnly} value={quest.shape ?? 'square'} onChange={(event) => {
-          if (!chapter) return
-          setOps((current) => [...current, { op: 'set_shape', chapter: chapter.file, questId: quest.id, shape: event.target.value as QuestShape }])
-        }}>
-          {QUEST_SHAPES.map((shape) => <option key={shape} value={shape}>{QUEST_SHAPE_LABELS[shape]}</option>)}
-        </select>
-      </label>
-      <label className="quest-field">大小
-        <input type="range" min={0.5} max={3} step={0.25} disabled={readOnly} value={quest.size ?? 1}
-          onChange={(event) => {
-            if (!chapter) return
-            setOps((current) => [...current.filter((operation) => !(operation.op === 'set_size' && operation.questId === quest.id)),
-              { op: 'set_size', chapter: chapter.file, questId: quest.id, size: Number(event.target.value) }])
-          }} />
-      </label>
+      {(() => {
+        const pendingShape = [...ops].reverse().find((op) => op.op === 'set_shape' && op.questId === quest.id)
+        const pendingSize = [...ops].reverse().find((op) => op.op === 'set_size' && op.questId === quest.id)
+        const currentShape = (pendingShape && 'shape' in pendingShape ? pendingShape.shape : quest.shape) ?? 'square'
+        const currentSize = (pendingSize && 'size' in pendingSize ? pendingSize.size : quest.size) ?? 1
+        return <>
+          <label className="quest-field">形状
+            <select disabled={readOnly} value={currentShape} onChange={(event) => {
+              if (!chapter) return
+              const nextShape = event.target.value as QuestShape
+              setOps((current) => [...current.filter((operation) => !(operation.op === 'set_shape' && operation.questId === quest.id)),
+                { op: 'set_shape', chapter: chapter.file, questId: quest.id, shape: nextShape }])
+            }}>
+              {QUEST_SHAPES.map((shape) => <option key={shape} value={shape}>{QUEST_SHAPE_LABELS[shape]}</option>)}
+            </select>
+          </label>
+          <label className="quest-field">大小 ({currentSize}×)
+            <input type="range" min={0.5} max={3} step={0.25} disabled={readOnly} value={currentSize}
+              onChange={(event) => {
+                if (!chapter) return
+                setOps((current) => [...current.filter((operation) => !(operation.op === 'set_size' && operation.questId === quest.id)),
+                  { op: 'set_size', chapter: chapter.file, questId: quest.id, size: Number(event.target.value) }])
+              }} />
+          </label>
+        </>
+      })()}
 
       {chapter && chapter.problems.length > 0 && <details className="quest-problems" open>
         <summary>{chapter.problems.length} 个依赖问题</summary>

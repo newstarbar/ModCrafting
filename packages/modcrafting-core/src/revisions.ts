@@ -20,6 +20,8 @@ export type WorkspaceRevisions = {
   quest: string
   /** Workspace metadata, baseline, transform audit and outputs. */
   workspace: string
+  /** Plugin-exclusive Plan Mode files: .modcrafting/plan.md, plan.agent.md, plan-meta.json. */
+  plan: string
 }
 
 /** Files beyond this cap do not affect the fingerprint; documented in browser-view.md. */
@@ -91,16 +93,24 @@ function workspaceRows(root: string): string[] {
   return rows
 }
 
+function planRows(root: string): string[] {
+  const rows: string[] = []
+  for (const file of ['.modcrafting/plan.md', '.modcrafting/plan.agent.md', '.modcrafting/plan-meta.json']) fileRows(root, file, rows)
+  return rows
+}
+
 /**
- * Always returns all four keys when the corresponding root is known, so a panel
+ * Always returns all keys when the corresponding root is known, so a panel
  * can compare `undefined` (not bound) with an empty fingerprint (bound but empty)
  * without an extra state field. Unknown roots still get a stable empty hash.
  */
 export function workspaceRevisions(input: { workspacePath?: string; projectPath?: string }): WorkspaceRevisions {
+  const planRoot = input.projectPath ?? input.workspacePath
   return {
     project: digest(input.projectPath ? projectRows(input.projectPath) : []),
     pack: digest(input.workspacePath ? packRows(input.workspacePath) : []),
     quest: digest(input.workspacePath ? questRows(input.workspacePath) : []),
-    workspace: digest(input.workspacePath ? workspaceRows(input.workspacePath) : [])
+    workspace: digest(input.workspacePath ? workspaceRows(input.workspacePath) : []),
+    plan: digest(planRoot ? planRows(planRoot) : [])
   }
 }

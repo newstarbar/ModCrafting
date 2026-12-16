@@ -11,9 +11,10 @@ import {
   type GameFeatureType, type ProjectWrapper, type RuntimePaths,
   voxelWorkspace, voxelRequestSchema, resolveTarget, targetSummary, matrix, getRegistry,
   summarize, capabilitiesFor, panelIdSchema, workspaceKinds,
-  listNativeTextures, readNativeTexture, saveNativeTexture,
+  listNativeTextures, readNativeTexture, saveNativeTexture, listNativeSounds,
   listNativeModels, resolveNativeModel, saveNativeModelJson, readBlockstateJson,
-  readNativeLang, saveNativeLang, searchClasspathSymbols, inspectClasspathClass
+  readNativeLang, saveNativeLang, searchClasspathSymbols, inspectClasspathClass,
+  readPlanWorkspace, savePlanDocument, updatePlanMeta
 } from '../../../../packages/modcrafting-core/src/index.ts'
 import type { BrowserViewHandle } from '../browser-server.ts'
 import { openWorkbench } from '../workbench.ts'
@@ -41,6 +42,21 @@ export function compactJob(job: unknown, tail = 40) {
   if (!Array.isArray(record.output)) return job
   const output = record.output as unknown[]
   return { ...record, output: output.slice(-tail), outputLines: output.length, outputTruncated: Math.max(0, output.length - tail) }
+}
+
+/** Compact session jobs so mod_session responses never blow host token limits after 40+ runs. */
+export function compactSession(session: unknown) {
+  if (!session || typeof session !== 'object') return session
+  const record = session as Record<string, unknown>
+  if (!Array.isArray(record.jobs)) return session
+  const jobs = record.jobs as Array<Record<string, unknown>>
+  const recentJobs = jobs.slice(-25).map((j) => compactJob(j, 12))
+  return {
+    ...record,
+    jobs: recentJobs,
+    totalJobs: jobs.length,
+    jobsOmitted: Math.max(0, jobs.length - recentJobs.length)
+  }
 }
 
 export function compactStatus(value: Record<string, unknown>) {
@@ -147,22 +163,22 @@ export function registerCoreTools(ctx: ToolContext): void {
     try {
       if (request.action === 'create') {
         const session = runtime.createSession({ name: request.name, projectPath: request.projectPath, workspacePath: request.workspacePath, workspaceKind: request.workspaceKind, activeMemberId: request.activeMemberId })
-        return result({ ok: true, session, members: runtime.workspaceMembers(session.sessionId), events: runtime.events(session.sessionId), pendingUserActions: runtime.pendingUserActions(session.sessionId) })
+        return result({ ok: true, session: compactSession(session), members: runtime.workspaceMembers(session.sessionId), events: runtime.events(session.sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(session.sessionId) })
       }
       if (!request.sessionId) throw new CoreError('SESSION_REQUIRED', '除 create 外都需要 sessionId。')
-      if (request.action === 'read') return result({ ok: true, session: runtime.readSession(request.sessionId), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
-      if (request.action === 'resume') return result({ ok: true, session: runtime.resumeSession(request.sessionId), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
+      if (request.action === 'read') return result({ ok: true, session: compactSession(runtime.readSession(request.sessionId)), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
+      if (request.action === 'resume') return result({ ok: true, session: compactSession(runtime.resumeSession(request.sessionId)), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
       if (request.action === 'ack_feedback') {
         const acknowledged = runtime.acknowledgeUserFeedback(request.sessionId, request.feedbackIds)
         return result({ ok: true, sessionId: request.sessionId, acknowledged, pendingUserActions: runtime.pendingUserActions(request.sessionId) })
       }
       if (request.action === 'end') {
         const session = runtime.endSession(request.sessionId)
-        return result({ ok: true, session, members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId) })
+        return result({ ok: true, session: compactSession(session), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId).slice(-30) })
       }
       const { action: _action, sessionId, feedbackIds: _feedbackIds, ...changes } = request
       const session = runtime.updateSession(sessionId, changes)
-      return result({ ok: true, session, members: runtime.workspaceMembers(sessionId), events: runtime.events(sessionId), pendingUserActions: runtime.pendingUserActions(sessionId) })
+      return result({ ok: true, session: compactSession(session), members: runtime.workspaceMembers(sessionId), events: runtime.events(sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(sessionId) })
     } catch (cause) { return failure(cause) }
   })
 
@@ -184,7 +200,9 @@ export function registerCoreTools(ctx: ToolContext): void {
       const existingDir = resolvedPath && fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isDirectory() ? resolvedPath : undefined
       const sessionId = request.sessionId || runtime.createSession({ name: '可视化任务', ...(existingDir ? { projectPath: existingDir } : {}) }).sessionId
       if (request.sessionId) runtime.resumeSession(sessionId)
-      runtime.updateSession(sessionId, { ...(existingDir ? { projectPath: existingDir } : {}), currentModule: request.view, recommendedModules: [request.view] })
+      const currentSession = runtime.readSession(sessionId)
+      const nextRecommended = [request.view, ...(currentSession.recommendedModules || []).filter((m) => m !== request.view)].slice(0, 3)
+      runtime.updateSession(sessionId, { ...(existingDir ? { projectPath: existingDir } : {}), currentModule: request.view, recommendedModules: nextRecommended })
       return result(await openWorkbench(browser?.url, {
         ...request,
         projectPath: resolvedPath,
@@ -194,6 +212,65 @@ export function registerCoreTools(ctx: ToolContext): void {
         hasActiveClient: (id) => Boolean(browser?.hasActiveClient(id)),
         notifyNavigate: (id, view, target) => Boolean(browser?.notifyNavigate(id, view, target))
       }))
+    } catch (cause) { return failure(cause) }
+  })
+
+  // 2b. mod_plan (Plugin-Exclusive Interactive Plan Mode)
+  registerTool('mod_plan', {
+    ...metaFor('mod_plan'),
+    description: 'Manage the plugin-exclusive interactive Plan Mode workspace (.modcrafting/plan.md, plan.agent.md, plan-meta.json). Works on empty directories, modpacks, and existing mods. Supports reading structured sections/milestones/comments (`read`), writing user or agent plan docs (`write`), updating lifecycle status (`set_status`), toggling/adding milestones (`toggle_milestone`, `add_milestone`), and replying to/resolving user review comments (`add_comment`, `resolve_comment`).',
+    inputSchema: z.object({
+      action: z.enum(['read', 'write', 'set_status', 'toggle_milestone', 'add_milestone', 'add_comment', 'resolve_comment']),
+      projectPath: z.string().min(1),
+      sessionId: z.string().uuid().optional(),
+      doc: z.enum(['user', 'agent']).default('user'),
+      content: z.string().optional(),
+      expectedRevision: z.string().nullable().optional(),
+      summary: z.string().optional(),
+      status: z.enum(['draft', 'reviewing', 'approved', 'executing', 'completed']).optional(),
+      milestoneId: z.string().optional(),
+      title: z.string().optional(),
+      phase: z.string().optional(),
+      sectionId: z.string().optional(),
+      sectionTitle: z.string().optional(),
+      body: z.string().optional(),
+      commentId: z.string().optional()
+    })
+  }, async (request) => {
+    try {
+      const root = resolveProjectPath(request.projectPath)
+      if (request.action === 'read') return result(readPlanWorkspace(root) as unknown as Record<string, unknown>)
+      if (request.action === 'write') {
+        if (typeof request.content !== 'string') throw new CoreError('INVALID_ARGUMENT', 'write 需要 content 字符串。')
+        const state = savePlanDocument({ rootPath: root, doc: request.doc, content: request.content, expectedRevision: request.expectedRevision, summary: request.summary })
+        if (request.sessionId) {
+          try { runtime.updateSession(request.sessionId, { currentModule: 'plan', phase: state.meta.status === 'reviewing' ? '规划待审阅' : '规划已更新' }) } catch { /* ignore */ }
+        }
+        return result(state as unknown as Record<string, unknown>)
+      }
+      if (request.action === 'set_status') {
+        if (!request.status) throw new CoreError('INVALID_ARGUMENT', 'set_status 需要 status。')
+        const { state } = updatePlanMeta({ rootPath: root, status: request.status })
+        return result(state as unknown as Record<string, unknown>)
+      }
+      if (request.action === 'toggle_milestone') {
+        if (!request.milestoneId) throw new CoreError('INVALID_ARGUMENT', 'toggle_milestone 需要 milestoneId。')
+        const { state } = updatePlanMeta({ rootPath: root, toggleMilestoneId: request.milestoneId })
+        return result(state as unknown as Record<string, unknown>)
+      }
+      if (request.action === 'add_milestone') {
+        if (!request.title) throw new CoreError('INVALID_ARGUMENT', 'add_milestone 需要 title。')
+        const { state } = updatePlanMeta({ rootPath: root, addMilestone: { title: request.title, phase: request.phase } })
+        return result(state as unknown as Record<string, unknown>)
+      }
+      if (request.action === 'add_comment') {
+        if (!request.body) throw new CoreError('INVALID_ARGUMENT', 'add_comment 需要 body。')
+        const { state, createdComment } = updatePlanMeta({ rootPath: root, addComment: { doc: request.doc, author: 'agent', body: request.body, sectionId: request.sectionId, sectionTitle: request.sectionTitle } })
+        return result({ ...state, createdComment } as unknown as Record<string, unknown>)
+      }
+      if (!request.commentId) throw new CoreError('INVALID_ARGUMENT', 'resolve_comment 需要 commentId。')
+      const { state } = updatePlanMeta({ rootPath: root, resolveCommentId: request.commentId })
+      return result(state as unknown as Record<string, unknown>)
     } catch (cause) { return failure(cause) }
   })
 
@@ -590,7 +667,7 @@ export function registerCoreTools(ctx: ToolContext): void {
   // 12. mc_control
   registerTool('mc_control', {
     ...metaFor('mc_control'),
-    description: 'Control the running session Minecraft client: switch AI/manual takeover (`takeover_status`, `takeover_take`, `takeover_release`), run a command (`command`), or send controlled keyboard/mouse/GUI input (`input`).',
+    description: 'Control the running session Minecraft client: switch AI/manual takeover (`takeover_status`, `takeover_take`, `takeover_release`), run a command (`command`), or send controlled keyboard/mouse/GUI input (`input`). Accepted `args.key` values: `w/a/s/d/e/q/f`, `space`, `shift`, `ctrl`, `escape`/`esc`, `enter`/`return`, `tab`, `f1`..`f12`, `key.keyboard.*`, or GLFW integer keycodes (e.g. `257`).',
     inputSchema: z.object({
       action: z.enum(['takeover_status', 'takeover_take', 'takeover_release', 'command', 'input']),
       sessionId: z.string().uuid(),
@@ -616,12 +693,16 @@ export function registerCoreTools(ctx: ToolContext): void {
   // 13. mc_observe
   registerTool('mc_observe', {
     ...metaFor('mc_observe'),
-    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, `screenshot` (optional inline PNG), `entity_query`, GUI `widgets`, or `entity_nbt`.',
+    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, clean `screenshot` (optional `hideObserverHud` & `inline`), multi-frame burst `capture_sequence` (captures N frames + 4-col contact sheet + FPS telemetry with clean HUD for cinematic/visual verification), `entity_query`, GUI `widgets`, or `entity_nbt`.',
     inputSchema: z.object({
-      action: z.enum(['snapshot', 'screenshot', 'entity_query', 'widgets', 'entity_nbt']),
+      action: z.enum(['snapshot', 'screenshot', 'capture_sequence', 'entity_query', 'widgets', 'entity_nbt']),
       sessionId: z.string().uuid(),
       instanceId: z.string().optional(),
       inline: z.boolean().optional(),
+      hideObserverHud: z.boolean().optional(),
+      frames: z.number().int().min(2).max(24).optional(),
+      intervalMs: z.number().int().min(120).max(3000).optional(),
+      label: z.string().max(32).optional(),
       radius: z.number().int().min(1).max(64).optional(),
       includeRecipes: z.boolean().optional(),
       includeTraces: z.boolean().optional(),
@@ -653,11 +734,24 @@ export function registerCoreTools(ctx: ToolContext): void {
         }))
       }
       if (request.action === 'screenshot') {
-        const value = await runtime.screenshot(request.instanceId, request.sessionId)
+        const value = await runtime.screenshot(request.instanceId, request.sessionId, { hideObserverHud: request.hideObserverHud })
         if (request.inline === true) return result(value)
         const data = { ...(value.data || {}) }
         const omitted = typeof data.base64 === 'string'
         delete data.base64
+        return result({ ...value, data: { ...data, inline: false, base64Omitted: omitted } })
+      }
+      if (request.action === 'capture_sequence') {
+        const value = await runtime.captureSequence({
+          frames: request.frames,
+          intervalMs: request.intervalMs,
+          hideObserverHud: request.hideObserverHud,
+          label: request.label
+        }, request.instanceId, request.sessionId)
+        if (request.inline === true) return result(value)
+        const data = { ...(value.data || {}) }
+        const omitted = typeof data.contactSheetBase64 === 'string'
+        delete data.contactSheetBase64
         return result({ ...value, data: { ...data, inline: false, base64Omitted: omitted } })
       }
       if (request.action === 'entity_query') {

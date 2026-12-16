@@ -6,6 +6,7 @@ import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
 import net.minecraft.client.gui.screen.world.SelectWorldScreen;
 import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.util.ScreenshotRecorder;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
@@ -536,9 +537,216 @@ public final class GameQueries {
 
     /** 防重入标志：截图进行中拒绝新触发 */
     private static volatile boolean screenshotInProgress = false;
+    /** 临时隐藏 Observer 自身 HUD（供干净截图与帧序列录制使用） */
+    private static volatile boolean cleanCaptureActive = false;
     /** 冷却时间：两次截图间至少间隔 500ms */
     private static long lastScreenshotTime = 0;
     private static final long SCREENSHOT_COOLDOWN_MS = 500;
+
+    public static boolean isCleanCaptureActive() {
+        return cleanCaptureActive;
+    }
+
+    /**
+     * Off-client-thread clean screenshot: suppresses Observer HUD briefly so the
+     * next rendered frame is completely free of AI banners/chips, then grabs the
+     * framebuffer on the client thread.
+     */
+    public static Map<String, Object> screenshotWithCleanHud(boolean cleanHud) {
+        if (!cleanHud || GamePreparation.isHudHidden()) {
+            return ClientTasks.supply(GameQueries::screenshot, 15_000);
+        }
+        cleanCaptureActive = true;
+        try {
+            try {
+                Thread.sleep(90);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            return ClientTasks.supply(GameQueries::screenshot, 15_000);
+        } finally {
+            cleanCaptureActive = false;
+        }
+    }
+
+    /**
+     * Off-client-thread burst frame sequence capture for cinematic/rendering/animation
+     * verification. Captures N frames at intervalMs with FPS telemetry and builds a
+     * native 4-column contact-sheet.png so both AI and browser users can judge motion.
+     */
+    public static Map<String, Object> captureSequence(Map<String, Object> body) {
+        if (screenshotInProgress) {
+            return error("BUSY", "已有截图或录制正在进行，请稍后再试");
+        }
+        int frames = 8;
+        if (body.get("frames") instanceof Number n) frames = n.intValue();
+        frames = Math.max(2, Math.min(24, frames));
+
+        int intervalMs = 500;
+        if (body.get("intervalMs") instanceof Number n) intervalMs = n.intValue();
+        intervalMs = Math.max(120, Math.min(3000, intervalMs));
+
+        boolean hideHud = !Boolean.FALSE.equals(body.get("hideObserverHud"));
+        String rawLabel = body.get("label") == null ? "" : String.valueOf(body.get("label")).replaceAll("[^A-Za-z0-9_-]", "");
+        if (rawLabel.length() > 32) rawLabel = rawLabel.substring(0, 32);
+
+        screenshotInProgress = true;
+        boolean prevClean = cleanCaptureActive;
+        if (hideHud) cleanCaptureActive = true;
+        List<Map<String, Object>> captured = new ArrayList<>();
+        List<Path> framePaths = new ArrayList<>();
+        long seqStart = System.currentTimeMillis();
+        try {
+            if (hideHud) {
+                try { Thread.sleep(90); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            }
+            String folderName = "seq-" + (rawLabel.isEmpty() ? "" : rawLabel + "-") + SHOT_TS.format(Instant.now());
+            Path seqDir = ClientTasks.supply(() -> {
+                MinecraftClient client = MinecraftClient.getInstance();
+                if (client == null || client.runDirectory == null || client.player == null || client.world == null) return null;
+                Path dir = client.runDirectory.toPath().resolve("modcrafting-shots").resolve(folderName);
+                try {
+                    Files.createDirectories(dir);
+                    return dir;
+                } catch (IOException e) {
+                    return null;
+                }
+            }, 8_000);
+            if (seqDir == null) {
+                return error("NOT_IN_WORLD", "玩家尚未进入世界或无法创建序列截图目录");
+            }
+
+            int fpsSum = 0;
+            int fpsMin = Integer.MAX_VALUE;
+            int fpsMax = 0;
+            for (int i = 0; i < frames; i++) {
+                final int index = i;
+                final Path outFile = seqDir.resolve(String.format("frame-%02d.png", index));
+                Map<String, Object> frameInfo = ClientTasks.supply(() -> {
+                    MinecraftClient client = MinecraftClient.getInstance();
+                    if (client == null || client.getFramebuffer() == null || client.player == null || client.world == null) {
+                        return error("NOT_IN_WORLD", "录制中途离开世界");
+                    }
+                    var image = ScreenshotRecorder.takeScreenshot(client.getFramebuffer());
+                    try {
+                        image.writeTo(outFile);
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        row.put("ok", true);
+                        row.put("index", index);
+                        row.put("tMs", System.currentTimeMillis() - seqStart);
+                        row.put("fps", client.getCurrentFps());
+                        row.put("width", image.getWidth());
+                        row.put("height", image.getHeight());
+                        row.put("path", outFile.toAbsolutePath().toString());
+                        row.put("relativePath", "modcrafting-shots/" + folderName + "/" + outFile.getFileName().toString());
+                        row.put("screen", client.currentScreen == null ? null : client.currentScreen.getClass().getSimpleName());
+                        return row;
+                    } catch (IOException e) {
+                        return error("IO_ERROR", "帧写入失败: " + e.getMessage());
+                    } finally {
+                        image.close();
+                    }
+                }, 10_000);
+                if (!Boolean.TRUE.equals(frameInfo.get("ok"))) {
+                    if (captured.isEmpty()) return frameInfo;
+                    break;
+                }
+                int fps = frameInfo.get("fps") instanceof Number n ? n.intValue() : 0;
+                fpsSum += fps;
+                fpsMin = Math.min(fpsMin, fps);
+                fpsMax = Math.max(fpsMax, fps);
+                captured.add(frameInfo);
+                framePaths.add(outFile);
+                if (i + 1 < frames) {
+                    try { Thread.sleep(intervalMs); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); break; }
+                }
+            }
+
+            Path contactSheet = seqDir.resolve("contact-sheet.png");
+            String contactSheetBase64 = null;
+            boolean sheetOk = buildContactSheet(framePaths, contactSheet);
+            if (sheetOk) {
+                try {
+                    byte[] sheetBytes = Files.readAllBytes(contactSheet);
+                    if (sheetBytes.length <= 2_200_000) {
+                        contactSheetBase64 = Base64.getEncoder().encodeToString(sheetBytes);
+                    }
+                } catch (IOException ignored) {
+                }
+            }
+
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("directory", seqDir.toAbsolutePath().toString());
+            out.put("relativeDirectory", "modcrafting-shots/" + folderName);
+            out.put("frameCount", captured.size());
+            out.put("intervalMs", intervalMs);
+            out.put("durationMs", System.currentTimeMillis() - seqStart);
+            out.put("cleanHud", hideHud);
+            out.put("fps", Map.of(
+                    "avg", captured.isEmpty() ? 0 : Math.round((double) fpsSum / captured.size()),
+                    "min", fpsMin == Integer.MAX_VALUE ? 0 : fpsMin,
+                    "max", fpsMax
+            ));
+            out.put("frames", captured);
+            if (sheetOk) {
+                out.put("contactSheetPath", contactSheet.toAbsolutePath().toString());
+                out.put("contactSheetRelativePath", "modcrafting-shots/" + folderName + "/contact-sheet.png");
+                if (contactSheetBase64 != null) {
+                    out.put("contactSheetBase64", contactSheetBase64);
+                    out.put("mimeType", "image/png");
+                }
+            }
+            return out;
+        } finally {
+            cleanCaptureActive = prevClean;
+            screenshotInProgress = false;
+            lastScreenshotTime = System.currentTimeMillis();
+        }
+    }
+
+    private static boolean buildContactSheet(List<Path> framePaths, Path outFile) {
+        if (framePaths.isEmpty()) return false;
+        int cols = Math.min(4, framePaths.size());
+        int rows = (framePaths.size() + cols - 1) / cols;
+        int cellW = 400;
+        int cellH = 225;
+        int pad = 8;
+        int sheetW = cols * cellW + (cols + 1) * pad;
+        int sheetH = rows * cellH + (rows + 1) * pad;
+        try (NativeImage sheet = new NativeImage(sheetW, sheetH, true)) {
+            // Fill dark cinema background (#111318 -> ARGB 0xFF111318)
+            for (int y = 0; y < sheetH; y++) {
+                for (int x = 0; x < sheetW; x++) {
+                    sheet.setColorArgb(x, y, 0xFF111318);
+                }
+            }
+            for (int i = 0; i < framePaths.size(); i++) {
+                int col = i % cols;
+                int row = i / cols;
+                int ox = pad + col * (cellW + pad);
+                int oy = pad + row * (cellH + pad);
+                try (var stream = Files.newInputStream(framePaths.get(i));
+                     NativeImage src = NativeImage.read(stream)) {
+                    int sw = src.getWidth();
+                    int sh = src.getHeight();
+                    if (sw <= 0 || sh <= 0) continue;
+                    for (int dy = 0; dy < cellH; dy++) {
+                        int sy = Math.min(sh - 1, (int) ((long) dy * sh / cellH));
+                        for (int dx = 0; dx < cellW; dx++) {
+                            int sx = Math.min(sw - 1, (int) ((long) dx * sw / cellW));
+                            sheet.setColorArgb(ox + dx, oy + dy, src.getColorArgb(sx, sy));
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            sheet.writeTo(outFile);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     public static Map<String, Object> screenshot() {
         // 防重入：截图进行中拒绝新触发

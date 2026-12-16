@@ -52,6 +52,7 @@ public final class GamePreparation {
     private static boolean loadingWorld;
     private static boolean ready;
     private static boolean failed;
+    private static volatile boolean hideObserverHud;
     private static Screen lastConfirmedScreen;
     private static final Set<String> EXPERIMENTAL_TITLE_KEYS = Set.of(
             "selectWorld.backupQuestion.experimental",
@@ -101,10 +102,16 @@ public final class GamePreparation {
         if (!requestedSession.equals(sessionId)) reset();
         sessionId = requestedSession;
         profile = (Map<String, Object>) map;
+        hideObserverHud = Boolean.TRUE.equals(profile.get("hideObserverHud"));
         Object rawMap = profile.get("map");
         mapProfile = rawMap instanceof Map<?, ?> nested ? (Map<String, Object>) nested : Map.of();
         phase = "handling_first_run";
         return status();
+    }
+
+    /** True when the test profile requests suppressing Observer's in-game HUD banners. */
+    public static boolean isHudHidden() {
+        return hideObserverHud;
     }
 
     /** True once the session-owned test world is ready; used for hints only, not authorization. */
@@ -146,7 +153,14 @@ public final class GamePreparation {
             if (sessionId != null) phase = "waiting_title_screen";
             return;
         }
-        if (sessionId == null || ready || failed) return;
+        if (sessionId == null || ready) return;
+        // Self-recovery: if preparation previously marked failed (e.g. an unknown
+        // transient screen), once the player is actually standing inside the owned
+        // test world with no modal screen blocking, recover to test_ready instead
+        // of leaving canRunTests permanently dead.
+        if (failed && (client.player == null || client.world == null || client.getServer() == null || screen != null)) {
+            return;
+        }
 
         ClientPlayerEntity player = client.player;
         MinecraftServer server = client.getServer();
@@ -175,6 +189,7 @@ public final class GamePreparation {
                     return;
                 }
                 ready = true;
+                failed = false;
                 phase = "test_ready";
                 blockedReason = null;
                 recoveryAction = null;

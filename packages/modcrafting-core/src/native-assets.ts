@@ -43,13 +43,32 @@ export interface NativeTextureEntry {
   relativePath: string
   width: number
   height: number
+  sizeBytes: number
   revision: string
+  thumbnail?: string
 }
 
 export function listNativeTextures(projectPath: string): { ok: true; modId: string; textures: NativeTextureEntry[] } {
   const { project, modId, resourcesRoot } = projectModInfo(projectPath)
-  const texRoot = path.join(resourcesRoot, 'assets', modId, 'textures')
+  const assetRoot = path.join(resourcesRoot, 'assets', modId)
+  const texRoot = path.join(assetRoot, 'textures')
   const entries: NativeTextureEntry[] = []
+  const pushFile = (full: string, category: TextureCategory, name: string) => {
+    const bytes = readFileSync(full)
+    let width = 16, height = 16
+    try { const decoded = decodePng(bytes); width = decoded.width; height = decoded.height } catch { /* fallback */ }
+    entries.push({
+      category,
+      name,
+      textureId: `${modId}:${name}`,
+      relativePath: path.relative(project.path, full).replaceAll('\\', '/'),
+      width,
+      height,
+      sizeBytes: bytes.length,
+      revision: sha256(bytes),
+      ...(bytes.length <= 160 * 1024 ? { thumbnail: pngDataUrl(bytes) } : {})
+    })
+  }
   const walk = (dir: string) => {
     if (!existsSync(dir)) return
     for (const item of readdirSync(dir, { withFileTypes: true })) {
@@ -65,29 +84,27 @@ export function listNativeTextures(projectPath: string): { ok: true; modId: stri
           : first === 'gui' ? 'gui'
           : first === 'particle' ? 'particle'
           : 'other'
-      const bytes = readFileSync(full)
-      let width = 16, height = 16
-      try { const decoded = decodePng(bytes); width = decoded.width; height = decoded.height } catch { /* fallback */ }
-      entries.push({
-        category,
-        name: under.slice(0, -4),
-        textureId: `${modId}:${under.slice(0, -4)}`,
-        relativePath: path.relative(project.path, full).replaceAll('\\', '/'),
-        width,
-        height,
-        revision: sha256(bytes)
-      })
+      pushFile(full, category, under.slice(0, -4))
     }
   }
   walk(texRoot)
+  const iconFull = path.join(assetRoot, 'icon.png')
+  if (existsSync(iconFull)) pushFile(iconFull, 'other', 'icon')
   entries.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name))
   return { ok: true, modId, textures: entries }
 }
 
+function resolveTextureDiskPath(resourcesRoot: string, modId: string, texturePath: string): { cleaned: string; full: string } {
+  const cleaned = assertSafeRelPath(texturePath.replace(/^.*textures\//, '').replace(/\.png$/i, ''))
+  if (cleaned === 'icon') {
+    return { cleaned, full: path.join(resourcesRoot, 'assets', modId, 'icon.png') }
+  }
+  return { cleaned, full: path.join(resourcesRoot, 'assets', modId, 'textures', `${cleaned}.png`) }
+}
+
 export function readNativeTexture(projectPath: string, texturePath: string) {
   const { project, modId, resourcesRoot } = projectModInfo(projectPath)
-  const cleaned = assertSafeRelPath(texturePath.replace(/^.*textures\//, '').replace(/\.png$/i, ''))
-  const full = path.join(resourcesRoot, 'assets', modId, 'textures', `${cleaned}.png`)
+  const { cleaned, full } = resolveTextureDiskPath(resourcesRoot, modId, texturePath)
   if (!existsSync(full)) {
     return { ok: true, exists: false, textureId: `${modId}:${cleaned}`, relativePath: path.relative(project.path, full).replaceAll('\\', '/'), revision: null }
   }
@@ -116,8 +133,7 @@ export function saveNativeTexture(input: {
   expectedRevision?: string | null
 }) {
   const { project, modId, resourcesRoot } = projectModInfo(input.projectPath)
-  const cleaned = assertSafeRelPath(input.texturePath.replace(/^.*textures\//, '').replace(/\.png$/i, ''))
-  const full = path.join(resourcesRoot, 'assets', modId, 'textures', `${cleaned}.png`)
+  const { cleaned, full } = resolveTextureDiskPath(resourcesRoot, modId, input.texturePath)
   const currentRev = existsSync(full) ? sha256(readFileSync(full)) : null
   if (input.expectedRevision !== undefined && input.expectedRevision !== currentRev) {
     throw Object.assign(new Error('贴图已被外部修改，请先重新读取最新 revision 后保存。'), { code: 'TEXTURE_CONFLICT', currentRevision: currentRev })
@@ -201,8 +217,14 @@ function builtinParent(parentId: string): { parent?: string; textures?: Record<s
   if (clean === 'block/cube_all') {
     return { parent: 'minecraft:block/cube', textures: { down: '#all', up: '#all', north: '#all', south: '#all', west: '#all', east: '#all' } }
   }
-  if (clean === 'block/cube_column') {
+  if (clean === 'block/cube_column' || clean === 'block/cube_column_horizontal') {
     return { parent: 'minecraft:block/cube', textures: { down: '#end', up: '#end', north: '#side', south: '#side', west: '#side', east: '#side' } }
+  }
+  if (clean === 'block/cube_bottom_top') {
+    return { parent: 'minecraft:block/cube', textures: { down: '#bottom', up: '#top', north: '#side', south: '#side', west: '#side', east: '#side' } }
+  }
+  if (clean === 'block/cube_top') {
+    return { parent: 'minecraft:block/cube', textures: { down: '#side', up: '#top', north: '#side', south: '#side', west: '#side', east: '#side' } }
   }
   if (clean === 'block/orientable') {
     return { parent: 'minecraft:block/cube', textures: { down: '#top', up: '#top', north: '#front', south: '#side', west: '#side', east: '#side' } }
@@ -211,6 +233,59 @@ function builtinParent(parentId: string): { parent?: string; textures?: Record<s
     return {
       textures: { down: '#bottom', up: '#top', north: '#side', south: '#side', west: '#side', east: '#side' },
       elements: [{ ...BUILTIN_CUBE_ELEMENTS[0], from: [0, 0, 0], to: [16, 8, 16] }]
+    }
+  }
+  if (clean === 'block/slab_top') {
+    return {
+      textures: { down: '#bottom', up: '#top', north: '#side', south: '#side', west: '#side', east: '#side' },
+      elements: [{ ...BUILTIN_CUBE_ELEMENTS[0], from: [0, 8, 0], to: [16, 16, 16] }]
+    }
+  }
+  if (clean === 'block/carpet') {
+    return {
+      textures: { down: '#wool', up: '#wool', north: '#wool', south: '#wool', west: '#wool', east: '#wool' },
+      elements: [{ ...BUILTIN_CUBE_ELEMENTS[0], from: [0, 0, 0], to: [16, 1, 16] }]
+    }
+  }
+  if (clean === 'block/stairs') {
+    return {
+      textures: { down: '#bottom', up: '#top', north: '#side', south: '#side', west: '#side', east: '#side' },
+      elements: [
+        { ...BUILTIN_CUBE_ELEMENTS[0], from: [0, 0, 0], to: [16, 8, 16] },
+        { ...BUILTIN_CUBE_ELEMENTS[0], from: [8, 8, 0], to: [16, 16, 16] }
+      ]
+    }
+  }
+  if (clean === 'block/fence_post') {
+    return {
+      textures: { down: '#texture', up: '#texture', north: '#texture', south: '#texture', west: '#texture', east: '#texture' },
+      elements: [{ ...BUILTIN_CUBE_ELEMENTS[0], from: [6, 0, 6], to: [10, 16, 10] }]
+    }
+  }
+  if (clean === 'block/wall_post') {
+    return {
+      textures: { down: '#wall', up: '#wall', north: '#wall', south: '#wall', west: '#wall', east: '#wall' },
+      elements: [{ ...BUILTIN_CUBE_ELEMENTS[0], from: [4, 0, 4], to: [12, 16, 12] }]
+    }
+  }
+  if (clean === 'block/button') {
+    return {
+      textures: { down: '#texture', up: '#texture', north: '#texture', south: '#texture', west: '#texture', east: '#texture' },
+      elements: [{ ...BUILTIN_CUBE_ELEMENTS[0], from: [5, 0, 6], to: [11, 2, 10] }]
+    }
+  }
+  if (clean === 'block/pressure_plate_up') {
+    return {
+      textures: { down: '#texture', up: '#texture', north: '#texture', south: '#texture', west: '#texture', east: '#texture' },
+      elements: [{ ...BUILTIN_CUBE_ELEMENTS[0], from: [1, 0, 1], to: [15, 1, 15] }]
+    }
+  }
+  if (clean === 'block/cross' || clean === 'block/tinted_cross') {
+    return {
+      elements: [
+        { from: [0.8, 0, 8], to: [15.2, 16, 8], rotation: { origin: [8, 8, 8], axis: 'y', angle: 45, rescale: true }, faces: { north: { uv: [0, 0, 16, 16], texture: '#cross' }, south: { uv: [0, 0, 16, 16], texture: '#cross' } } },
+        { from: [8, 0, 0.8], to: [8, 16, 15.2], rotation: { origin: [8, 8, 8], axis: 'y', angle: 45, rescale: true }, faces: { west: { uv: [0, 0, 16, 16], texture: '#cross' }, east: { uv: [0, 0, 16, 16], texture: '#cross' } } }
+      ]
     }
   }
   if (clean === 'item/generated' || clean === 'item/handheld') {
@@ -510,4 +585,33 @@ export const FALLBACK_VANILLA_ITEMS: ReadonlyArray<{ id: string; name: string; z
 
 export function hasMinecraftDataAsset(paths: RuntimePaths, minecraft?: string): boolean {
   return Boolean(resolveKnowledgeIndex(paths.knowledgeRoot, minecraft))
+}
+
+export interface NativeSoundEntry {
+  id: string
+  name: string
+  relativePath: string
+  sizeBytes: number
+  eventName?: string
+  subtitleKey?: string
+  subtitleZh?: string
+  subtitleEn?: string
+}
+
+export function listNativeSounds(projectPath: string): { ok: true; modId: string; sounds: NativeSoundEntry[] } {
+  const { modId, resourcesRoot } = projectModInfo(projectPath)
+  const scanned = scanModProject(projectPath)
+  const lang = readNativeLang(projectPath)
+  const zhMap = new Map(lang.keys.map((k) => [k.key, k.zh_cn]))
+  const enMap = new Map(lang.keys.map((k) => [k.key, k.en_us]))
+  const sounds: NativeSoundEntry[] = scanned.assets.sounds.map((s) => ({
+    id: s.id,
+    name: s.id.includes(':') ? s.id.split(':', 2)[1] : s.id,
+    relativePath: s.relativePath,
+    sizeBytes: s.sizeBytes,
+    ...(s.eventName ? { eventName: s.eventName } : {}),
+    ...(s.subtitleKey ? { subtitleKey: s.subtitleKey, subtitleZh: zhMap.get(s.subtitleKey) || undefined, subtitleEn: enMap.get(s.subtitleKey) || undefined } : {})
+  }))
+  void resourcesRoot
+  return { ok: true, modId, sounds }
 }

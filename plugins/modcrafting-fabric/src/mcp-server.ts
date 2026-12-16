@@ -73,7 +73,7 @@ const browser = browserEnabled
       runtime,
       __WEB_ASSETS__,
       portArgument ? Number(portArgument.split('=')[1]) : 0,
-      { embed: process.argv.includes('--web-embed'), bootstrapSession: webOnlyMode, preferredPorts: portArgument ? undefined : preferredPorts }
+      { embed: process.argv.includes('--web-embed'), bootstrapSession: webOnlyMode, cwd: process.cwd(), preferredPorts: portArgument ? undefined : preferredPorts }
     )
   : undefined
 if (browser) process.stderr.write(`ModCrafting browser: ${browser.url}\n`)
@@ -85,13 +85,19 @@ function buildServer(): McpServer {
 
   const resolveSessionForFeedback = (request: unknown, response: { structuredContent?: unknown }): string | undefined => {
     const rec = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>
+    const nested = rec.request && typeof rec.request === 'object' ? rec.request as Record<string, unknown> : undefined
     if (typeof rec.sessionId === 'string') return rec.sessionId
     const sc = response.structuredContent && typeof response.structuredContent === 'object'
       ? response.structuredContent as { session?: { sessionId?: unknown }; sessionId?: unknown }
       : undefined
     if (typeof sc?.session?.sessionId === 'string') return sc.session.sessionId
     if (typeof sc?.sessionId === 'string') return sc.sessionId
-    if (typeof rec.projectPath === 'string') return runtime.sessionIdForPath(rec.projectPath)
+    for (const candidate of [rec.projectPath, rec.workspacePath, nested?.projectPath, nested?.workspacePath]) {
+      if (typeof candidate === 'string' && candidate) {
+        const found = runtime.sessionIdForPath(candidate)
+        if (found) return found
+      }
+    }
     return undefined
   }
 

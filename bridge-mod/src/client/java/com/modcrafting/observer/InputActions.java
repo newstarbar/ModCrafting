@@ -468,6 +468,16 @@ public final class InputActions {
 
     private static InputUtil.Key resolveKey(String name) {
         String n = name.trim().toLowerCase(Locale.ROOT);
+        if (n.matches("^\\d+(?:\\.0+)?$")) {
+            try {
+                int code = (int) Double.parseDouble(n);
+                if (code >= 0 && code <= 400) {
+                    return InputUtil.Type.KEYSYM.createFromCode(code);
+                }
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
         if (n.matches("f([1-9]|1[0-2])")) {
             int f = Integer.parseInt(n.substring(1));
             int code = GLFW.GLFW_KEY_F1 + (f - 1);

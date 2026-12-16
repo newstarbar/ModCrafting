@@ -817,7 +817,53 @@ function validateMixinConfiguration(root: string, resources: string, metadata: R
             path: relativeResourcePath(root, target),
             message: `Mixin 配置 ${bucket} 中声明的类不存在：${fqcn}`
           })
+        } else {
+          const relJava = `${fqcn.split('$')[0].replaceAll('.', '/')}.java`
+          const javaPath = [path.join(root, 'src', 'main', 'java', relJava), path.join(root, 'src', 'client', 'java', relJava)].find((p) => existsSync(p))
+          if (javaPath) {
+            try {
+              const src = readFileSync(javaPath, 'utf8')
+              if (!/@Mixin\s*\(/.test(src)) {
+                diagnostics.push({
+                  level: 'warning',
+                  code: 'MIXIN_ANNOTATION_MISSING',
+                  path: relativeResourcePath(root, javaPath),
+                  message: `已在 ${file} 注册为 Mixin，但源码中未检测到 @Mixin(...) 注解：${fqcn}`
+                })
+              }
+            } catch { /* ignore unreadable java */ }
+          }
         }
+      }
+    }
+  }
+}
+
+function validateSoundsConfiguration(root: string, resources: string, modId: string, diagnostics: ProjectDiagnostic[]): void {
+  const soundsFile = path.join(resources, 'assets', modId, 'sounds.json')
+  if (!existsSync(soundsFile)) return
+  const parsed = parseJsonObject(soundsFile)
+  if ('error' in parsed) {
+    diagnostics.push({ level: 'error', code: 'INVALID_JSON', path: relativeResourcePath(root, soundsFile), message: `sounds.json 无法解析：${parsed.error}` })
+    return
+  }
+  for (const [eventName, rawDef] of Object.entries(parsed.value)) {
+    if (!rawDef || typeof rawDef !== 'object' || Array.isArray(rawDef)) continue
+    const list = (rawDef as { sounds?: unknown }).sounds
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      const ref = typeof item === 'string' ? item : item && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string' ? (item as { name: string }).name : ''
+      if (!ref) continue
+      const [ns, rel] = ref.includes(':') ? ref.split(':', 2) : ['minecraft', ref]
+      if (ns !== modId || !rel) continue
+      const oggPath = path.join(resources, 'assets', modId, 'sounds', `${rel}.ogg`)
+      if (!existsSync(oggPath)) {
+        diagnostics.push({
+          level: 'warning',
+          code: 'MISSING_SOUND_FILE',
+          path: relativeResourcePath(root, oggPath),
+          message: `sounds.json 事件 "${eventName}" 引用的音频文件缺失：${ref}.ogg`
+        })
       }
     }
   }
@@ -884,7 +930,10 @@ export function validateFabricProject(projectPath: string): { ok: boolean; proje
   if (project.loader === 'forge' || project.loader === 'neoforge') validatePlatformMetadata(project.path, resources, project, diagnostics)
   // Resource rules are loader-independent: a broken model, texture or recipe
   // reference is just as fatal in a Forge jar as in a Fabric one.
-  if (project.modId) validateResourceReferences(project.path, resources, project.modId, diagnostics, resolution.layout)
+  if (project.modId) {
+    validateResourceReferences(project.path, resources, project.modId, diagnostics, resolution.layout)
+    validateSoundsConfiguration(project.path, resources, project.modId, diagnostics)
+  }
   const platformMetadata = project.loader === 'fabric'
     ? !diagnostics.some((diagnostic) => diagnostic.level === 'error' && diagnostic.path.endsWith('fabric.mod.json'))
     : !diagnostics.some((diagnostic) => diagnostic.level === 'error' && diagnostic.path.includes('mods.toml'))
@@ -1005,12 +1054,21 @@ export function materializeVersions(target: ResolvedTarget): MaterializeVersions
  * NeoForge project with Yarn imports would not compile, and pretending otherwise
  * is worse than refusing.
  */
+const SAFE_SCAFFOLD_METADATA = new Set([
+  '.modcrafting', '.claude', '.codex', '.cursor', '.vscode', '.idea', '.git', '.mcp.json',
+  'claude.md', 'agents.md', 'readme.md', 'license', '.gitignore', 'docs', 'start-workbench.cmd'
+])
+
+function hasNonMetadataFiles(entries: string[]): boolean {
+  return entries.some((name) => !SAFE_SCAFFOLD_METADATA.has(name.toLowerCase()))
+}
+
 export async function materializeProject(input: { projectPath: string; modId: string; modName: string; target: ResolvedTarget; wrapper?: ProjectWrapper }): Promise<FabricProject> {
   // One source of truth: the capability table decides, not a local loader check.
   const capability = capabilitiesFor(input.target).createProject
   if (capability.state === 'blocked') throw new Error(`${capability.reason}；${capability.requirement ?? ''}`.trim())
   const root = path.resolve(input.projectPath)
-  if (existsSync(root) && (await readdir(root)).length > 0) throw new Error('refusing to scaffold into a non-empty directory')
+  if (existsSync(root) && hasNonMetadataFiles(await readdir(root))) throw new Error('refusing to scaffold into a non-empty directory')
   if (input.target.loader === 'neoforge' || input.target.loader === 'forge') {
     const platform = input.target.loader === 'forge' ? forgeProjectFiles(input.target, input.modId, input.modName) : neoForgeProjectFiles(input.target, input.modId, input.modName)
     for (const file of platform.files) {
@@ -1062,7 +1120,7 @@ export async function materializeProject(input: { projectPath: string; modId: st
 export async function scaffoldFabricProject(projectPath: string, modId: string, modName: string, wrapper?: ProjectWrapper): Promise<FabricProject> {
   if (!/^[a-z][a-z0-9_-]{1,63}$/.test(modId)) throw new Error('modId must be lower-case and use [a-z0-9_-]')
   const root = path.resolve(projectPath)
-  if (existsSync(root) && (await readdir(root)).length > 0) throw new Error('refusing to scaffold into a non-empty directory')
+  if (existsSync(root) && hasNonMetadataFiles(await readdir(root))) throw new Error('refusing to scaffold into a non-empty directory')
   await mkdir(path.join(root, 'src', 'main', 'resources'), { recursive: true })
   await writeFile(path.join(root, 'settings.gradle'), `pluginManagement { repositories { maven { url = 'https://maven.fabricmc.net/' }; gradlePluginPortal(); mavenCentral() } }\nrootProject.name = '${modId}'\n`, 'utf8')
   await writeFile(path.join(root, 'gradle.properties'), `minecraft_version=${FABRIC_TARGET.minecraft}\nyarn_mappings=${FABRIC_TARGET.yarn}\nloader_version=${FABRIC_TARGET.loader}\nfabric_version=${FABRIC_TARGET.fabricApi}\n`, 'utf8')

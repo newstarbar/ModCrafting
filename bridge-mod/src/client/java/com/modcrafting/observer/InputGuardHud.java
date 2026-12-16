@@ -47,6 +47,7 @@ public final class InputGuardHud {
 
     private static void render(DrawContext context, MinecraftClient client) {
         if (client == null || client.getWindow() == null) return;
+        if (GameQueries.isCleanCaptureActive() || GamePreparation.isHudHidden()) return;
         if (InputGuard.isActive()) {
             drawControlBanner(context, client);
         }

@@ -35,6 +35,40 @@ const inFlight = new Set<AbortController>()
 export const currentSession = () => activeSessionId
 export const currentBackend = () => activeBackendId
 
+/** Build an authenticated URL for /api/media (project textures, OGG sounds, screenshots). */
+export function mediaUrl(filePath: string): string {
+  const query = new URLSearchParams({
+    path: filePath,
+    token: activeToken,
+    backendId: activeBackendId,
+    sessionId: activeSessionId
+  })
+  return `/api/media?${query.toString()}`
+}
+
+/** Subscribe to SPA hash changes so same-origin #view/#project/#sessionId links work without reload. */
+export function subscribeHashChange(handler: (params: { view?: string; project?: string; sessionId?: string; backendId?: string; token?: string }) => void): () => void {
+  const onHash = () => {
+    const p = new URLSearchParams(location.hash.slice(1))
+    const tok = p.get('token')
+    const bid = p.get('backendId')
+    const sid = p.get('sessionId')
+    if (tok) { activeToken = tok; writeStored('modcrafting-view-token', tok) }
+    if (bid) { activeBackendId = bid; writeStored('modcrafting-view-backend', bid) }
+    if (sid) { activeSessionId = sid; writeStored('modcrafting-view-session', sid) }
+    if (tok) history.replaceState(null, '', location.pathname)
+    handler({
+      view: p.get('view') || undefined,
+      project: p.get('project') || undefined,
+      sessionId: sid || undefined,
+      backendId: bid || undefined,
+      token: tok || undefined
+    })
+  }
+  window.addEventListener('hashchange', onHash)
+  return () => window.removeEventListener('hashchange', onHash)
+}
+
 export interface BootstrapResult {
   ok: boolean
   backendId: string
@@ -74,11 +108,14 @@ export async function request<T>(route: string, action?: BrowserAction, allowRec
   }).finally(() => inFlight.delete(controller))
   const value = await response.json()
   if (requestGeneration !== generation) throw new DOMException('已切换任务会话，忽略旧请求结果。', 'AbortError')
-  if ((!response.ok || value.ok === false) && allowReconnect && (value.code === 'BACKEND_MISMATCH' || value.code === 'SESSION_REQUIRED')) {
+  if ((!response.ok || value.ok === false) && allowReconnect && (value.code === 'BACKEND_MISMATCH' || value.code === 'SESSION_REQUIRED' || value.code === 'SESSION_NOT_OWNED')) {
     const recovered = await bootstrapReconnect()
     if (recovered) return request<T>(route, action, false)
   }
-  if (!response.ok || value.ok === false) throw Error(`${value.code || value.data?.code || 'OPERATION_FAILED'}: ${value.error || value.data?.error || JSON.stringify(value)}`)
+  if (!response.ok || value.ok === false) {
+    const detail = value.error || value.message || value.data?.error || value.data?.message || JSON.stringify(value)
+    throw Error(`${value.code || value.data?.code || 'OPERATION_FAILED'}: ${detail}`)
+  }
   return value
 }
 

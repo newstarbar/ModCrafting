@@ -61,6 +61,7 @@ public final class SendToAiHud {
 
     private static void renderChip(DrawContext context, MinecraftClient client) {
         if (client == null || client.getWindow() == null) return;
+        if (GameQueries.isCleanCaptureActive() || GamePreparation.isHudHidden()) return;
 
         String label = SendToAiActions.isBusy() ? "发送中…" : "发送给AI";
         int textW = client.textRenderer.getWidth(label);

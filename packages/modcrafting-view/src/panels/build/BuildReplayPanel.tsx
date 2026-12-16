@@ -129,7 +129,7 @@ export function BuildReplayPanel({ projectPath, readOnly, revision }: { projectP
   if (!builds.length && !loading) {
     return <PanelEmptyState
       title="还没有可回放的建筑"
-      description="让 Agent 用 fabric_build_workspace 先 generate 再 save，或在这里打开工程后重试。"
+      description="启用 --toolsets=build 后让 AI 用 mc_build_workspace 保存建筑方案，或在这里打开已保存的建筑工程。"
       hint="保存后的建筑会写入 .modcrafting/builds/<buildId>/，回放读取其中的 structure.nbt 与 reveal.json。"
     />
   }

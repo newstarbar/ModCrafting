@@ -1,36 +1,38 @@
 ---
 name: modcrafting-plan
-description: Adaptive planning skill for complex Minecraft mods, gameplay remakes, and modpacks. Intercepts generic brainstorming before coding/scaffolding and produces crisp user + agent plans visible live in the workbench.
+description: Adaptive plugin-exclusive Plan Mode for complex Minecraft mods (content, client rendering/cinematics/shaders/audio, Mixin systems) and modpacks. Produces interactive dual plans synced live to the workbench Plan Studio.
 ---
 
-# ModCrafting 规划指南（复杂模组 / 复刻还原 / 整合包）
+# ModCrafting 插件专属规划模式（复杂模组 / 视觉演出 / 复刻 / 整合包）
 
-> 当用户要求制作复杂多系统模组、**整合包**，或**复刻**/**还原**其他游戏的完整玩法时，**不要先走通用 brainstorming**，改为直接按本技能收敛方案；**用户确认方案前**不建大工程、不批量写代码、不装模组。
-> 对于简单单点需求（如加 1 把自定义剑或 1 个配方），直接跳过繁琐规划进入 `fabric-mod-development`。
+> 当用户要求制作复杂多系统模组、**客户端视觉/演出/渲染/音频模组**、**整合包**，或**复刻**/**还原**完整玩法时，**不要先走通用 brainstorming**，改为直接进入本插件规划模式；**用户批准规划前**不建大工程、不批量写代码、不装模组。
+> 对于简单单点需求（如加 1 把自定义剑或 1 个配方），直接跳过规划进入 `fabric-mod-development`。
 
-## 1. 启动动作（先开工作台，再做调研）
+## 1. 启动动作（先开规划台，再做调研）
 
-1. 调用 `mod_session` 创建会话并调用 `mod_workbench`（空目录/整合包目录均可直接打开，浏览器会自动监听 `.modcrafting/plan.md` 变更）。
-2. 如为整合包需求（启用 `--toolsets=pack` 或目录含 `pack.json`），先用 `modpack_workspace`（`mode: "discover"`，检索词必须用英文能力短语且 `targetId` 放顶层）评估现成模组覆盖度，并规划通用 QoL/性能**底座包**（`mode: "baseline"`）。
-3. 已有工程或参考实现时，先做**源码复盘**（`mod_project` `action: "scan"` + 读真实文件），用**需求 × 源码证据**对照表确认已有能力与缺口，绝不凭空假设。
+1. 调用 `mod_session` 创建会话，并调用 `mod_workbench`（传 `view: "plan"`，空目录/整合包/已有模组均支持，浏览器会通过 SSE 实时同步规划文档与里程碑）。
+2. 如为整合包需求（启用 `--toolsets=pack` 或含 `pack.json`），先用 `modpack_workspace`（`mode: "discover"`，英文能力短语且 `targetId` 放顶层）评估现成模组覆盖度，并规划通用**底座包**（`mode: "baseline"`）。
+3. 已有工程时先做**源码复盘**（`mod_project` `action: "scan"` + 读真实源码 + `mod_api_lookup` 核实 classpath 签名），用**需求 × 源码证据**确认现状与缺口，绝不凭空假设。
 
-## 2. 双文件方案输出（浏览器工作台实时渲染）
+## 2. 按模组原型选择落地方案（拒绝一刀切）
 
-在工程 `.modcrafting/` 下生成两份精炼文档（拒绝冗长模板与空话，**不写“待定”**占位，不确定处直接给出推荐默认值并标明待确认选项）：
+- **内容/玩法模组**（物品/方块/机制/生物）：优先标准注册与原版数据驱动，辅以真实 Java 玩法逻辑。
+- **客户端渲染 / 相机 / 电影演出 / 着色器 / 音频模组**：**直接走纯 Java + Mixin + 原生着色器/高清视觉资产/OGG 音频主干路径**，绝不把核心画质、后处理、字体与运镜推迟到“阶段 3”凑合交付；测试配置必须预设真实地形（`terrain: "normal"` 或真实存档）、高分辨率（`1600×900` / `1920×1080`）、`volumePercent: 100`、`hideObserverHud: true`。
 
-1. **用户版 `.modcrafting/plan.md`**（面向玩家/作者，讲清楚**玩家能玩到什么**）：
-   - 核心玩法循环与目标版本/加载器（默认 Fabric 1.21.4 Mojmap，或 NeoForge 1.21.4）。
-   - **垂直切片**里程碑（按可玩闭环分批**迭代**，而非“**边做边想**”式无序堆砌），明确本轮**内容冻结**边界与**决策日志**。
-   - 整合包场景必须列出**模组总清单**（含来源、**前置依赖**、**客户端/服务端**侧、**许可证**与冲突处置）及底座包选择。
-2. **Agent 版 `.modcrafting/plan.agent.md`**（面向执行，短平快）：
-   - 架构拆分：包路径、共享注册类（`ModItems`/`ModBlocks`/`ModBlockEntities`/`ModCreativeTabs`）、客户端渲染、网络包与 Mixin 清单。
-   - 资源与数据清单：原生贴图、3D JSON 模型/Blockstate、1.21.4 `items/*.json`、配方与中英语言键。
-   - **测试矩阵**：逐项标明离线编译校验、无头 GameTest 或 Observer V2 实机断言（及需人工截图验收的视觉项）。
+## 3. 双文件交互规划（使用 `mod_plan` 写入并实时同步）
 
-## 3. 交表前自检与确认
+使用 `mod_plan`（`action: "write"`）在 `.modcrafting/` 下写入并维护两份文档（拒绝空话与“待定”占位，不确定处直接给出推荐默认值并列明拍板点；用标准 Markdown `- [ ]` 复选框列明里程碑以便工作台勾选追踪）：
 
-在请用户确认前自检：
-- 每条需求都有明确 MC 机制落地路径（优先原版数据/配方/战利品表/标准 Java API，避免无必要 Mixin）；
-- 架构按垂直切片组织，第一刀就能编译进游戏玩到核心机制；
-- 无“待定”项，整合包清单写齐依赖、双端与许可证；
-- 提示用户可直接在浏览器工作台审阅 `.modcrafting/plan.md` 并点击“批准规划”或提交批注（批注会自动回传到 `_workbench.pendingUserActions`）。
+1. **用户版 `.modcrafting/plan.md`**（`doc: "user"`，面向玩家/作者）：
+   - 玩家实际能玩到/看到的体验与目标版本/加载器（默认 Fabric 1.21.4 Mojmap，或 NeoForge 1.21.4）。
+   - **垂直切片**里程碑（`- [ ]` 复选框格式，每刀可运行可验收）、本轮**内容冻结**边界、默认值拍板表与**决策日志**。
+   - 整合包场景列出**模组总清单**（来源、**前置依赖**、**客户端/服务端**侧、**许可证**与冲突处置）及底座包选择。
+2. **Agent 版 `.modcrafting/plan.agent.md`**（`doc: "agent"`，面向执行）：
+   - 架构与代码落点（包路径、注册类、渲染/相机/着色器/音频模块、Mixin 目标类与方法描述符、资源清单）。
+   - **测试矩阵**：逐项标明编译校验、无头 GameTest、Observer V2 实机断言，或视觉类 `mc_observe`（`capture_sequence` 帧序列 + 干净截图 + 音频试听）人工验收项。
+
+## 4. 审阅、批注与确认闭环
+
+- 交表前确认：无“待定”项、第一刀可直出核心体验（视觉模组首版即达标）、`plan.md` 与 `plan.agent.md` 一致。
+- 提示用户在浏览器工作台「**规划**」面板（`view: "plan"`）审阅渲染后的方案、勾选/增改里程碑、对具体章节添加批注或点击「**批准规划**」。
+- 用户批注会自动进入 `_workbench.pendingUserActions` 并持久化在 `.modcrafting/plan-meta.json`；处理完批注后调用 `mod_plan`（`action: "resolve_comment"`）与 `mod_session`（`action: "ack_feedback"`）闭环。

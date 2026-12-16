@@ -199,7 +199,7 @@ export function ModelEditor({ projectPath, modId, revision }: { projectPath: str
       <aside className="model-list">
         <div className="row"><strong>模型 · {documents.length}</strong><button disabled={busy} onClick={() => void run(refresh)}>刷新</button></div>
         {documents.map(doc => <button key={doc.id} className={document?.id === doc.id ? 'selected' : ''} disabled={busy} onClick={() => void run(() => load(doc))}><strong>{doc.value?.displayName || doc.id}</strong><small>{doc.id}</small><small>{doc.value?.voxel ? `${doc.value.voxel.size[0]}×${doc.value.voxel.size[1]}×${doc.value.voxel.size[2]}` : ''} · {doc.editable ? '可编辑' : '只读'}</small></button>)}
-        {!documents.length && <p className="muted">还没有体素模型；用下面按钮新建，或让 Agent 通过 fabric_voxel_workspace 生成。</p>}
+        {!documents.length && <p className="muted">还没有体素模型；用下面按钮新建，或让 AI 协助生成体素模型。</p>}
         <div className="row model-new"><button disabled={busy} onClick={() => fresh('block')}>新建方块模型</button><button disabled={busy} onClick={() => fresh('item')}>新建物品模型</button></div>
       </aside>
       {!draft || !voxel || !size || !grid ? <div className="model-body"><p className="muted">从左侧选择一个模型，或新建方块/物品模型开始。</p></div> : <>

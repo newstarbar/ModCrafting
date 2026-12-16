@@ -96,7 +96,7 @@ await session({ MODCRAFTING_DATA: data, PATH: fixtures, JAVA_HOME: path.join(sco
 
   const names = tools.map((tool) => tool.name)
   assert.equal(new Set(names).size, names.length)
-  for (const name of ['mod_session', 'mod_workbench', 'mod_environment', 'mod_project', 'mod_api_lookup', 'mod_validate', 'mod_build', 'mod_texture', 'mod_model', 'mod_data', 'mc_client', 'mc_control', 'mc_observe', 'mc_test']) {
+  for (const name of ['mod_session', 'mod_workbench', 'mod_plan', 'mod_environment', 'mod_project', 'mod_api_lookup', 'mod_validate', 'mod_build', 'mod_texture', 'mod_model', 'mod_data', 'mc_client', 'mc_control', 'mc_observe', 'mc_test']) {
     assert.ok(names.includes(name), `Missing core tool ${name}`)
   }
 

@@ -1,17 +1,29 @@
 import { useMemo, useState } from 'react'
 import type { BridgeResult, GameRuntimeStatus } from '../../../../modcrafting-core/src/contracts.ts'
-import { gameTestTemplate, type GameFeatureType, type GameTestSpec } from '../../../../modcrafting-core/src/domain.ts'
+import { gameTestTemplate, type GameAction, type GameAssertion, type GameFeatureType, type GameTestSpec } from '../../../../modcrafting-core/src/domain.ts'
 import { action } from '../../client.ts'
-import { IconAlert, IconCheck, IconCode, IconFlask, IconPlay, IconRefresh, IconSend, IconSparkles } from '../../Icon.tsx'
+import { IconAlert, IconCamera, IconCheck, IconCode, IconFilm, IconFlask, IconPlay, IconPlus, IconRefresh, IconSend, IconTrash } from '../../Icon.tsx'
 
 const PRESETS: ReadonlyArray<{ type: GameFeatureType; title: string; desc: string }> = [
-  { type: 'new_item', title: '新物品验证', desc: '发放物品并断言背包与手持状态' },
-  { type: 'new_block', title: '新方块验证', desc: '放置方块并断言方块 ID 与状态属性' },
-  { type: 'new_recipe', title: '合成配方验证', desc: '验证配方加载与产物可得性' },
-  { type: 'entity_behavior', title: '生物实体行为', desc: '生成实体并检查血量、位置与标签' },
-  { type: 'player_interaction', title: '玩家交互动作', desc: '模拟按键/右键/使用并核对状态变化' },
-  { type: 'hud_gui', title: '界面与 HUD', desc: '检查屏幕控件与 HUD 文本渲染' }
+  { type: 'new_item', title: '新物品验证', desc: '发放物品并断言背包数量' },
+  { type: 'new_block', title: '新方块验证', desc: '放置方块并断言坐标方块 ID' },
+  { type: 'new_recipe', title: '合成配方验证', desc: '解锁配方并核对材料准备' },
+  { type: 'entity_behavior', title: '生物实体行为', desc: '召唤带标签实体并断言存活' },
+  { type: 'player_interaction', title: '玩家交互动作', desc: '模拟输入并校验世界状态' },
+  { type: 'hud_gui', title: '界面与 HUD', desc: '验证客户端 HUD 与视觉渲染' }
 ]
+
+interface SequenceCaptureResult {
+  ok: boolean
+  frameCount?: number
+  intervalMs?: number
+  durationMs?: number
+  cleanHud?: boolean
+  fps?: { avg: number; min: number; max: number }
+  contactSheetPath?: string
+  contactSheetImage?: string
+  error?: string
+}
 
 export function VisualTestsPanel({
   specText,
@@ -20,6 +32,7 @@ export function VisualTestsPanel({
   snapshot,
   image,
   disabled,
+  projectPath,
   onRunTest,
   onSnapshot,
   onScreenshot
@@ -30,12 +43,23 @@ export function VisualTestsPanel({
   snapshot?: BridgeResult
   image: string
   disabled: boolean
-  onRunTest: () => void
+  projectPath?: string
+  onRunTest: (mode: 'auto' | 'live' | 'headless') => void
   onSnapshot: () => void
-  onScreenshot: () => void
+  onScreenshot: (cleanHud: boolean) => void
 }) {
   const [selectedPreset, setSelectedPreset] = useState<GameFeatureType>('player_interaction')
+  const [lane, setLane] = useState<'auto' | 'live' | 'headless'>('auto')
+  const [cleanHud, setCleanHud] = useState(true)
+  const [seqFrames, setSeqFrames] = useState(8)
+  const [seqInterval, setSeqInterval] = useState(500)
+  const [seqBusy, setSeqBusy] = useState(false)
+  const [seqResult, setSeqResult] = useState<SequenceCaptureResult>()
   const [showRawJson, setShowRawJson] = useState(false)
+  const [newCmd, setNewCmd] = useState('')
+  const [newWaitMs, setNewWaitMs] = useState(500)
+  const [newAssertKind, setNewAssertKind] = useState<'inventory_contains' | 'entity_exists' | 'hud_text' | 'command_result'>('hud_text')
+  const [newAssertValue, setNewAssertValue] = useState('')
   const [pinNote, setPinNote] = useState('')
   const [pinStatus, setPinStatus] = useState('')
 
@@ -54,34 +78,86 @@ export function VisualTestsPanel({
     setSpecText(JSON.stringify(mutator(structuredClone(parsed.value)), null, 2))
   }
 
-  async function pinVisualIssue() {
+  function addCommandAction() {
+    const cmd = newCmd.trim().replace(/^\//, '')
+    if (!cmd) return
+    updateSpecField((s) => ({ ...s, actions: [...s.actions, { type: 'command', command: cmd, label: `命令 /${cmd}` }] }))
+    setNewCmd('')
+  }
+
+  function addWaitAction() {
+    const ms = Math.max(50, Math.min(10000, Number(newWaitMs) || 300))
+    updateSpecField((s) => ({ ...s, actions: [...s.actions, { type: 'wait', ms, label: `等待 ${ms}ms` }] }))
+  }
+
+  function removeAction(idx: number) {
+    updateSpecField((s) => ({ ...s, actions: s.actions.filter((_, i) => i !== idx) }))
+  }
+
+  function addAssertion() {
+    const val = newAssertValue.trim()
+    if (!val) return
+    let next: GameAssertion
+    if (newAssertKind === 'inventory_contains') next = { type: 'inventory_contains', itemId: val.includes(':') ? val : `minecraft:${val}`, countAtLeast: 1 }
+    else if (newAssertKind === 'entity_exists') next = { type: 'entity_exists', entityType: val.includes(':') ? val : `minecraft:${val}`, exists: true }
+    else if (newAssertKind === 'hud_text') next = { type: 'hud_text', text: val, match: 'contains' }
+    else next = { type: 'command_result', command: val.replace(/^\//, ''), minResult: 1 }
+    updateSpecField((s) => ({ ...s, assertions: [...s.assertions, next] }))
+    setNewAssertValue('')
+  }
+
+  function removeAssertion(idx: number) {
+    updateSpecField((s) => ({ ...s, assertions: s.assertions.filter((_, i) => i !== idx) }))
+  }
+
+  async function runSequenceCapture() {
+    setSeqBusy(true); setPinStatus('')
+    try {
+      const res = await action<SequenceCaptureResult>({
+        operation: 'capture_sequence',
+        frames: seqFrames,
+        intervalMs: seqInterval,
+        hideObserverHud: cleanHud,
+        label: parsed.ok ? parsed.value.id.slice(0, 20) : 'capture'
+      })
+      setSeqResult(res)
+    } catch (e) {
+      setSeqResult({ ok: false, error: String(e) })
+    } finally {
+      setSeqBusy(false)
+    }
+  }
+
+  async function pinVisualIssue(targetPath?: string) {
     const summary = pinNote.trim()
     if (!summary) return
     setPinStatus('发送中…')
     try {
-      await action({ operation: 'feedback_add', kind: 'issue_pin', panel: 'tests', summary, detail: '用户在实时游戏截图中标记了视觉/玩法问题。' })
+      await action({ operation: 'feedback_add', kind: 'issue_pin', panel: 'tests', ...(targetPath ? { targetPath } : {}), summary, detail: '用户在测试工坊实机画面/帧序列中标记了视觉或玩法问题。' })
       setPinNote('')
-      setPinStatus('已将截图批注发送给 AI！')
+      setPinStatus('已将视觉批注发送给 AI！')
     } catch (e) { setPinStatus(String(e)) }
   }
+
+  const canRunNow = lane === 'headless' ? Boolean(projectPath) : lane === 'auto' ? Boolean(game?.canRunTests || projectPath) : Boolean(game?.canRunTests)
 
   return (
     <div className="studio-stack">
       <section className="studio-card">
         <div className="studio-card-head">
           <div>
-            <h2><IconFlask size="sm" /> 可视化测试工坊</h2>
-            <p className="muted">选择场景预设并直接调整动作/断言，无需手写原始 JSON；需要精细定制时可展开高级 JSON。</p>
+            <h2><IconFlask size="sm" /> 可视化测试与动态取证工坊</h2>
+            <p className="muted">选择场景预设并可视化增删动作/断言，支持 Live 实机与 Headless 无头双通道，以及电影/渲染模组专用的干净帧序列抓取。</p>
           </div>
-          <div className="row">
-            <span className={`pill ${game?.canRunTests ? 'pill-ok' : 'pill-warn'}`}>{game?.canRunTests ? 'Observer V2 就绪' : '客户端未就绪'}</span>
-            <button onClick={() => setShowRawJson((v) => !v)}><IconCode size="sm" />{showRawJson ? '收起 JSON' : '高级 JSON'}</button>
+          <div className="row wrap">
+            <span className={`pill ${game?.canRunTests ? 'pill-ok' : 'pill-warn'}`}>{game?.canRunTests ? 'Observer V2 就绪' : '实时客户端未就绪'}</span>
+            <button type="button" onClick={() => setShowRawJson((v) => !v)}><IconCode size="sm" />{showRawJson ? '收起 JSON' : '高级 JSON'}</button>
           </div>
         </div>
 
         <div className="preset-grid">
           {PRESETS.map((preset) => (
-            <button key={preset.type} className={selectedPreset === preset.type ? 'preset-card active' : 'preset-card'} onClick={() => applyPreset(preset.type)}>
+            <button key={preset.type} type="button" className={selectedPreset === preset.type ? 'preset-card active' : 'preset-card'} onClick={() => applyPreset(preset.type)}>
               <strong>{preset.title}</strong>
               <small>{preset.desc}</small>
             </button>
@@ -95,26 +171,64 @@ export function VisualTestsPanel({
                 <span>场景 ID</span>
                 <input value={parsed.value.id} onChange={(e) => updateSpecField((s) => ({ ...s, id: e.target.value }))} />
               </label>
-              <label className="check" style={{ marginTop: 8 }}>
+              <label>
+                <span>执行通道</span>
+                <select value={lane} onChange={(e) => setLane(e.target.value as 'auto' | 'live' | 'headless')}>
+                  <option value="auto">自动选择（有客户端走 Live，否则无头）</option>
+                  <option value="live">Live · 实机 Observer V2</option>
+                  <option value="headless">Headless · 无头服务端 GameTest</option>
+                </select>
+              </label>
+              <label className="check" style={{ marginTop: 6 }}>
                 <input type="checkbox" checked={Boolean(parsed.value.visualOnly)} onChange={(e) => updateSpecField((s) => ({ ...s, visualOnly: e.target.checked }))} />
-                <span>仅人工视觉截图确认 (visualOnly)</span>
+                <span>纯视觉人工确认 (visualOnly)</span>
               </label>
             </div>
+
             <div className="spec-box">
               <strong>动作序列 ({parsed.value.actions?.length ?? 0})</strong>
-              <ul className="compact-list">
-                {(parsed.value.actions ?? []).map((act, i) => (
-                  <li key={i}><code>{act.type}</code> {'command' in act && act.command ? `· ${act.command}` : 'ms' in act ? `· ${act.ms}ms` : ''}</li>
+              <ul className="editable-spec-list">
+                {(parsed.value.actions ?? []).map((act: GameAction, i: number) => (
+                  <li key={i}>
+                    <span><code>{act.type}</code> {'command' in act ? `/${act.command}` : 'ms' in act ? `${act.ms}ms` : act.action}</span>
+                    {parsed.value.actions.length > 1 && (
+                      <button type="button" className="icon-btn-tiny" onClick={() => removeAction(i)} title="删除动作"><IconTrash size="xs" /></button>
+                    )}
+                  </li>
                 ))}
               </ul>
+              <div className="row" style={{ gap: 4, marginTop: 8 }}>
+                <input value={newCmd} onChange={(e) => setNewCmd(e.target.value)} placeholder="命令（如 epicintro play first_join）" style={{ margin: 0, padding: '5px 7px', fontSize: 12 }} onKeyDown={(e) => { if (e.key === 'Enter') addCommandAction() }} />
+                <button type="button" className="icon-btn-tiny" disabled={!newCmd.trim()} onClick={addCommandAction} title="添加命令"><IconPlus size="xs" /></button>
+              </div>
+              <div className="row" style={{ gap: 4, marginTop: 6 }}>
+                <input type="number" min={50} max={10000} value={newWaitMs} onChange={(e) => setNewWaitMs(Number(e.target.value))} style={{ width: 90, margin: 0, padding: '5px 7px', fontSize: 12 }} />
+                <button type="button" onClick={addWaitAction} style={{ padding: '4px 8px', fontSize: 12 }}>+ 等待 ms</button>
+              </div>
             </div>
+
             <div className="spec-box">
               <strong>确定性断言 ({parsed.value.assertions?.length ?? 0})</strong>
-              <ul className="compact-list">
-                {(parsed.value.assertions ?? []).map((asrt, i) => (
-                  <li key={i}><code>{asrt.type}</code> {'itemId' in asrt ? `· ${asrt.itemId}` : 'blockId' in asrt ? `· ${asrt.blockId}` : 'pointer' in asrt ? `· ${asrt.pointer}` : ''}</li>
+              <ul className="editable-spec-list">
+                {(parsed.value.assertions ?? []).map((asrt: GameAssertion, i: number) => (
+                  <li key={i}>
+                    <span><code>{asrt.type}</code> {'itemId' in asrt ? asrt.itemId : 'blockId' in asrt ? asrt.blockId : 'text' in asrt ? `"${asrt.text}"` : 'command' in asrt ? `/${asrt.command}` : 'pointer' in asrt ? asrt.pointer : 'entityType' in asrt ? (asrt.entityType || asrt.tag || '') : ''}</span>
+                    {parsed.value.assertions.length > 1 && (
+                      <button type="button" className="icon-btn-tiny" onClick={() => removeAssertion(i)} title="删除断言"><IconTrash size="xs" /></button>
+                    )}
+                  </li>
                 ))}
               </ul>
+              <div className="row" style={{ gap: 4, marginTop: 8 }}>
+                <select value={newAssertKind} onChange={(e) => setNewAssertKind(e.target.value as typeof newAssertKind)} style={{ width: 112, margin: 0, padding: '5px 6px', fontSize: 11 }}>
+                  <option value="hud_text">HUD 文本</option>
+                  <option value="inventory_contains">背包物品</option>
+                  <option value="entity_exists">实体存在</option>
+                  <option value="command_result">命令返回</option>
+                </select>
+                <input className="grow" value={newAssertValue} onChange={(e) => setNewAssertValue(e.target.value)} placeholder="目标 ID / 文本" style={{ margin: 0, padding: '5px 7px', fontSize: 12, minWidth: 0 }} onKeyDown={(e) => { if (e.key === 'Enter') addAssertion() }} />
+                <button type="button" className="icon-btn-tiny" disabled={!newAssertValue.trim()} onClick={addAssertion} title="添加断言"><IconPlus size="xs" /></button>
+              </div>
             </div>
           </div>
         ) : (
@@ -125,25 +239,69 @@ export function VisualTestsPanel({
           <textarea className="code-editor" rows={13} value={specText} onChange={(e) => setSpecText(e.target.value)} />
         )}
 
-        <div className="row wrap">
-          <button className="primary" disabled={disabled || !game?.canRunTests || !parsed.ok} onClick={onRunTest}><IconPlay size="sm" />执行确定性测试</button>
-          <button disabled={disabled || !game?.canRunTests} onClick={onSnapshot}><IconRefresh size="sm" />采集世界快照</button>
-          <button disabled={disabled || !game?.canRunTests} onClick={onScreenshot}><IconSparkles size="sm" />截取实机画面</button>
+        <div className="row wrap" style={{ marginTop: 10 }}>
+          <button type="button" className="primary" disabled={disabled || !canRunNow || !parsed.ok} onClick={() => onRunTest(lane)}>
+            <IconPlay size="sm" />执行测试（{lane === 'headless' ? '无头' : lane === 'live' ? 'Live' : '自动'}）
+          </button>
+          <button type="button" disabled={disabled || !game?.canRunTests} onClick={onSnapshot}><IconRefresh size="sm" />采集世界快照</button>
+          <button type="button" disabled={disabled || !game?.canRunTests} onClick={() => onScreenshot(cleanHud)}><IconCamera size="sm" />截取干净画面</button>
+          <label className="check" style={{ margin: '0 0 0 6px' }}>
+            <input type="checkbox" checked={cleanHud} onChange={(e) => setCleanHud(e.target.checked)} />
+            <span>截图隐藏 Observer AI 横幅</span>
+          </label>
         </div>
+      </section>
+
+      {/* Dynamic Filmstrip / Contact-Sheet Sequence Capture for Cinematic & Visual Mods */}
+      <section className="studio-card">
+        <div className="studio-card-head">
+          <div>
+            <h3><IconFilm size="sm" /> 动态帧序列 & 接触表录制（渲染 / 动画 / 运镜专用）</h3>
+            <p className="muted">按时间轴连续抓取 2–24 帧纯净实机画面、统计真实 FPS 并自动拼出 4 列电影分镜接触表，同步归档到「报告」画廊。</p>
+          </div>
+          <div className="row wrap">
+            <label className="inline-select"><span>帧数</span><input type="number" min={2} max={24} value={seqFrames} onChange={(e) => setSeqFrames(Number(e.target.value) || 8)} style={{ width: 64, margin: 0, padding: '5px 7px' }} /></label>
+            <label className="inline-select"><span>间隔 ms</span><input type="number" min={150} max={3000} step={50} value={seqInterval} onChange={(e) => setSeqInterval(Number(e.target.value) || 500)} style={{ width: 78, margin: 0, padding: '5px 7px' }} /></label>
+            <button type="button" className="primary" disabled={disabled || !game?.bridgeReady || seqBusy} onClick={() => void runSequenceCapture()}>
+              <IconFilm size="sm" />{seqBusy ? '正在连续抓帧…' : '抓取动态帧序列'}
+            </button>
+          </div>
+        </div>
+        {seqResult && !seqResult.ok && <div className="callout bad"><IconAlert size="sm" /><span>{seqResult.error || '抓帧失败'}</span></div>}
+        {seqResult?.ok && (
+          <div className="studio-stack">
+            <div className="row wrap">
+              <span className="pill pill-ok">已抓取 {seqResult.frameCount} 帧 · {seqResult.durationMs}ms</span>
+              {seqResult.fps && <span className="pill">FPS 均值 {seqResult.fps.avg}（{seqResult.fps.min}–{seqResult.fps.max}）</span>}
+              {seqResult.cleanHud && <span className="pill pill-accent">纯净无 Observer HUD</span>}
+            </div>
+            {seqResult.contactSheetImage && (
+              <figure className="screenshot-frame">
+                <img src={seqResult.contactSheetImage} alt="动态帧序列接触表" />
+              </figure>
+            )}
+            <div className="row wrap">
+              <input className="grow" value={pinNote} onChange={(e) => setPinNote(e.target.value)} placeholder="这段运镜/特效节奏哪里需要优化？直接标给 AI…" />
+              <button type="button" className="primary" disabled={disabled || !pinNote.trim()} onClick={() => void pinVisualIssue(seqResult.contactSheetPath)}><IconSend size="sm" />标注问题发给 AI</button>
+            </div>
+          </div>
+        )}
       </section>
 
       {image && (
         <section className="studio-card">
           <div className="studio-card-head">
             <h3>实机游戏截图预览</h3>
-            <span className="pill">人工视觉证据</span>
+            <span className="pill">{cleanHud ? '纯净成片视角' : '含 Observer HUD'}</span>
           </div>
-          <img className="shot-lightbox" src={image} alt="Minecraft 实机截图" />
+          <figure className="screenshot-frame">
+            <img src={image} alt="Minecraft 实机截图" />
+          </figure>
           <div className="row wrap" style={{ marginTop: 10 }}>
-            <input className="grow" value={pinNote} onChange={(e) => setPinNote(e.target.value)} placeholder="画面里模型/贴图/粒子有瑕疵？输入描述直接标记给 AI 修复…" />
-            <button className="primary" disabled={disabled || !pinNote.trim()} onClick={() => void pinVisualIssue()}><IconSend size="sm" />标记问题发给 AI</button>
+            <input className="grow" value={pinNote} onChange={(e) => setPinNote(e.target.value)} placeholder="画面里模型/贴图/字体/光影有瑕疵？输入描述直接标记给 AI 修复…" />
+            <button type="button" className="primary" disabled={disabled || !pinNote.trim()} onClick={() => void pinVisualIssue()}><IconSend size="sm" />标记问题发给 AI</button>
           </div>
-          {pinStatus && <p className="tone-ok">{pinStatus}</p>}
+          {pinStatus && <p className="tone-ok"><IconCheck size="sm" />{pinStatus}</p>}
         </section>
       )}
 
@@ -163,103 +321,5 @@ export function VisualTestsPanel({
         </section>
       )}
     </div>
-  )
-}
-
-export function VisualReportsPanel({
-  report,
-  onDownload
-}: {
-  report?: unknown
-  onDownload: () => void
-}) {
-  const [showRaw, setShowRaw] = useState(false)
-  const [note, setNote] = useState('')
-  const [sent, setSent] = useState('')
-  const rec = (report && typeof report === 'object' ? report : undefined) as Record<string, unknown> | undefined
-  const verdict = typeof rec?.verdict === 'string' ? rec.verdict : undefined
-  const evidence = (Array.isArray(rec?.evidence) ? rec.evidence : Array.isArray((rec?.acceptance as Record<string, unknown> | undefined)?.evidence) ? (rec?.acceptance as Record<string, unknown>).evidence : []) as Array<Record<string, unknown>>
-  const batchResults = (Array.isArray(rec?.results) ? rec.results : []) as Array<Record<string, unknown>>
-
-  async function sendReportToAi() {
-    const summary = note.trim() || `请复盘并修复测试报告问题（verdict=${verdict || 'unknown'}）`
-    await action({ operation: 'feedback_add', kind: 'issue_pin', panel: 'reports', summary })
-    setNote('')
-    setSent('已将验收报告问题推送给 AI。')
-  }
-
-  return (
-    <section className="studio-card">
-      <div className="studio-card-head">
-        <div>
-          <h2>验收报告画廊</h2>
-          <p className="muted">清晰展示断言通过/失败明细与证据链，拒绝原始 JSON 文本堆砌。</p>
-        </div>
-        {rec && (
-          <div className="row">
-            <button onClick={() => setShowRaw((v) => !v)}><IconCode size="sm" />{showRaw ? '隐藏原始 JSON' : '查看原始 JSON'}</button>
-            <button className="primary" onClick={onDownload}>下载报告 JSON</button>
-          </div>
-        )}
-      </div>
-
-      {!rec ? (
-        <p className="muted">在测试工坊或任务列表中点击「查看报告」即可在此以可视化表格与证据卡片查看结果。</p>
-      ) : (
-        <div className="studio-stack">
-          <div className={`verdict-hero verdict-${verdict || 'INCONCLUSIVE'}`}>
-            <div>
-              <span className="eyebrow">最终判定</span>
-              <h3>{verdict === 'PASS' ? 'PASS · 验收通过' : verdict === 'FAIL' ? 'FAIL · 断言未通过' : 'INCONCLUSIVE · 暂时无法自动证明'}</h3>
-              {typeof rec.code === 'string' && <small>代码：{rec.code}</small>}
-            </div>
-            <div className="row wrap">
-              {typeof rec.execution === 'string' && <span className="pill">通道: {rec.execution}</span>}
-              {typeof rec.instanceId === 'string' && <span className="pill">实例: {rec.instanceId}</span>}
-            </div>
-          </div>
-
-          {evidence.length > 0 && (
-            <table className="studio-table">
-              <thead><tr><th>断言类型</th><th>状态</th><th>实测详情</th></tr></thead>
-              <tbody>
-                {evidence.map((item, idx) => (
-                  <tr key={idx}>
-                    <td><code>{String((item.assertion as Record<string, unknown> | undefined)?.type ?? item.type ?? 'assertion')}</code></td>
-                    <td><span className={`pill ${item.passed ? 'pill-ok' : item.unavailable ? 'pill-warn' : 'pill-bad'}`}>{item.passed ? 'PASS' : item.unavailable ? '不可用' : 'FAIL'}</span></td>
-                    <td>{String(item.detail || item.reason || '—')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
-          {batchResults.length > 0 && (
-            <table className="studio-table">
-              <thead><tr><th>场景 ID</th><th>判定</th><th>代码</th></tr></thead>
-              <tbody>
-                {batchResults.map((row, idx) => (
-                  <tr key={idx}>
-                    <td><code>{String(row.id ?? idx)}</code></td>
-                    <td><span className={`pill ${row.verdict === 'PASS' ? 'pill-ok' : row.verdict === 'FAIL' ? 'pill-bad' : 'pill-warn'}`}>{String(row.verdict ?? 'INCONCLUSIVE')}</span></td>
-                    <td>{String(row.code ?? '—')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
-          {verdict !== 'PASS' && (
-            <div className="row wrap">
-              <input className="grow" value={note} onChange={(e) => setNote(e.target.value)} placeholder="附带说明让 AI 直接根据这份报告排查修复…" />
-              <button className="primary" onClick={() => void sendReportToAi()}><IconSend size="sm" />交给 AI 修复</button>
-            </div>
-          )}
-          {sent && <p className="tone-ok"><IconCheck size="sm" />{sent}</p>}
-
-          {showRaw && <pre className="live-log">{JSON.stringify(rec, null, 2)}</pre>}
-        </div>
-      )}
-    </section>
   )
 }

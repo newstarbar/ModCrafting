@@ -16,6 +16,8 @@ import { z } from 'zod'
 
 export const PANEL_IDS = [
   'overview',
+  /** Interactive plugin-exclusive Plan Mode: dual user/agent plans, milestones, decisions & section comments. */
+  'plan',
   'content',
   'textures',
   'paint',

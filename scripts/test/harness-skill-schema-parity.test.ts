@@ -23,7 +23,7 @@ function extractRegisteredToolNames(): Set<string> {
 
 test('All skills and CLI rules cite only real consolidated MCP tools and stay compact (< 20 KB total)', () => {
   const validTools = extractRegisteredToolNames()
-  assert.equal(validTools.size, 19, `expected 14 core + 5 extension tools, found ${validTools.size}`)
+  assert.equal(validTools.size, 20, `expected 15 core + 5 extension tools, found ${validTools.size}`)
 
   const docs = [
     'plugins/modcrafting-fabric/skills/modcrafting-start/SKILL.md',

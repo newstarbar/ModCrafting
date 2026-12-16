@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from 'node:http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
@@ -12,9 +12,9 @@ import {
   discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema,
   packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema,
   transformAction, transformActionRequestSchema, workspaceRevisions, buildWorkspace,
-  scanModProject, listNativeTextures, readNativeTexture, saveNativeTexture,
+  scanModProject, listNativeTextures, readNativeTexture, saveNativeTexture, listNativeSounds,
   listNativeModels, resolveNativeModel, saveNativeModelJson, readBlockstateJson,
-  readNativeLang, saveNativeLang
+  readNativeLang, saveNativeLang, readPlanWorkspace, savePlanDocument, updatePlanMeta
 } from '../../../packages/modcrafting-core/src/index.ts'
 import { guiWorkspace, guiRequestSchema } from '../../../packages/modcrafting-core/src/gui-workspace.ts'
 import { readBuildForReplay } from '../../../packages/modcrafting-core/src/build-workspace.ts'
@@ -43,9 +43,25 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('scan'), projectPath }).strict(),
   z.object({ operation: z.literal('validate'), projectPath }).strict(),
   z.object({ operation: z.literal('plan_read'), projectPath }).strict(),
+  z.object({ operation: z.literal('plan_save'), projectPath, doc: z.enum(['user', 'agent']), content: z.string().max(500_000), expectedRevision: z.string().nullable().optional(), summary: z.string().max(200).optional() }).strict(),
+  z.object({
+    operation: z.literal('plan_meta'),
+    projectPath,
+    status: z.enum(['draft', 'reviewing', 'approved', 'executing', 'completed']).optional(),
+    approve: z.boolean().optional(),
+    requestChanges: z.boolean().optional(),
+    toggleMilestoneId: z.string().max(120).optional(),
+    addMilestone: z.object({ title: z.string().min(1).max(200), phase: z.string().max(60).optional() }).optional(),
+    removeMilestoneId: z.string().max(120).optional(),
+    addComment: z.object({ sectionId: z.string().max(120).optional(), sectionTitle: z.string().max(120).optional(), doc: z.enum(['user', 'agent']).optional(), body: z.string().min(1).max(2000) }).optional(),
+    resolveCommentId: z.string().max(120).optional(),
+    reopenCommentId: z.string().max(120).optional(),
+    deleteCommentId: z.string().max(120).optional()
+  }).strict(),
   z.object({ operation: z.literal('native_textures'), projectPath }).strict(),
   z.object({ operation: z.literal('native_texture_read'), projectPath, texturePath: z.string().min(1) }).strict(),
   z.object({ operation: z.literal('native_texture_save'), projectPath, texturePath: z.string().min(1), width: z.number().int().min(1).max(512), height: z.number().int().min(1).max(512), pixelsBase64: z.string().optional(), pngBase64: z.string().optional(), expectedRevision: z.string().nullable().optional() }).strict(),
+  z.object({ operation: z.literal('native_sounds'), projectPath }).strict(),
   z.object({ operation: z.literal('native_models'), projectPath }).strict(),
   z.object({ operation: z.literal('native_model_read'), projectPath, modelId: z.string().min(1) }).strict(),
   z.object({ operation: z.literal('native_model_save'), projectPath, modelId: z.string().min(1), json: z.record(z.string(), z.unknown()), expectedRevision: z.string().nullable().optional() }).strict(),
@@ -54,8 +70,13 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('native_lang_save'), projectPath, zh_cn: z.record(z.string(), z.string()).optional(), en_us: z.record(z.string(), z.string()).optional(), expectedRevisions: z.object({ zh_cn: z.string().nullable().optional(), en_us: z.string().nullable().optional() }).optional() }).strict(),
   z.object({ operation: z.literal('reload_assets'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('hotswap'), instanceId: instanceId.optional() }).strict(),
+  z.object({ operation: z.literal('command'), command: z.string().regex(/^\/[^\r\n]{1,999}$/), instanceId: instanceId.optional() }).strict(),
+  z.object({ operation: z.literal('feedback_list') }).strict(),
   z.object({ operation: z.literal('feedback_add'), kind: feedbackKindSchema, panel: z.string().min(1).max(64), targetPath: z.string().max(400).optional(), summary: z.string().min(1).max(400), detail: z.string().max(2000).optional() }).strict(),
   z.object({ operation: z.literal('feedback_ack'), ids: z.array(z.string().uuid()).max(50).optional() }).strict(),
+  z.object({ operation: z.literal('feedback_delete'), ids: z.array(z.string().uuid()).min(1).max(50) }).strict(),
+  z.object({ operation: z.literal('reports_catalog'), projectPath: projectPath.optional() }).strict(),
+  z.object({ operation: z.literal('report_file'), filePath: z.string().min(1).max(500) }).strict(),
   z.object({ operation: z.literal('environment'), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('prepare'), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('build'), projectPath, task: z.string().regex(/^[A-Za-z][A-Za-z0-9:.-]*$/).default('build') }).strict(),
@@ -63,8 +84,9 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('stop'), jobId: z.string().min(1) }).strict(),
   z.object({ operation: z.literal('runtime'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('snapshot'), instanceId: instanceId.optional() }).strict(),
-  z.object({ operation: z.literal('screenshot'), instanceId: instanceId.optional() }).strict(),
-  z.object({ operation: z.literal('test'), instanceId: instanceId.optional(), spec: gameTestSpecSchema }).strict(),
+  z.object({ operation: z.literal('screenshot'), instanceId: instanceId.optional(), hideObserverHud: z.boolean().optional() }).strict(),
+  z.object({ operation: z.literal('capture_sequence'), instanceId: instanceId.optional(), frames: z.number().int().min(2).max(24).optional(), intervalMs: z.number().int().min(120).max(3000).optional(), hideObserverHud: z.boolean().optional(), label: z.string().max(32).optional() }).strict(),
+  z.object({ operation: z.literal('test'), instanceId: instanceId.optional(), spec: gameTestSpecSchema, mode: z.enum(['auto', 'live', 'headless']).optional(), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('takeover'), action: z.enum(['status', 'take', 'release']), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('gui-texture'), request: guiTextureRequestSchema }).strict(),
   z.object({ operation: z.literal('quest'), request: questRequestSchema }).strict(),
@@ -112,6 +134,10 @@ const BROWSER_WRITES: Record<string, readonly string[] | true> = {
   native_texture_save: true,
   native_model_save: true,
   native_lang_save: true,
+  plan_save: true,
+  plan_meta: true,
+  command: true,
+  capture_sequence: true,
   reload_assets: true,
   hotswap: true,
   quest: ['save'],
@@ -142,6 +168,10 @@ const BROWSER_LABELS: Record<string, string> = {
   native_texture_save: '浏览器保存了原生贴图',
   native_model_save: '浏览器保存了原生 3D 模型',
   native_lang_save: '浏览器保存了中英语言表',
+  plan_save: '浏览器保存了开发规划',
+  plan_meta: '浏览器更新了规划审阅状态',
+  command: '浏览器执行了游戏命令',
+  capture_sequence: '浏览器采集了实机帧序列',
   reload_assets: '浏览器热重载了游戏资源',
   hotswap: '浏览器执行了 JDWP 代码热替换',
   'quest.save': '浏览器保存了任务书修改',
@@ -162,7 +192,7 @@ const BROWSER_LABELS: Record<string, string> = {
 /** Actions in the browser that represent human asset/config edits the AI should know about. */
 const FEEDBACK_WORTHY: ReadonlySet<string> = new Set([
   'gui.save', 'content.save', 'texture.save', 'texture.bind', 'recipe.save', 'gui-texture.save',
-  'native_texture_save', 'native_model_save', 'native_lang_save', 'quest.save', 'profile_write'
+  'native_texture_save', 'native_model_save', 'native_lang_save', 'plan_save', 'quest.save', 'profile_write'
 ])
 
 function nestedAction(action: BrowserAction): string | undefined {
@@ -178,7 +208,7 @@ function topLevelAction(action: BrowserAction): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-function browserEvent(action: BrowserAction): { kind: string; summary: string; operation: string; feedbackKey: string } | undefined {
+function browserEvent(action: BrowserAction): { kind: string; summary: string; operation: string; feedbackKey: string; targetPath?: string } | undefined {
   const operation = nestedAction(action) ?? topLevelAction(action) ?? action.operation
   const allowed = BROWSER_WRITES[action.operation]
   if (allowed !== true && (!allowed || !allowed.includes(operation))) return undefined
@@ -186,8 +216,17 @@ function browserEvent(action: BrowserAction): { kind: string; summary: string; o
   const label = BROWSER_LABELS[action.operation] ?? BROWSER_LABELS[`${action.operation}.${operation}`]
   if (!label) return undefined
   const leaf = ((action as unknown as { request?: Record<string, unknown> }).request ?? action) as Record<string, unknown>
-  const detail = ['level', 'entryId', 'textureId', 'recipeId', 'contentId', 'memberId'].map((key) => leaf[key]).find((value) => typeof value === 'string' && value)
-  return { kind: action.operation, operation, feedbackKey, summary: detail ? `${label} · ${String(detail)}` : label }
+  const detail = ['level', 'entryId', 'textureId', 'texturePath', 'modelId', 'recipeId', 'contentId', 'memberId', 'doc', 'command'].map((key) => leaf[key]).find((value) => typeof value === 'string' && value)
+  const targetPath = typeof leaf.texturePath === 'string'
+    ? leaf.texturePath
+    : typeof leaf.modelId === 'string'
+      ? leaf.modelId
+      : action.operation === 'plan_save'
+        ? (leaf.doc === 'agent' ? '.modcrafting/plan.agent.md' : '.modcrafting/plan.md')
+        : action.operation === 'native_lang_save'
+          ? 'lang/{zh_cn,en_us}.json'
+          : typeof detail === 'string' ? detail : undefined
+  return { kind: action.operation, operation, feedbackKey, ...(targetPath ? { targetPath } : {}), summary: detail ? `${label} · ${String(detail)}` : label }
 }
 
 /** Reuse a stable per-dataRoot 32-byte key so open browser tabs seamlessly reconnect across MCP restarts. */
@@ -241,12 +280,48 @@ function sameDir(left?: string, right?: string): boolean {
 
 type SseClient = { id: string; sessionId: string; response: ServerResponse }
 
+const MEDIA_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav'
+}
+
+function isInsideRoot(root: string, target: string): boolean {
+  const rel = path.relative(root, target)
+  return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
+function collectMediaShots(dir: string, source: 'docs' | 'runtime', out: Array<{ id: string; label: string; path: string; source: string; mtimeMs: number; sizeBytes: number; isSequence?: boolean; frames?: string[] }>, max = 80): void {
+  if (!existsSync(dir) || out.length >= max) return
+  try {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (out.length >= max) return
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory() && entry.name.startsWith('seq-')) {
+        const sheet = path.join(full, 'contact-sheet.png')
+        const frames = readdirSync(full).filter((f) => /^frame-\d+\.png$/i.test(f)).sort().map((f) => path.join(full, f))
+        const cover = existsSync(sheet) ? sheet : frames[0]
+        if (cover) {
+          const st = statSync(cover)
+          out.push({ id: `${source}:${entry.name}`, label: `帧序列 ${entry.name} (${frames.length} 帧)`, path: cover, source, mtimeMs: st.mtimeMs, sizeBytes: st.size, isSequence: true, frames })
+        }
+      } else if (entry.isFile() && /\.(png|jpg|jpeg|webp)$/i.test(entry.name)) {
+        const st = statSync(full)
+        out.push({ id: `${source}:${entry.name}`, label: entry.name, path: full, source, mtimeMs: st.mtimeMs, sizeBytes: st.size })
+      }
+    }
+  } catch { /* ignore unreadable dirs */ }
+}
+
 /** Loopback visual workbench server sharing the MCP FabricRuntime owner. */
 export async function startBrowserView(
   runtime: FabricRuntime,
   assets: BrowserAssets,
   port = 0,
-  options: { embed?: boolean; bootstrapSession?: boolean; preferredPorts?: number[] } = {}
+  options: { embed?: boolean; bootstrapSession?: boolean; cwd?: string; preferredPorts?: number[] } = {}
 ): Promise<BrowserViewHandle> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('INVALID_BROWSER_PORT')
   const token = loadOrCreateAuthToken(runtime.paths.dataRoot)
@@ -277,6 +352,7 @@ export async function startBrowserView(
     return delivered
   }
 
+  const lastWatchEventAt = new Map<string, number>()
   const watcher = new ProjectWatcher((change) => {
     const sessions = runtime.state().sessions ?? []
     for (const client of sseClients) {
@@ -289,6 +365,19 @@ export async function startBrowserView(
           timestamp: change.timestamp,
           revisions: workspaceRevisions({ workspacePath: session.workspacePath, projectPath: session.projectPath })
         })
+        const prevAt = lastWatchEventAt.get(session.sessionId) ?? 0
+        if (session.status !== 'ended' && Date.now() - prevAt > 4000 && change.paths.length > 0) {
+          lastWatchEventAt.set(session.sessionId, Date.now())
+          const preview = change.paths.slice(0, 2).join('、') + (change.paths.length > 2 ? ` 等 ${change.paths.length} 个文件` : '')
+          try {
+            runtime.recordEvent(session.sessionId, {
+              source: 'system',
+              kind: `fs.${change.scope}`,
+              operation: 'file_changed',
+              summary: `检测到文件变动（${change.scope}）· ${preview}`
+            })
+          } catch { /* ignore */ }
+        }
       }
     }
   })
@@ -321,7 +410,7 @@ export async function startBrowserView(
     response.setHeader('cache-control', 'no-store')
     response.setHeader('x-content-type-options', 'nosniff')
     response.setHeader('referrer-policy', 'no-referrer')
-    response.setHeader('content-security-policy', `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; ${frameAncestors}; base-uri 'none'; form-action 'self'`)
+    response.setHeader('content-security-policy', `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; ${frameAncestors}; base-uri 'none'; form-action 'self'`)
     const url = new URL(request.url || '/', origin)
     const publicAssets: Record<string, [string, string]> = { '/': ['text/html; charset=utf-8', assets.html], '/view.js': ['text/javascript; charset=utf-8', assets.js], '/view.css': ['text/css; charset=utf-8', assets.css] }
     const isPublicStatic = request.method === 'GET' && Boolean(publicAssets[url.pathname])
@@ -336,9 +425,11 @@ export async function startBrowserView(
       const [type, contents] = publicAssets[url.pathname]; response.writeHead(200, { 'content-type': type }); response.end(contents); return
     }
 
-    // SSE endpoint accepts token via Authorization header or query param (native EventSource cannot send custom headers).
+    // SSE and media endpoints accept token via Authorization header or query param
+    // (native EventSource, <img>, and <audio> tags cannot send custom headers).
     const isSse = request.method === 'GET' && url.pathname === '/api/events'
-    const rawToken = (request.headers.authorization || '').replace(/^Bearer /, '') || (isSse ? (url.searchParams.get('token') || '') : '')
+    const isMedia = request.method === 'GET' && url.pathname === '/api/media'
+    const rawToken = (request.headers.authorization || '').replace(/^Bearer /, '') || ((isSse || isMedia) ? (url.searchParams.get('token') || '') : '')
     if (!tokenMatches(rawToken, token)) {
       json(401, { ok: false, code: 'VIEW_AUTH_REQUIRED', error: 'Open the complete URL printed by the server' }); return
     }
@@ -385,10 +476,57 @@ export async function startBrowserView(
     }
 
     try {
-      const suppliedBackend = String(request.headers['x-modcrafting-backend'] || (isSse ? url.searchParams.get('backendId') || '' : ''))
+      const suppliedBackend = String(request.headers['x-modcrafting-backend'] || ((isSse || isMedia) ? url.searchParams.get('backendId') || '' : ''))
       if (suppliedBackend !== runtime.backendId) throw new CoreError('BACKEND_MISMATCH', '这个浏览器链接连接的不是原来的任务后端，请从当前任务重新打开工作台。')
-      const sessionId = String(request.headers['x-modcrafting-session'] || (isSse ? url.searchParams.get('sessionId') || '' : ''))
+      const sessionId = String(request.headers['x-modcrafting-session'] || ((isSse || isMedia) ? url.searchParams.get('sessionId') || '' : ''))
       if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new CoreError('SESSION_REQUIRED', '工作台没有选择任务会话，请从当前任务链接重新打开。')
+
+      if (isMedia) {
+        const session = runtime.readSession(sessionId)
+        const rawTarget = url.searchParams.get('path') || ''
+        if (!rawTarget) { json(400, { ok: false, code: 'INVALID_ARGUMENT', error: '缺少 path 参数' }); return }
+        const baseProject = session.projectPath || session.workspacePath || ''
+        const resolvedCandidate = path.isAbsolute(rawTarget) ? path.resolve(rawTarget) : (baseProject ? path.resolve(baseProject, rawTarget) : '')
+        if (!resolvedCandidate || !existsSync(resolvedCandidate)) { json(404, { ok: false, code: 'NOT_FOUND', error: '媒体文件不存在' }); return }
+        const ext = path.extname(resolvedCandidate).toLowerCase()
+        const mime = MEDIA_MIME[ext]
+        if (!mime) { json(403, { ok: false, code: 'MEDIA_TYPE_FORBIDDEN', error: '不支持的媒体类型' }); return }
+        const realFile = await realpath(resolvedCandidate)
+        const allowedRoots: string[] = [runtime.paths.reportsRoot]
+        if (session.projectPath) allowedRoots.push(session.projectPath)
+        if (session.workspacePath) allowedRoots.push(session.workspacePath)
+        for (const inst of session.instances) if (inst.gameDirectory) allowedRoots.push(inst.gameDirectory)
+        let allowed = false
+        for (const root of allowedRoots) {
+          if (!existsSync(root)) continue
+          try {
+            const realRoot = await realpath(root)
+            if (isInsideRoot(realRoot, realFile)) { allowed = true; break }
+          } catch { /* ignore */ }
+        }
+        if (!allowed) { json(403, { ok: false, code: 'MEDIA_FORBIDDEN', error: '媒体路径不在当前会话允许的目录范围内' }); return }
+        const fileStat = await stat(realFile)
+        if (!fileStat.isFile() || fileStat.size > 32 * 1024 * 1024) { json(413, { ok: false, code: 'MEDIA_TOO_LARGE' }); return }
+        const bytes = await readFile(realFile)
+        const rangeHeader = request.headers.range
+        if (rangeHeader && /^bytes=\d+-\d*$/.test(rangeHeader)) {
+          const [startStr, endStr] = rangeHeader.slice(6).split('-')
+          const start = Math.min(bytes.length - 1, Math.max(0, Number(startStr) || 0))
+          const end = endStr ? Math.min(bytes.length - 1, Number(endStr)) : bytes.length - 1
+          const chunk = bytes.subarray(start, end + 1)
+          response.writeHead(206, {
+            'content-type': mime,
+            'accept-ranges': 'bytes',
+            'content-range': `bytes ${start}-${end}/${bytes.length}`,
+            'content-length': String(chunk.length)
+          })
+          response.end(chunk)
+          return
+        }
+        response.writeHead(200, { 'content-type': mime, 'accept-ranges': 'bytes', 'content-length': String(bytes.length) })
+        response.end(bytes)
+        return
+      }
 
       if (isSse) {
         runtime.readSession(sessionId)
@@ -454,7 +592,7 @@ export async function startBrowserView(
       const parts: Buffer[] = []; let length = 0
       for await (const part of request) {
         length += part.length
-        if (length > 256 * 1024) { json(413, { ok: false, code: 'REQUEST_TOO_LARGE' }); return }
+        if (length > 4 * 1024 * 1024) { json(413, { ok: false, code: 'REQUEST_TOO_LARGE' }); return }
         parts.push(part)
       }
       const parsed = actionSchema.safeParse(JSON.parse(Buffer.concat(parts).toString('utf8')))
@@ -509,10 +647,21 @@ export async function startBrowserView(
         case 'template': value = { ok: true, spec: gameTestTemplate(action.featureType as GameFeatureType), schema: gameTestSpecSchema.toJSONSchema() }; break
         case 'project': {
           const root = resolveProjectPath(action.projectPath)
+          const isPack = existsSync(path.join(root, 'pack.json')) || existsSync(path.join(root, '.modcrafting', 'workspace.json'))
           const project = inspectFabricProject(root)
           watcher.watch(root)
-          if (project.valid) runtime.updateSession(sessionId, { projectPath: project.path, currentModule: 'overview' })
-          value = { ok: true, project }; break
+          if (isPack) {
+            try { runtime.updateSession(sessionId, { workspacePath: root, workspaceKind: 'modpack', ...(project.valid ? { projectPath: project.path } : {}) }) } catch { /* ignore conflict */ }
+          } else if (project.valid) {
+            try { runtime.updateSession(sessionId, { projectPath: project.path, workspacePath: project.path, workspaceKind: 'mod' }) } catch { /* ignore conflict */ }
+          } else if (existsSync(root)) {
+            // Bind empty/planning directory so Plan Mode and SSE fs_changed work pre-scaffold
+            try {
+              const cur = runtime.readSession(sessionId)
+              if (!cur.projectPath && !cur.workspacePath) runtime.updateSession(sessionId, { projectPath: root, workspacePath: root })
+            } catch { /* ignore */ }
+          }
+          value = { ok: true, project, workspaceKind: isPack ? 'modpack' : project.valid ? 'mod' : 'empty' }; break
         }
         case 'scan': {
           const root = resolveProjectPath(action.projectPath)
@@ -522,6 +671,7 @@ export async function startBrowserView(
         case 'native_textures': value = listNativeTextures(resolveProjectPath(action.projectPath)); break
         case 'native_texture_read': value = readNativeTexture(resolveProjectPath(action.projectPath), action.texturePath); break
         case 'native_texture_save': value = saveNativeTexture({ projectPath: resolveProjectPath(action.projectPath), texturePath: action.texturePath, width: action.width, height: action.height, pixelsBase64: action.pixelsBase64, pngBase64: action.pngBase64, expectedRevision: action.expectedRevision }); break
+        case 'native_sounds': value = listNativeSounds(resolveProjectPath(action.projectPath)); break
         case 'native_models': value = listNativeModels(resolveProjectPath(action.projectPath)); break
         case 'native_model_read': value = resolveNativeModel(resolveProjectPath(action.projectPath), action.modelId, runtime.paths); break
         case 'native_model_save': value = saveNativeModelJson({ projectPath: resolveProjectPath(action.projectPath), modelId: action.modelId, json: action.json, expectedRevision: action.expectedRevision }); break
@@ -532,16 +682,50 @@ export async function startBrowserView(
         case 'hotswap':
           value = await runtime.hotswapClient(action.instanceId, sessionId)
           break
+        case 'command':
+          value = await runtime.command(action.command, action.instanceId, sessionId)
+          break
         case 'validate': {
           const root = resolveProjectPath(action.projectPath)
           value = validateFabricProject(root); break
         }
         case 'plan_read': {
           const root = resolveProjectPath(action.projectPath)
-          const userPlanFile = path.join(root, '.modcrafting', 'plan.md')
-          const agentPlanFile = path.join(root, '.modcrafting', 'plan.agent.md')
-          const readIfPresent = async (file: string) => existsSync(file) ? readFile(file, 'utf8') : undefined
-          value = { ok: true, userPlan: await readIfPresent(userPlanFile), agentPlan: await readIfPresent(agentPlanFile) }; break
+          watcher.watch(root)
+          value = readPlanWorkspace(root); break
+        }
+        case 'plan_save': {
+          const root = resolveProjectPath(action.projectPath)
+          value = savePlanDocument({ rootPath: root, doc: action.doc, content: action.content, expectedRevision: action.expectedRevision, summary: action.summary })
+          break
+        }
+        case 'plan_meta': {
+          const root = resolveProjectPath(action.projectPath)
+          const { state: planState, createdComment } = updatePlanMeta({
+            rootPath: root,
+            status: action.status,
+            approve: action.approve,
+            requestChanges: action.requestChanges,
+            toggleMilestoneId: action.toggleMilestoneId,
+            addMilestone: action.addMilestone,
+            removeMilestoneId: action.removeMilestoneId,
+            addComment: action.addComment ? { ...action.addComment, author: 'user' } : undefined,
+            resolveCommentId: action.resolveCommentId,
+            reopenCommentId: action.reopenCommentId,
+            deleteCommentId: action.deleteCommentId
+          })
+          if (action.approve) {
+            try { runtime.addUserFeedback(sessionId, { kind: 'plan_approved', panel: 'plan', targetPath: '.modcrafting/plan.md', summary: '用户已在规划工作台批准当前方案，可以开始按里程碑落地实施。' }) } catch { /* ignore */ }
+          } else if (createdComment) {
+            const loc = createdComment.sectionTitle ? `【${createdComment.sectionTitle}】` : ''
+            try { runtime.addUserFeedback(sessionId, { kind: 'plan_comment', panel: 'plan', targetPath: createdComment.doc === 'agent' ? '.modcrafting/plan.agent.md' : '.modcrafting/plan.md', summary: `规划批注${loc}：${createdComment.body.slice(0, 120)}`, detail: createdComment.body }) } catch { /* ignore */ }
+          }
+          value = { ...planState, ...(createdComment ? { createdComment } : {}) }
+          break
+        }
+        case 'feedback_list': {
+          value = { ok: true, items: runtime.allUserFeedback(sessionId), pendingCount: runtime.pendingUserActions(sessionId).length }
+          break
         }
         case 'feedback_add': {
           const item = runtime.addUserFeedback(sessionId, { kind: action.kind, panel: action.panel, targetPath: action.targetPath, summary: action.summary, detail: action.detail })
@@ -550,6 +734,84 @@ export async function startBrowserView(
         case 'feedback_ack': {
           const acked = runtime.acknowledgeUserFeedback(sessionId, action.ids)
           value = { ok: true, acknowledged: acked, pendingCount: runtime.pendingUserActions(sessionId).length }; break
+        }
+        case 'feedback_delete': {
+          const removed = runtime.deleteUserFeedback(sessionId, action.ids)
+          value = { ok: true, removed, pendingCount: runtime.pendingUserActions(sessionId).length }; break
+        }
+        case 'reports_catalog': {
+          const session = runtime.readSession(sessionId)
+          const projectRoot = action.projectPath ? resolveProjectPath(action.projectPath) : (session.projectPath || session.workspacePath)
+          const shots: Array<{ id: string; label: string; path: string; source: string; mtimeMs: number; sizeBytes: number; isSequence?: boolean; frames?: string[] }> = []
+          if (projectRoot) {
+            collectMediaShots(path.join(projectRoot, 'docs', 'screenshots'), 'docs', shots)
+            collectMediaShots(path.join(projectRoot, 'screenshots'), 'docs', shots)
+          }
+          const crashReports: Array<{ id: string; name: string; path: string; mtimeMs: number; sizeBytes: number }> = []
+          const seenDirs = new Set<string>()
+          for (const inst of session.instances) {
+            if (!inst.gameDirectory || seenDirs.has(inst.gameDirectory)) continue
+            seenDirs.add(inst.gameDirectory)
+            collectMediaShots(path.join(inst.gameDirectory, 'modcrafting-shots'), 'runtime', shots)
+            const crashDir = path.join(inst.gameDirectory, 'crash-reports')
+            if (existsSync(crashDir)) {
+              try {
+                for (const entry of readdirSync(crashDir, { withFileTypes: true })) {
+                  if (!entry.isFile() || !entry.name.endsWith('.txt')) continue
+                  const full = path.join(crashDir, entry.name)
+                  const st = statSync(full)
+                  crashReports.push({ id: `${inst.instanceId}:${entry.name}`, name: entry.name, path: full, mtimeMs: st.mtimeMs, sizeBytes: st.size })
+                }
+              } catch { /* ignore */ }
+            }
+          }
+          shots.sort((a, b) => b.mtimeMs - a.mtimeMs)
+          crashReports.sort((a, b) => b.mtimeMs - a.mtimeMs)
+
+          const planReports: Array<{ planId: string; name: string; verdict: string; createdAt: string; path: string; stepsCount: number }> = []
+          if (existsSync(runtime.paths.reportsRoot)) {
+            try {
+              for (const entry of readdirSync(runtime.paths.reportsRoot, { withFileTypes: true })) {
+                if (!entry.isDirectory() || !entry.name.startsWith('plan-')) continue
+                const reportJson = path.join(runtime.paths.reportsRoot, entry.name, 'report.json')
+                if (!existsSync(reportJson)) continue
+                try {
+                  const data = JSON.parse(readFileSync(reportJson, 'utf8')) as { planId?: string; name?: string; verdict?: string; createdAt?: string; steps?: unknown[] }
+                  planReports.push({
+                    planId: data.planId || entry.name,
+                    name: data.name || entry.name,
+                    verdict: data.verdict || 'INCONCLUSIVE',
+                    createdAt: data.createdAt || '',
+                    path: reportJson,
+                    stepsCount: Array.isArray(data.steps) ? data.steps.length : 0
+                  })
+                } catch { /* ignore malformed */ }
+              }
+            } catch { /* ignore */ }
+          }
+          planReports.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          value = { ok: true, screenshots: shots.slice(0, 80), crashReports: crashReports.slice(0, 20), planReports: planReports.slice(0, 20) }
+          break
+        }
+        case 'report_file': {
+          const session = runtime.readSession(sessionId)
+          const target = path.resolve(action.filePath)
+          if (!existsSync(target)) throw new CoreError('REPORT_UNAVAILABLE', '指定的报告文件不存在。')
+          const realTarget = await realpath(target)
+          const allowedRoots = [runtime.paths.reportsRoot, ...session.instances.map((i) => i.gameDirectory).filter(Boolean)]
+          let permitted = false
+          for (const root of allowedRoots) {
+            if (!existsSync(root)) continue
+            try { if (isInsideRoot(await realpath(root), realTarget)) { permitted = true; break } } catch { /* ignore */ }
+          }
+          if (!permitted) throw new CoreError('REPORT_UNAVAILABLE', '报告路径不在允许的会话目录范围内。')
+          const rawText = await readFile(realTarget, 'utf8')
+          if (realTarget.endsWith('.json')) {
+            value = { ok: true, kind: 'json', data: JSON.parse(rawText), path: realTarget }
+          } else {
+            value = { ok: true, kind: 'text', text: rawText.slice(0, 120_000), path: realTarget }
+          }
+          break
         }
         case 'environment': value = await runtime.environmentStatus(action.projectPath); break
         case 'prepare': value = await runtime.prepareAssets(undefined, action.projectPath); break
@@ -595,14 +857,35 @@ export async function startBrowserView(
           break
         }
         case 'snapshot': value = await runtime.snapshot(action.instanceId, undefined, sessionId); break
-        case 'test': await runtime.assertNoManualTakeover(action.instanceId, sessionId); value = runtime.startTest(action.spec, action.instanceId, sessionId); break
+        case 'test': {
+          const mode = action.mode ?? 'live'
+          if (mode !== 'headless') await runtime.assertNoManualTakeover(action.instanceId, sessionId)
+          value = runtime.startTest(action.spec, action.instanceId, sessionId, { mode, projectPath: action.projectPath })
+          break
+        }
         case 'takeover': value = await runtime.control(action.action, action.instanceId, sessionId); break
         case 'screenshot': {
-          const result = await runtime.screenshot(action.instanceId, sessionId)
+          const result = await runtime.screenshot(action.instanceId, sessionId, { hideObserverHud: action.hideObserverHud })
           const base64 = result.data.base64
           value = typeof base64 === 'string' && base64.length <= 16 * 1024 * 1024 && /^[A-Za-z0-9+/=\r\n]+$/.test(base64)
             ? { ok: result.ok, image: `data:image/png;base64,${base64}`, path: result.data.path }
             : { ok: false, code: 'SCREENSHOT_UNAVAILABLE', error: result.error || 'Observer did not return image data' }
+          break
+        }
+        case 'capture_sequence': {
+          const seq = await runtime.captureSequence({
+            frames: action.frames,
+            intervalMs: action.intervalMs,
+            hideObserverHud: action.hideObserverHud,
+            label: action.label
+          }, action.instanceId, sessionId)
+          const b64 = seq.data.contactSheetBase64
+          value = {
+            ...seq.data,
+            ok: seq.ok,
+            ...(typeof b64 === 'string' ? { contactSheetImage: `data:image/png;base64,${b64}` } : {}),
+            ...(seq.error ? { error: seq.error } : {})
+          }
           break
         }
       }
@@ -612,7 +895,12 @@ export async function startBrowserView(
         // Also queue human-in-the-loop asset/config edits so the AI automatically notices them on its next tool call.
         if (FEEDBACK_WORTHY.has(event.feedbackKey)) {
           try {
-            runtime.addUserFeedback(sessionId, { kind: event.kind === 'profile_write' ? 'config_changed' : 'asset_edited', panel: event.kind, summary: event.summary }, { recordFeed: false })
+            runtime.addUserFeedback(sessionId, {
+              kind: event.kind === 'profile_write' ? 'config_changed' : event.kind === 'plan_save' ? 'plan_comment' : 'asset_edited',
+              panel: event.kind === 'plan_save' ? 'plan' : event.kind,
+              ...(event.targetPath ? { targetPath: event.targetPath } : {}),
+              summary: event.summary
+            }, { recordFeed: false })
           } catch { /* session might be read-only */ }
         }
       }
@@ -621,8 +909,8 @@ export async function startBrowserView(
       json(cause instanceof SyntaxError ? 400 : 200, { ok: false, code: cause instanceof CoreError ? cause.code : cause instanceof SyntaxError ? 'INVALID_JSON' : 'OPERATION_FAILED', error: String(cause) })
     }
   })
-  server.requestTimeout = 30000
-  server.headersTimeout = 10000
+  server.requestTimeout = 180_000
+  server.headersTimeout = 15_000
 
   const listen = (value: number) => new Promise<void>((resolve, reject) => {
     const onError = (err: Error) => reject(err)
@@ -657,7 +945,37 @@ export async function startBrowserView(
   origin = `http://127.0.0.1:${actualPort}`
   writeWorkbenchState(runtime.paths.dataRoot, { origin, port: actualPort, backendId: runtime.backendId, pid: process.pid, startedAt: new Date().toISOString() })
 
-  const bootstrap = options.bootstrapSession ? `&sessionId=${runtime.createSession({ name: '本地工作台' }).sessionId}&backendId=${runtime.backendId}` : ''
+  let bootstrap = ''
+  if (options.bootstrapSession) {
+    let bootSessionId = ''
+    let bootProject: string | undefined
+    const cwd = options.cwd ? path.resolve(options.cwd) : undefined
+    if (cwd && existsSync(cwd)) {
+      const existingId = runtime.sessionIdForPath(cwd)
+      if (existingId) {
+        try {
+          const resumed = runtime.resumeSession(existingId)
+          bootSessionId = resumed.sessionId
+          bootProject = resumed.projectPath || resumed.workspacePath || cwd
+        } catch { /* another backend owns it */ }
+      }
+      if (!bootSessionId) {
+        const isPack = existsSync(path.join(cwd, 'pack.json')) || existsSync(path.join(cwd, '.modcrafting', 'workspace.json'))
+        const inspected = inspectFabricProject(cwd)
+        const hasPlan = existsSync(path.join(cwd, '.modcrafting', 'plan.md'))
+        if (isPack || inspected.valid || hasPlan) {
+          const label = inspected.modId || path.basename(cwd) || '本地工作台'
+          const created = runtime.createSession({ name: label, projectPath: cwd, workspacePath: cwd, workspaceKind: isPack ? 'modpack' : 'mod' })
+          bootSessionId = created.sessionId
+          bootProject = cwd
+        }
+      }
+    }
+    if (!bootSessionId) {
+      bootSessionId = runtime.createSession({ name: '本地工作台' }).sessionId
+    }
+    bootstrap = `&sessionId=${bootSessionId}&backendId=${runtime.backendId}${bootProject ? `&project=${encodeURIComponent(bootProject)}` : ''}`
+  }
   let closing: Promise<void> | undefined
   return {
     url: `${origin}/#token=${token}${bootstrap}`,
