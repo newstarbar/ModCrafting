@@ -43,6 +43,17 @@ export type GameInstance = {
   /** Launched with `--quickPlaySingleplayer`, so the client skips title/world select. */
   quickPlay?: boolean
 }
+export type UserFeedbackKind = 'asset_edited' | 'plan_approved' | 'plan_comment' | 'issue_pin' | 'config_changed'
+export type UserFeedbackItem = {
+  id: string
+  createdAt: string
+  kind: UserFeedbackKind
+  panel: string
+  targetPath?: string
+  summary: string
+  detail?: string
+  acknowledgedAt?: string
+}
 export type TaskSession = {
   sessionId: string
   name: string
@@ -63,9 +74,17 @@ export type TaskSession = {
   currentModule: string
   recommendedModules: string[]
   profile?: Record<string, unknown>
+  pendingUserActions?: UserFeedbackItem[]
   jobs: JobSnapshot[]
   instances: GameInstance[]
 }
+export type RealtimeEvent =
+  | { type: 'session_updated'; sessionId: string; session: TaskSession }
+  | { type: 'activity'; sessionId: string; entry: SessionEvent }
+  | { type: 'job_log'; sessionId: string; jobId: string; stream: 'gradle' | 'minecraft' | 'test'; chunk: string }
+  | { type: 'job_status'; sessionId: string; job: JobSnapshot }
+  | { type: 'feedback_added'; sessionId: string; item: UserFeedbackItem }
+  | { type: 'feedback_acknowledged'; sessionId: string; ids: string[] }
 /** One collaboration event shown to both the Agent and the browser workbench. */
 export type SessionEventSource = 'agent' | 'browser' | 'system'
 export type SessionEvent = {

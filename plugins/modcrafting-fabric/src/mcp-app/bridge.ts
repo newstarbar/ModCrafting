@@ -2,9 +2,7 @@
  * Minimal AppBridge for MCP Apps widgets.
  *
  * Deliberately dependency-free (the widget bundle must not reference anything outside the
- * package) and deliberately tolerant: hosts differ in where they put the tool result, so instead
- * of hard-coding one envelope we search the incoming message for a structuredContent-shaped
- * object. The widget never calls back into the server, so no request/response machinery is needed.
+ * package) and tolerant of host payload envelopes.
  */
 export type Payload = Record<string, unknown>
 
@@ -23,10 +21,12 @@ function findPayload(value: unknown, depth = 0): Payload | undefined {
 function applyTheme(theme: unknown) {
   if (theme !== 'light' && theme !== 'dark') return
   document.documentElement.style.colorScheme = theme
+  document.documentElement.dataset.theme = theme
   document.body.dataset.theme = theme
 }
 
 export function connectWidget(render: (payload: Payload) => void) {
+  let initializedAcked = false
   const handle = (candidate: unknown) => {
     const payload = findPayload(candidate)
     if (payload) render(payload)
@@ -34,6 +34,15 @@ export function connectWidget(render: (payload: Payload) => void) {
   window.addEventListener('message', (event: MessageEvent) => {
     const data = event.data
     if (!isObject(data)) return
+    if (data.id === 'modcrafting-init' && !initializedAcked) {
+      initializedAcked = true
+      const resultObj = isObject(data.result) ? data.result : undefined
+      const hostContext = resultObj && isObject(resultObj.hostContext) ? resultObj.hostContext : undefined
+      if (hostContext?.theme) applyTheme(hostContext.theme)
+      try {
+        window.parent?.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*')
+      } catch { /* sandbox without parent */ }
+    }
     const method = typeof data.method === 'string' ? data.method : ''
     if (/host-context-changed|theme/i.test(method)) {
       const params = isObject(data.params) ? data.params : data
@@ -41,10 +50,13 @@ export function connectWidget(render: (payload: Payload) => void) {
     }
     handle(data)
   })
-  // Best-effort handshake: if the host speaks the AppBridge protocol it will answer with the
-  // current tool result; if it does not, the widget simply stays in its placeholder state.
   try {
-    window.parent?.postMessage({ jsonrpc: '2.0', id: 'modcrafting-init', method: 'ui/initialize', params: { protocolVersion: '1.0', appInfo: { name: 'modcrafting-widget', version: '1' } } }, '*')
+    window.parent?.postMessage({
+      jsonrpc: '2.0',
+      id: 'modcrafting-init',
+      method: 'ui/initialize',
+      params: { protocolVersion: '2026-01-26', appInfo: { name: 'modcrafting-widget', version: '2' }, appCapabilities: {} }
+    }, '*')
   } catch { /* sandbox without a parent */ }
   const injected = (window as unknown as { __MODCRAFTING_TOOL_RESULT__?: unknown }).__MODCRAFTING_TOOL_RESULT__
   if (injected) handle(injected)

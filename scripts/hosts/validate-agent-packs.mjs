@@ -132,7 +132,7 @@ export function validateAgentPacks(directory) {
       continue
     }
     for (const relative of pack.required) if (!regularFile(path.join(target, relative))) problems.push(`${pack.id}: missing ${relative}`)
-    for (const name of ['gemini-extension.json', 'mcp.json', 'mcp-snippet.json', 'settings-snippet.json']) checkJson(pack.id, target, name, problems)
+    for (const name of ['gemini-extension.json', 'qwen-extension.json', 'mcp.json', 'mcp-snippet.json', 'settings-snippet.json', 'config-snippet.json']) checkJson(pack.id, target, name, problems)
     const manifestFile = path.join(target, 'pack.json')
     if (!regularFile(manifestFile)) {
       problems.push(`${pack.id}: missing pack.json`)

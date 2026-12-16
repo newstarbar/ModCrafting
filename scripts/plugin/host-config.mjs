@@ -4,7 +4,7 @@ import { existsSync, lstatSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export function renderHostConfig({ host, pluginDirectory, dataRoot, node = 'node', web = false }) {
+export function renderHostConfig({ host, pluginDirectory, dataRoot, node = 'node', web = true }) {
   if (!['codex', 'claude', 'qoder'].includes(host)) throw Error('Choose codex, claude or qoder')
   for (const [label, value] of Object.entries({ pluginDirectory, dataRoot })) {
     if (typeof value !== 'string' || !path.isAbsolute(value) || !value.trim()) throw Error(`${label} must be an absolute path`)

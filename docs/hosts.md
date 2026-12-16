@@ -30,6 +30,7 @@
 | Pi | `pi` | ✓ | ✓ | — | — | — | — | 已验证 |
 | ZCode | `zcode` | ✓ | ✓ | — | — | — | — | 已验证 |
 | DeepSeek Harness (dsh) | `dsh` | 官方命令 | — | — | — | — | ✓ | 官方命令 |
+| Antigravity | `antigravity` | ✓ | ✓ | — | — | — | — | 已验证 |
 | 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
 
 ## 安装与排错
@@ -266,6 +267,15 @@
 - 官方文档：https://github.com/deepseek-ai/deepseek-harness
 - 原生包：有（随发布包提供）
 - 注意：dsh 的扩展全部是插件，安装通过 dsh plugin / dsh mcp add 命令完成，不直写 profile 文件
+
+### Antigravity (`antigravity`)
+
+- 状态：已验证
+- 安装：`npx -y github:newstarbar/ModCrafting#release install --host antigravity`
+- 重启：在 Antigravity MCP 设置中刷新服务或重启应用
+- 官方文档：https://antigravity.google/docs
+- 原生包：无
+- 注意：支持原生浏览器工作台自动拉起与 ~/.agents/skills 技能发现
 
 ### 其它 MCP 客户端 (`generic`)
 

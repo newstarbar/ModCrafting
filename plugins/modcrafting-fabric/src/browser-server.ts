@@ -1,18 +1,29 @@
-import { createServer } from 'node:http'
+import { createServer, type ServerResponse } from 'node:http'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { z } from 'zod'
-import { FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema, textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook, discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema, packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema, transformAction, transformActionRequestSchema, workspaceRevisions, buildWorkspace } from '../../../packages/modcrafting-core/src/index.ts'
+import {
+  FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, validateFabricProject,
+  recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema,
+  textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema,
+  isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook,
+  discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema,
+  packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema,
+  transformAction, transformActionRequestSchema, workspaceRevisions, buildWorkspace
+} from '../../../packages/modcrafting-core/src/index.ts'
 import { guiWorkspace, guiRequestSchema } from '../../../packages/modcrafting-core/src/gui-workspace.ts'
 import { readBuildForReplay } from '../../../packages/modcrafting-core/src/build-workspace.ts'
 import { previewBlockTexture, previewColorResolver } from '../../../packages/modcrafting-core/src/build-preview.ts'
 import { encodePng, pngDataUrl } from '../../../packages/modcrafting-core/src/texture-png.ts'
 import { visualAssets } from '../../../packages/modcrafting-core/src/visual-assets.ts'
 import { discoveryReaderFor } from './registry-reader.ts'
+import { ProjectWatcher } from './project-watcher.ts'
 import { gameTestTemplate, gameTestSpecSchema, testProfileSchema, type GameFeatureType } from '../../../packages/modcrafting-core/src/domain.ts'
 
 const projectPath = z.string().min(1), instanceId = z.string().min(1)
+const feedbackKindSchema = z.enum(['asset_edited', 'plan_approved', 'plan_comment', 'issue_pin', 'config_changed'])
 const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('resume_session'), sessionId: z.string().uuid() }).strict(),
   z.object({ operation: z.literal('select_session'), sessionId: z.string().uuid() }).strict(),
@@ -26,6 +37,10 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('texture'), request: textureRequestSchema }).strict(),
   z.object({ operation: z.literal('recipe'), request: recipeRequestSchema }).strict(),
   z.object({ operation: z.literal('project'), projectPath }).strict(),
+  z.object({ operation: z.literal('validate'), projectPath }).strict(),
+  z.object({ operation: z.literal('plan_read'), projectPath }).strict(),
+  z.object({ operation: z.literal('feedback_add'), kind: feedbackKindSchema, panel: z.string().min(1).max(64), targetPath: z.string().max(400).optional(), summary: z.string().min(1).max(400), detail: z.string().max(2000).optional() }).strict(),
+  z.object({ operation: z.literal('feedback_ack'), ids: z.array(z.string().uuid()).max(50).optional() }).strict(),
   z.object({ operation: z.literal('environment'), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('prepare'), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('build'), projectPath, task: z.string().regex(/^[A-Za-z][A-Za-z0-9:.-]*$/).default('build') }).strict(),
@@ -50,6 +65,14 @@ const actionSchema = z.discriminatedUnion('operation', [
 ])
 export type BrowserAction = z.input<typeof actionSchema>
 export type BrowserAssets = { html: string; js: string; css: string }
+export interface BrowserViewHandle {
+  url: string
+  origin: string
+  port: number
+  hasActiveClient: (sessionId?: string) => boolean
+  notifyNavigate: (sessionId: string, view: string, projectPath?: string) => boolean
+  close: () => Promise<void>
+}
 
 /**
  * The browser writes are the half of the collaboration feed the Agent cannot
@@ -111,6 +134,11 @@ const BROWSER_LABELS: Record<string, string> = {
   'transform.rollback': '浏览器回滚了改造'
 }
 
+/** Actions in the browser that represent human asset/config edits the AI should know about. */
+const FEEDBACK_WORTHY: ReadonlySet<string> = new Set([
+  'gui.save', 'content.save', 'texture.save', 'texture.bind', 'recipe.save', 'gui-texture.save', 'quest.save', 'profile_write'
+])
+
 function nestedAction(action: BrowserAction): string | undefined {
   const request = (action as unknown as { request?: unknown }).request
   if (!request || typeof request !== 'object') return undefined
@@ -124,61 +152,244 @@ function topLevelAction(action: BrowserAction): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-function browserEvent(action: BrowserAction): { kind: string; summary: string; operation: string } | undefined {
+function browserEvent(action: BrowserAction): { kind: string; summary: string; operation: string; feedbackKey: string } | undefined {
   const operation = nestedAction(action) ?? topLevelAction(action) ?? action.operation
   const allowed = BROWSER_WRITES[action.operation]
   if (allowed !== true && (!allowed || !allowed.includes(operation))) return undefined
+  const feedbackKey = BROWSER_LABELS[`${action.operation}.${operation}`] ? `${action.operation}.${operation}` : action.operation
   const label = BROWSER_LABELS[action.operation] ?? BROWSER_LABELS[`${action.operation}.${operation}`]
   if (!label) return undefined
   const leaf = ((action as unknown as { request?: Record<string, unknown> }).request ?? action) as Record<string, unknown>
   const detail = ['level', 'entryId', 'textureId', 'recipeId', 'contentId', 'memberId'].map((key) => leaf[key]).find((value) => typeof value === 'string' && value)
-  return { kind: action.operation, operation, summary: detail ? `${label} · ${String(detail)}` : label }
+  return { kind: action.operation, operation, feedbackKey, summary: detail ? `${label} · ${String(detail)}` : label }
 }
 
-/** Optional loopback view of an existing owner, never a second FabricRuntime. */
-export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAssets, port = 0, options: { embed?: boolean; bootstrapSession?: boolean } = {}) {
+/** Reuse a stable per-dataRoot 32-byte key so open browser tabs seamlessly reconnect across MCP restarts. */
+function loadOrCreateAuthToken(dataRoot: string): string {
+  try {
+    mkdirSync(dataRoot, { recursive: true })
+    const keyFile = path.join(dataRoot, 'workbench-auth.key')
+    if (existsSync(keyFile)) {
+      const existing = readFileSync(keyFile, 'utf8').trim()
+      if (/^[0-9a-f]{64}$/i.test(existing)) return existing
+    }
+    const generated = randomBytes(32).toString('hex')
+    const tmp = `${keyFile}.${process.pid}.tmp`
+    writeFileSync(tmp, `${generated}\n`, { encoding: 'utf8', mode: 0o600 })
+    renameSync(tmp, keyFile)
+    return generated
+  } catch {
+    return randomBytes(32).toString('hex')
+  }
+}
+
+function writeWorkbenchState(dataRoot: string, payload: { origin: string; port: number; backendId: string; pid: number; startedAt: string }): void {
+  try {
+    mkdirSync(dataRoot, { recursive: true })
+    const file = path.join(dataRoot, 'workbench-state.json')
+    const tmp = `${file}.${process.pid}.tmp`
+    writeFileSync(tmp, JSON.stringify(payload, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
+    renameSync(tmp, file)
+  } catch { /* non-fatal metadata file */ }
+}
+
+function clearWorkbenchState(dataRoot: string, backendId: string): void {
+  try {
+    const file = path.join(dataRoot, 'workbench-state.json')
+    if (!existsSync(file)) return
+    const current = JSON.parse(readFileSync(file, 'utf8')) as { backendId?: string }
+    if (current.backendId === backendId) unlinkSync(file)
+  } catch { /* ignore cleanup races */ }
+}
+
+function tokenMatches(suppliedRaw: string, expectedToken: string): boolean {
+  const supplied = Buffer.from(suppliedRaw)
+  const expected = Buffer.from(expectedToken)
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected)
+}
+
+function sameDir(left?: string, right?: string): boolean {
+  if (!left || !right) return false
+  return path.resolve(left).replaceAll('\\', '/').toLowerCase() === path.resolve(right).replaceAll('\\', '/').toLowerCase()
+}
+
+type SseClient = { id: string; sessionId: string; response: ServerResponse }
+
+/** Loopback visual workbench server sharing the MCP FabricRuntime owner. */
+export async function startBrowserView(
+  runtime: FabricRuntime,
+  assets: BrowserAssets,
+  port = 0,
+  options: { embed?: boolean; bootstrapSession?: boolean; preferredPorts?: number[] } = {}
+): Promise<BrowserViewHandle> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('INVALID_BROWSER_PORT')
-  const token = randomBytes(32).toString('hex')
-  // Embedding only changes who may frame the page. Host/Origin/Fetch-Metadata checks and the
-  // 32-byte token still decide who may read data, so `--web-embed` cannot widen data access.
+  const token = loadOrCreateAuthToken(runtime.paths.dataRoot)
+  // Embedding only changes who may frame the static page. Host/Origin checks and the
+  // 32-byte token still decide who may read or mutate API data.
   const frameAncestors = options.embed ? "frame-ancestors *" : "frame-ancestors 'none'"
   let origin = ''
-  // One cache/client per process. The browser never calls a registry directly
-  // (connect-src is 'self'), so the key stays in the Node process.
   const discovery = () => discoveryReaderFor(runtime.paths.dataRoot)
+  const sseClients = new Set<SseClient>()
+  let sseSeq = 0
+
+  const sendSse = (client: SseClient, eventType: string, data: unknown) => {
+    try {
+      sseSeq += 1
+      client.response.write(`id: ${sseSeq}\nevent: ${eventType}\ndata: ${JSON.stringify(data)}\n\n`)
+    } catch {
+      sseClients.delete(client)
+    }
+  }
+
+  const broadcastSession = (sessionId: string | undefined, eventType: string, data: unknown): boolean => {
+    let delivered = false
+    for (const client of sseClients) {
+      if (sessionId && client.sessionId !== sessionId) continue
+      sendSse(client, eventType, data)
+      delivered = true
+    }
+    return delivered
+  }
+
+  const watcher = new ProjectWatcher((change) => {
+    const sessions = runtime.state().sessions ?? []
+    for (const client of sseClients) {
+      const session = sessions.find((row) => row.sessionId === client.sessionId)
+      if (!session) continue
+      if (sameDir(session.projectPath, change.root) || sameDir(session.workspacePath, change.root)) {
+        sendSse(client, 'fs_changed', {
+          scope: change.scope,
+          paths: change.paths,
+          timestamp: change.timestamp,
+          revisions: workspaceRevisions({ workspacePath: session.workspacePath, projectPath: session.projectPath })
+        })
+      }
+    }
+  })
+
+  const ensureWatchingSession = (sessionId: string) => {
+    try {
+      const session = runtime.readSession(sessionId)
+      if (session.projectPath) watcher.watch(session.projectPath)
+      if (session.workspacePath && session.workspacePath !== session.projectPath) watcher.watch(session.workspacePath)
+    } catch { /* session might not exist yet */ }
+  }
+
+  const unsubscribeRuntime = runtime.subscribe((event) => {
+    if (event.type === 'session_updated') {
+      if (event.session.projectPath) watcher.watch(event.session.projectPath)
+      if (event.session.workspacePath) watcher.watch(event.session.workspacePath)
+    }
+    broadcastSession(event.sessionId, event.type, event)
+  })
+
+  const keepalive = setInterval(() => {
+    for (const client of sseClients) {
+      try { client.response.write(': ping\n\n') } catch { sseClients.delete(client) }
+    }
+  }, 15_000)
+  keepalive.unref()
+
   const server = createServer(async (request, response) => {
     const json = (status: number, value: unknown) => { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); response.end(JSON.stringify(value)) }
     response.setHeader('cache-control', 'no-store')
     response.setHeader('x-content-type-options', 'nosniff')
     response.setHeader('referrer-policy', 'no-referrer')
     response.setHeader('content-security-policy', `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; ${frameAncestors}; base-uri 'none'; form-action 'self'`)
-    // Host blocks DNS rebinding; Origin and Fetch Metadata block cross-site actions.
-    if (request.headers.host !== origin.slice('http://'.length) || request.headers.origin && request.headers.origin !== origin || request.headers['sec-fetch-site'] === 'cross-site') {
-      json(403, { ok: false, code: 'ORIGIN_FORBIDDEN', error: 'Use the local browser URL' }); return
-    }
     const url = new URL(request.url || '/', origin)
     const publicAssets: Record<string, [string, string]> = { '/': ['text/html; charset=utf-8', assets.html], '/view.js': ['text/javascript; charset=utf-8', assets.js], '/view.css': ['text/css; charset=utf-8', assets.css] }
-    if (request.method === 'GET' && publicAssets[url.pathname]) {
+    const isPublicStatic = request.method === 'GET' && Boolean(publicAssets[url.pathname])
+    // Host blocks DNS rebinding; Origin and Fetch Metadata block cross-site actions.
+    // When `--web-embed` is active, embedded webviews load `/` with `Sec-Fetch-Site: cross-site`;
+    // allow that ONLY on the unauthenticated static shell while keeping `/api/*` strictly locked.
+    const crossSiteBlocked = request.headers['sec-fetch-site'] === 'cross-site' && !(options.embed && isPublicStatic)
+    if (request.headers.host !== origin.slice('http://'.length) || (request.headers.origin && request.headers.origin !== origin) || crossSiteBlocked) {
+      json(403, { ok: false, code: 'ORIGIN_FORBIDDEN', error: 'Use the local browser URL' }); return
+    }
+    if (isPublicStatic) {
       const [type, contents] = publicAssets[url.pathname]; response.writeHead(200, { 'content-type': type }); response.end(contents); return
     }
-    const supplied = Buffer.from((request.headers.authorization || '').replace(/^Bearer /, ''))
-    const expected = Buffer.from(token)
-    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) { json(401, { ok: false, code: 'VIEW_AUTH_REQUIRED', error: 'Open the complete URL printed by the server' }); return }
+
+    // SSE endpoint accepts token via Authorization header or query param (native EventSource cannot send custom headers).
+    const isSse = request.method === 'GET' && url.pathname === '/api/events'
+    const rawToken = (request.headers.authorization || '').replace(/^Bearer /, '') || (isSse ? (url.searchParams.get('token') || '') : '')
+    if (!tokenMatches(rawToken, token)) {
+      json(401, { ok: false, code: 'VIEW_AUTH_REQUIRED', error: 'Open the complete URL printed by the server' }); return
+    }
+
+    // Seamless reconnect handshake across MCP server restarts: authenticated by persisted token,
+    // does NOT require matching the old backendId.
+    if (request.method === 'GET' && url.pathname === '/api/bootstrap') {
+      try {
+        const preferred = url.searchParams.get('sessionId') || ''
+        let sessions = runtime.state().sessions ?? []
+        let recommendedSessionId = ''
+        if (preferred && /^[0-9a-f-]{36}$/i.test(preferred)) {
+          const match = sessions.find((row) => row.sessionId === preferred)
+          if (match) {
+            if (match.status === 'ended') {
+              recommendedSessionId = match.sessionId
+            } else {
+              try {
+                runtime.resumeSession(match.sessionId)
+                recommendedSessionId = match.sessionId
+              } catch { /* another live backend owns this session */ }
+            }
+          }
+        }
+        if (!recommendedSessionId) {
+          for (const candidate of sessions) {
+            if (candidate.status === 'ended') continue
+            try {
+              runtime.resumeSession(candidate.sessionId)
+              recommendedSessionId = candidate.sessionId
+              break
+            } catch { /* try next active session */ }
+          }
+          if (!recommendedSessionId) {
+            recommendedSessionId = runtime.createSession({ name: '本地工作台' }).sessionId
+          }
+        }
+        sessions = runtime.state(recommendedSessionId).sessions ?? []
+        json(200, { ok: true, backendId: runtime.backendId, sessionId: recommendedSessionId, sessions })
+      } catch (cause) {
+        json(200, { ok: false, code: cause instanceof CoreError ? cause.code : 'BOOTSTRAP_FAILED', error: String(cause) })
+      }
+      return
+    }
+
     try {
-      if (request.headers['x-modcrafting-backend'] !== runtime.backendId) throw new CoreError('BACKEND_MISMATCH', '这个浏览器链接连接的不是原来的任务后端，请从当前任务重新打开工作台。')
-      const sessionId = String(request.headers['x-modcrafting-session'] || '')
+      const suppliedBackend = String(request.headers['x-modcrafting-backend'] || (isSse ? url.searchParams.get('backendId') || '' : ''))
+      if (suppliedBackend !== runtime.backendId) throw new CoreError('BACKEND_MISMATCH', '这个浏览器链接连接的不是原来的任务后端，请从当前任务重新打开工作台。')
+      const sessionId = String(request.headers['x-modcrafting-session'] || (isSse ? url.searchParams.get('sessionId') || '' : ''))
       if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new CoreError('SESSION_REQUIRED', '工作台没有选择任务会话，请从当前任务链接重新打开。')
+
+      if (isSse) {
+        runtime.readSession(sessionId)
+        ensureWatchingSession(sessionId)
+        response.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-store',
+          connection: 'keep-alive',
+          'x-accel-buffering': 'no'
+        })
+        const client: SseClient = { id: randomUUID(), sessionId, response }
+        sseClients.add(client)
+        sendSse(client, 'connected', { ok: true, backendId: runtime.backendId, sessionId, at: new Date().toISOString() })
+        request.on('close', () => { sseClients.delete(client) })
+        response.on('error', () => { sseClients.delete(client) })
+        return
+      }
+
       if (request.method === 'GET' && url.pathname === '/api/state') {
         const value = runtime.state(sessionId)
-        // Fingerprints travel with the state the panels already poll, so a panel
-        // can reload a file the Agent changed without a second round trip.
         const current = value.sessions?.find((row) => row.sessionId === value.sessionId)
+        if (current?.projectPath) watcher.watch(current.projectPath)
+        if (current?.workspacePath) watcher.watch(current.workspacePath)
         json(200, { ...value, revisions: workspaceRevisions({ workspacePath: current?.workspacePath, projectPath: current?.projectPath }) }); return
       }
       if (request.method === 'GET' && url.pathname === '/api/sessions') { json(200, { sessions: runtime.state(sessionId).sessions || [] }); return }
       if (request.method === 'GET' && url.pathname === '/api/quest-book') {
-        // The query may name a workspace, but only the one this session owns:
-        // a GET must not become a way to read an arbitrary directory.
         const session = runtime.readSession(sessionId)
         const requested = url.searchParams.get('workspace') || session.workspacePath || session.projectPath
         if (!requested) throw new CoreError('WORKSPACE_REQUIRED', '工作台还没有绑定工作区；先在任务书面板顶部选择整合包目录。')
@@ -271,9 +482,30 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
         case 'profile_write': value = runtime.setTestProfile(sessionId, action.profile, { projectPath: action.projectPath, saveAsProjectDefault: action.saveAsProjectDefault }); break
         case 'template': value = { ok: true, spec: gameTestTemplate(action.featureType as GameFeatureType), schema: gameTestSpecSchema.toJSONSchema() }; break
         case 'project': {
-          const project = inspectFabricProject(resolveProjectPath(action.projectPath))
+          const root = resolveProjectPath(action.projectPath)
+          const project = inspectFabricProject(root)
+          watcher.watch(root)
           if (project.valid) runtime.updateSession(sessionId, { projectPath: project.path, currentModule: 'overview' })
           value = { ok: true, project }; break
+        }
+        case 'validate': {
+          const root = resolveProjectPath(action.projectPath)
+          value = validateFabricProject(root); break
+        }
+        case 'plan_read': {
+          const root = resolveProjectPath(action.projectPath)
+          const userPlanFile = path.join(root, '.modcrafting', 'plan.md')
+          const agentPlanFile = path.join(root, '.modcrafting', 'plan.agent.md')
+          const readIfPresent = async (file: string) => existsSync(file) ? readFile(file, 'utf8') : undefined
+          value = { ok: true, userPlan: await readIfPresent(userPlanFile), agentPlan: await readIfPresent(agentPlanFile) }; break
+        }
+        case 'feedback_add': {
+          const item = runtime.addUserFeedback(sessionId, { kind: action.kind, panel: action.panel, targetPath: action.targetPath, summary: action.summary, detail: action.detail })
+          value = { ok: true, item, pendingCount: runtime.pendingUserActions(sessionId).length }; break
+        }
+        case 'feedback_ack': {
+          const acked = runtime.acknowledgeUserFeedback(sessionId, action.ids)
+          value = { ok: true, acknowledged: acked, pendingCount: runtime.pendingUserActions(sessionId).length }; break
         }
         case 'environment': value = await runtime.environmentStatus(action.projectPath); break
         case 'prepare': value = await runtime.prepareAssets(undefined, action.projectPath); break
@@ -283,8 +515,6 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
         case 'runtime': value = await runtime.runtimeStatus(action.instanceId, sessionId); break
         case 'gui-texture': value = guiTextureWorkspace(action.request); break
         case 'quest': {
-          // Opening the panel binds the session to the pack, so the read-only
-          // `/api/quest-book` route can verify ownership without a second lookup.
           runtime.updateSession(sessionId, { workspacePath: action.request.workspacePath })
           value = questWorkspace(action.request.workspacePath, action.request); break
         }
@@ -294,9 +524,6 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
         case 'bridge_scaffold': value = await bridgeScaffold(action.request); break
         case 'transform': value = await transformAction(action.request); break
         case 'builds': {
-          // The replay panel reads saved builds of the project this session owns.
-          // buildId is validated against the same id rule the build workspace uses,
-          // so the request cannot name a directory of its own.
           const project = inspectFabricProject(resolveProjectPath(action.projectPath))
           if (!project.valid) throw new CoreError('PROJECT_UNAVAILABLE', '回放需要一个有效的 Fabric 工程。')
           runtime.updateSession(sessionId, { projectPath: project.path })
@@ -310,9 +537,6 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
           if (!project.valid) throw new CoreError('PROJECT_UNAVAILABLE', '回放需要一个有效的 Fabric 工程。')
           runtime.updateSession(sessionId, { projectPath: project.path })
           const replay = readBuildForReplay(project.path, action.buildId)
-          // Textures come from the local client jar cache (extracted by
-          // prepareVisualAssets) and are inlined only for this response. They are
-          // never written into the project, the plugin or the repository.
           const color = previewColorResolver(runtime.paths, project.minecraftVersion)
           const textures: Record<number, string> = {}
           replay.palette.forEach((state, index) => {
@@ -332,7 +556,6 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
         case 'screenshot': {
           const result = await runtime.screenshot(action.instanceId, sessionId)
           const base64 = result.data.base64
-          // Serve bridge image data only; never read an arbitrary bridge-supplied file path.
           value = typeof base64 === 'string' && base64.length <= 16 * 1024 * 1024 && /^[A-Za-z0-9+/=\r\n]+$/.test(base64)
             ? { ok: result.ok, image: `data:image/png;base64,${base64}`, path: result.data.path }
             : { ok: false, code: 'SCREENSHOT_UNAVAILABLE', error: result.error || 'Observer did not return image data' }
@@ -340,7 +563,15 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
         }
       }
       const event = browserEvent(action)
-      if (event) runtime.recordEvent(sessionId, { ...event, source: 'browser' })
+      if (event) {
+        runtime.recordEvent(sessionId, { kind: event.kind, operation: event.operation, summary: event.summary, source: 'browser' })
+        // Also queue human-in-the-loop asset/config edits so the AI automatically notices them on its next tool call.
+        if (FEEDBACK_WORTHY.has(event.feedbackKey)) {
+          try {
+            runtime.addUserFeedback(sessionId, { kind: event.kind === 'profile_write' ? 'config_changed' : 'asset_edited', panel: event.kind, summary: event.summary }, { recordFeed: false })
+          } catch { /* session might be read-only */ }
+        }
+      }
       json(200, value)
     } catch (cause) {
       json(cause instanceof SyntaxError ? 400 : 200, { ok: false, code: cause instanceof CoreError ? cause.code : cause instanceof SyntaxError ? 'INVALID_JSON' : 'OPERATION_FAILED', error: String(cause) })
@@ -348,22 +579,67 @@ export async function startBrowserView(runtime: FabricRuntime, assets: BrowserAs
   })
   server.requestTimeout = 30000
   server.headersTimeout = 10000
-  const listen = (value: number) => new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(value, '127.0.0.1', resolve) })
-  try {
-    await listen(port)
-  } catch (cause) {
-    // A busy fixed port must not kill the MCP server: fall back to an ephemeral port and say so.
-    if (port === 0 || (cause as { code?: string })?.code !== 'EADDRINUSE') throw cause
-    server.removeAllListeners('error')
-    await listen(0)
-    process.stderr.write(`ModCrafting: port ${port} is busy, the workbench switched to an ephemeral port\n`)
+
+  const listen = (value: number) => new Promise<void>((resolve, reject) => {
+    const onError = (err: Error) => reject(err)
+    server.once('error', onError)
+    server.listen(value, '127.0.0.1', () => { server.removeListener('error', onError); resolve() })
+  })
+
+  const candidates: number[] = port > 0
+    ? [port, ...(options.preferredPorts ?? []), 0]
+    : options.preferredPorts && options.preferredPorts.length > 0
+      ? [...options.preferredPorts, 0]
+      : [0]
+
+  let bound = false
+  let lastError: unknown
+  for (const candidate of candidates) {
+    try {
+      await listen(candidate)
+      bound = true
+      if (port > 0 && candidate !== port) {
+        process.stderr.write(`ModCrafting: port ${port} is busy, the workbench switched to port ${(server.address() as { port: number }).port}\n`)
+      }
+      break
+    } catch (cause) {
+      lastError = cause
+      if ((cause as { code?: string })?.code !== 'EADDRINUSE') throw cause
+    }
   }
-  origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`
-  // `--web-only` has no MCP caller to hand the fragment over, so bind a starter session directly.
+  if (!bound) throw lastError ?? Error('WORKBENCH_LISTEN_FAILED')
+
+  const actualPort = (server.address() as { port: number }).port
+  origin = `http://127.0.0.1:${actualPort}`
+  writeWorkbenchState(runtime.paths.dataRoot, { origin, port: actualPort, backendId: runtime.backendId, pid: process.pid, startedAt: new Date().toISOString() })
+
   const bootstrap = options.bootstrapSession ? `&sessionId=${runtime.createSession({ name: '本地工作台' }).sessionId}&backendId=${runtime.backendId}` : ''
   let closing: Promise<void> | undefined
   return {
     url: `${origin}/#token=${token}${bootstrap}`,
-    close: () => closing ??= new Promise<void>((resolve, reject) => { server.close((error) => error ? reject(error) : resolve()); server.closeIdleConnections() })
+    origin,
+    port: actualPort,
+    hasActiveClient: (sessionId?: string) => {
+      if (!sessionId) return sseClients.size > 0
+      for (const client of sseClients) if (client.sessionId === sessionId) return true
+      return false
+    },
+    notifyNavigate: (sessionId: string, view: string, targetProjectPath?: string) => {
+      if (targetProjectPath) watcher.watch(targetProjectPath)
+      return broadcastSession(sessionId, 'navigate', { view, ...(targetProjectPath ? { projectPath: targetProjectPath } : {}), at: new Date().toISOString() })
+    },
+    close: () => closing ??= new Promise<void>((resolve, reject) => {
+      clearInterval(keepalive)
+      unsubscribeRuntime()
+      watcher.close()
+      for (const client of sseClients) {
+        try { client.response.end() } catch { /* ignore */ }
+      }
+      sseClients.clear()
+      clearWorkbenchState(runtime.paths.dataRoot, runtime.backendId)
+      server.close((error) => error ? reject(error) : resolve())
+      server.closeIdleConnections()
+      server.closeAllConnections?.()
+    })
   }
 }

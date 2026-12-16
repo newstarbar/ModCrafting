@@ -126,6 +126,7 @@ npx -y github:newstarbar/ModCrafting#release doctor --json
 | Pi | `pi` | ✓ | ✓ | — | — | — | — | 已验证 |
 | ZCode | `zcode` | ✓ | ✓ | — | — | — | — | 已验证 |
 | DeepSeek Harness (dsh) | `dsh` | 官方命令 | — | — | — | — | ✓ | 官方命令 |
+| Antigravity | `antigravity` | ✓ | ✓ | — | — | — | — | 已验证 |
 | 其它 MCP 客户端 | `generic` | 指定文件 | — | — | — | — | — | 按文档核对 |
 <!-- hosts:end -->
 

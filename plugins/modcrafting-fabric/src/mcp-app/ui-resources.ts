@@ -1,16 +1,12 @@
 /**
  * MCP Apps (ui://) descriptors shared by the server and the widget bundle.
- *
- * Scope note: these cards are read-only snapshots. Full editing lives in the loopback workbench,
- * because a widget that called back into the server would trigger a host permission dialog for
- * every refresh.
  */
 export const UI_MIME = 'text/html;profile=mcp-app'
 export const WIDGET_MAX_BYTES = 256 * 1024
 
-export type UiPreset = 'session' | 'project' | 'media'
+export type UiPreset = 'session' | 'project' | 'media' | 'workbench'
 
-/** Tools whose structuredContent renders well as a card, and which card they use. */
+/** Tools whose structuredContent renders well as an inline card, and which card they use. */
 export const UI_TOOLS: Record<string, UiPreset> = {
   modcrafting_session: 'session',
   fabric_job_status: 'session',
@@ -21,7 +17,9 @@ export const UI_TOOLS: Record<string, UiPreset> = {
   fabric_validate: 'project',
   fabric_texture_workspace: 'media',
   fabric_gui_texture_workspace: 'media',
-  minecraft_screenshot: 'media'
+  fabric_build_workspace: 'media',
+  minecraft_screenshot: 'media',
+  modcrafting_open_workbench: 'workbench'
 }
 
 export const uriOf = (preset: UiPreset) => `ui://modcrafting/${preset}.html`
@@ -32,20 +30,22 @@ export function uiMetaFor(tool: string): { ui: { resourceUri: string } } | undef
 }
 
 const CSS = `
-:root{color-scheme:light dark;--bg:#ffffff;--fg:#1c2b16;--muted:#5d6b57;--line:#dfe5d8;--accent:#4d7c2a;--warn:#9a6200;--bad:#a3282c;--chip:#f1f5ea}
-@media (prefers-color-scheme:dark){:root{--bg:#171a15;--fg:#eef2e8;--muted:#a3ada0;--line:#2c332a;--accent:#9ec56f;--warn:#e2b25c;--bad:#f08a8d;--chip:#232a20}}
+:root,:root[data-theme="light"],body[data-theme="light"]{color-scheme:light dark;--bg:#ffffff;--fg:#18211b;--muted:#5b695e;--line:#dfe5df;--accent:#2f7d47;--warn:#9a6200;--bad:#b4232c;--chip:#eef5f0}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121614;--fg:#edf2ee;--muted:#9aa89e;--line:#263029;--accent:#68c982;--warn:#e2b25c;--bad:#f08a8d;--chip:#1c2520}}
+:root[data-theme="dark"],body[data-theme="dark"]{--bg:#121614;--fg:#edf2ee;--muted:#9aa89e;--line:#263029;--accent:#68c982;--warn:#e2b25c;--bad:#f08a8d;--chip:#1c2520}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--fg)}
 body{font:13px/1.55 -apple-system,"Segoe UI",system-ui,"PingFang SC","Microsoft YaHei",sans-serif;padding:12px 14px}
 h1{margin:0 0 2px;font-size:14px;font-weight:600}
-.sub{color:var(--muted);font-size:12px;margin-bottom:10px}
+.sub{color:var(--muted);font-size:12px;margin-bottom:10px;word-break:break-all}
 .row{display:flex;gap:8px;align-items:baseline;padding:3px 0}
 .row>span:first-child{color:var(--muted);min-width:76px;flex:none}
 .row>span:last-child{word-break:break-all}
-.chip{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--chip);font-size:12px}
+.chip{display:inline-block;padding:2px 8px;border-radius:999px;background:var(--chip);font-size:12px}
 .pass{color:var(--accent);font-weight:600}
 .fail{color:var(--bad);font-weight:600}
 .unknown{color:var(--warn);font-weight:600}
+.btn{display:inline-block;margin-top:8px;padding:6px 12px;border-radius:6px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600;font-size:12px}
 table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12px}
 th,td{text-align:left;padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-weight:500}
@@ -54,7 +54,7 @@ li{margin:2px 0}
 .notice{margin-top:10px;color:var(--muted);font-size:12px}
 img{max-width:100%;image-rendering:pixelated;border:1px solid var(--line);border-radius:6px;margin-top:8px;background:#0002}
 .empty{color:var(--muted)}
-code{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+code{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}
 `
 
 /** Self-contained document: no <script src>, no <link>, no network fetch. */

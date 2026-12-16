@@ -679,8 +679,8 @@ test('cline writes MCP under ~/.cline/data and creates workflows only', () => {
   const document = JSON.parse(fs.readFileSync(mcpFile, 'utf8'))
   const entry = document.mcpServers['modcrafting-fabric']
   assert.ok(entry)
-  assert.equal(entry.command, 'node')
-  assert.deepEqual(entry.args, [path.join(bundle, 'dist', 'mcp-server.js')])
+  assert.equal(entry.command, process.execPath)
+  assert.deepEqual(entry.args, [path.join(bundle, 'dist', 'mcp-server.js'), '--web'])
   assert.equal(entry.env.MODCRAFTING_DATA, path.join(home, '.modcrafting', 'data', 'cline'))
   assert.equal(entry.type, undefined)
 
@@ -791,8 +791,8 @@ test('zed preserves settings, writes flat context_servers and creates AGENTS.md'
   assert.equal(document.theme, 'One Dark')
   const entry = document.context_servers['modcrafting-fabric']
   assert.equal(entry.source, 'custom')
-  assert.equal(entry.command, 'node')
-  assert.deepEqual(entry.args, [path.join(bundle, 'dist', 'mcp-server.js')])
+  assert.equal(entry.command, process.execPath)
+  assert.deepEqual(entry.args, [path.join(bundle, 'dist', 'mcp-server.js'), '--web'])
   assert.equal(entry.env.MODCRAFTING_DATA, path.join(home, '.modcrafting', 'data', 'zed'))
   assert.equal(entry.command?.path, undefined)
   const agentsFile = path.join(configDir, 'AGENTS.md')

@@ -11,11 +11,16 @@ type EventTarget = {
  * sessionId, so the runtime maps that path back to the active task session.
  */
 const AGENT_WRITES: Record<string, readonly string[] | true> = {
-  modcrafting_session: ['create', 'update', 'end'],
+  modcrafting_session: ['create', 'update', 'end', 'ack_feedback'],
   modcrafting_test_profile: ['write'],
+  fabric_project_scaffold: true,
+  fabric_validate: true,
+  modcrafting_prepare_assets: true,
+  modcrafting_toolchain: ['write', 'clear', 'storage-write', 'migrate', 'clean'],
   fabric_gui_workspace: ['save'],
   fabric_content_workspace: ['save', 'migrate'],
   fabric_voxel_workspace: ['save'],
+  fabric_build_workspace: ['generate', 'save'],
   fabric_texture_workspace: ['import', 'save', 'bind'],
   fabric_gui_texture_workspace: ['save'],
   fabric_recipe_workspace: ['save', 'migrate'],
@@ -30,14 +35,20 @@ const AGENT_WRITES: Record<string, readonly string[] | true> = {
   minecraft_test_start: true,
   minecraft_test_batch: true,
   minecraft_reload_assets: true,
+  minecraft_build_studio: ['open', 'commit', 'apply', 'undo', 'clear'],
   minecraft_control: ['take', 'release']
 }
 const AGENT_LABELS: Record<string, string> = {
   modcrafting_session: 'Agent 更新了任务会话',
   modcrafting_test_profile: 'Agent 保存了游戏设置',
+  fabric_project_scaffold: 'Agent 创建了模组工程脚手架',
+  fabric_validate: 'Agent 执行了工程体检',
+  modcrafting_prepare_assets: 'Agent 准备了离线知识资产',
+  modcrafting_toolchain: 'Agent 更新了工具链/缓存配置',
   fabric_gui_workspace: 'Agent 应用了界面变更',
   fabric_content_workspace: 'Agent 保存了内容',
   fabric_voxel_workspace: 'Agent 保存了模型',
+  fabric_build_workspace: 'Agent 更新了离线建筑方案',
   fabric_texture_workspace: 'Agent 更新了贴图',
   fabric_gui_texture_workspace: 'Agent 保存了 GUI 纹理',
   fabric_recipe_workspace: 'Agent 保存了配方',
@@ -52,6 +63,7 @@ const AGENT_LABELS: Record<string, string> = {
   minecraft_test_start: 'Agent 启动了游戏测试',
   minecraft_test_batch: 'Agent 启动了批量游戏测试',
   minecraft_reload_assets: 'Agent 重载了游戏资源',
+  minecraft_build_studio: 'Agent 操作了游戏内建筑工作室',
   minecraft_control: 'Agent 切换了游戏控制权'
 }
 

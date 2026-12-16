@@ -18,12 +18,10 @@ import { appData, backupsDir, configHome, dataDir as defaultDataDir, userHome } 
 const configOf = (host) => capabilitiesOf(host).mcp
 
 /** GUI hosts are launched without a login shell, so `node` alone often is not on PATH. */
-const ABSOLUTE_NODE = new Set(['cursor', 'trae', 'devin-desktop', 'workbuddy', 'codebuddy', 'qoder', 'pi'])
+const ABSOLUTE_NODE = new Set(['cursor', 'trae', 'devin-desktop', 'workbuddy', 'codebuddy', 'qoder', 'pi', 'zed', 'warp', 'cline', 'roo', 'kiro', 'junie', 'antigravity'])
 const EXTRA_FLAGS = new Map([
-  ['claude', ['--web']],
-  ['workbuddy', ['--web', '--text=digest']],
-  ['codebuddy', ['--web', '--text=digest']],
-  ['qoder', ['--web']]
+  ['workbuddy', ['--web', '--workbench=builtin', '--text=digest']],
+  ['codebuddy', ['--web', '--text=digest']]
 ])
 
 export function buildContext(host, { bundle, options }) {
@@ -40,7 +38,7 @@ export function buildContext(host, { bundle, options }) {
     node,
     nodeIsAbsolute: absolute,
     script: path.join(bundle.directory, bundle.manifest.entry),
-    flags: EXTRA_FLAGS.get(host.id) ?? [],
+    flags: EXTRA_FLAGS.get(host.id) ?? ['--web'],
     bundleDir: bundle.directory,
     dataDir: dataOverride ? path.resolve(dataOverride) : defaultDataDir(host.id)
   }
@@ -130,7 +128,7 @@ export function snippet(host, ctx) {
   const config = configOf(host)
   const entry = config.entry(ctx)
   if (config.kind === 'toml') return renderServerBlock(SERVER_NAME, entry)
-  if (config.kind === 'yaml') return renderGooseExtension({ node: ctx.node, script: ctx.script, dataDir: ctx.dataDir })
+  if (config.kind === 'yaml') return renderGooseExtension({ node: ctx.node, script: ctx.script, args: [ctx.script, ...ctx.flags], dataDir: ctx.dataDir })
   const build = (keys, value) => (keys.length === 1 ? { [keys[0]]: value } : { [keys[0]]: build(keys.slice(1), value) })
   return JSON.stringify(build([...config.rootKey], { [SERVER_NAME]: entry }), null, 2)
 }
@@ -162,7 +160,7 @@ export function applyMcp(host, ctx, options, state) {
 
   if (config.kind === 'yaml') {
     const document = exists(file) ? readText(file) : { exists: false, text: '' }
-    const next = upsertGooseExtension(document.text, { node: ctx.node, script: ctx.script, dataDir: ctx.dataDir })
+    const next = upsertGooseExtension(document.text, { node: ctx.node, script: ctx.script, args: [ctx.script, ...ctx.flags], dataDir: ctx.dataDir })
     if (document.exists && next === document.text) return { host: host.id, file, action: 'unchanged', entry }
     if (dryRun) return { host: host.id, file, action: document.exists ? 'update' : 'create', entry, preview: next }
     const backup = document.exists ? backupFile(file, path.join(backupsDir(), host.id)) : undefined

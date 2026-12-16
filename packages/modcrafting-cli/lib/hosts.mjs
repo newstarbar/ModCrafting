@@ -752,6 +752,28 @@ export const HOSTS = [
     quirks: ['dsh 的扩展全部是插件，安装通过 dsh plugin / dsh mcp add 命令完成，不直写 profile 文件']
   },
   {
+    id: 'antigravity',
+    aliases: ['agy', 'google-antigravity'],
+    label: 'Antigravity',
+    docsUrl: 'https://antigravity.google/docs',
+    verified: 'yes',
+    restartHint: '在 Antigravity MCP 设置中刷新服务或重启应用',
+    config: {
+      kind: 'json',
+      paths: (ctx) => [path.join(ctx.home, '.gemini', 'antigravity', 'mcp_config.json')],
+      rootKey: ['mcpServers'],
+      createParents: true,
+      entry: (ctx) => stdioEntry(ctx)
+    },
+    skills: {
+      global: (ctx) => [path.join(ctx.home, '.agents', 'skills'), path.join(ctx.home, '.gemini', 'antigravity', 'skills')],
+      project: () => '.agents/skills'
+    },
+    plugin: null,
+    detect: { env: ['ANTIGRAVITY_HOME', 'AGY_HOME'], paths: (ctx) => [path.join(ctx.home, '.gemini', 'antigravity')] },
+    quirks: ['支持原生浏览器工作台自动拉起与 ~/.agents/skills 技能发现']
+  },
+  {
     id: 'generic',
     aliases: [],
     label: '其它 MCP 客户端',

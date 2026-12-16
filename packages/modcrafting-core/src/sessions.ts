@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { GameInstance, JobSnapshot, TaskSession } from './contracts.ts'
+import type { GameInstance, JobSnapshot, TaskSession, UserFeedbackItem, UserFeedbackKind } from './contracts.ts'
 import { PRIMARY_MEMBER_ID, type WorkspaceKind } from './workspace-model.ts'
 
 type SessionRecord = TaskSession & { schemaVersion: 1; backendOwner?: string; ownerPid?: number }
@@ -154,6 +154,48 @@ export class SessionRegistry {
     throw Object.assign(new Error(message), { code: 'SESSION_PROJECT_MISMATCH', scope })
   }
 
+  addUserFeedback(sessionId: string, input: { kind: UserFeedbackKind; panel: string; targetPath?: string; summary: string; detail?: string }): UserFeedbackItem {
+    const record = this.mustOwn(sessionId)
+    const item: UserFeedbackItem = {
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      kind: input.kind,
+      panel: input.panel,
+      ...(input.targetPath ? { targetPath: input.targetPath } : {}),
+      summary: input.summary.trim().slice(0, 400),
+      ...(input.detail ? { detail: input.detail.trim().slice(0, 2000) } : {})
+    }
+    const list = [...(record.pendingUserActions ?? []), item]
+    record.pendingUserActions = list.slice(-50)
+    record.updatedAt = new Date().toISOString()
+    this.write(record)
+    return structuredClone(item)
+  }
+
+  acknowledgeUserFeedback(sessionId: string, ids?: readonly string[]): string[] {
+    const record = this.mustOwn(sessionId)
+    const list = record.pendingUserActions ?? []
+    const now = new Date().toISOString()
+    const targetSet = ids && ids.length > 0 ? new Set(ids) : undefined
+    const acked: string[] = []
+    record.pendingUserActions = list.map((item) => {
+      if (item.acknowledgedAt) return item
+      if (targetSet && !targetSet.has(item.id)) return item
+      acked.push(item.id)
+      return { ...item, acknowledgedAt: now }
+    })
+    if (acked.length > 0) {
+      record.updatedAt = now
+      this.write(record)
+    }
+    return acked
+  }
+
+  pendingUserActions(sessionId: string): UserFeedbackItem[] {
+    const record = this.mustRead(sessionId)
+    return structuredClone((record.pendingUserActions ?? []).filter((item) => !item.acknowledgedAt))
+  }
+
   sync(sessionId: string, jobs: JobSnapshot[], instances: GameInstance[]): void {
     const record = this.mustOwn(sessionId)
     const allJobs = new Map(record.jobs.map((job) => [job.id, job]))
@@ -181,8 +223,15 @@ export class SessionRegistry {
   }
 
   close(): void {
-    // Keep leases until this process exits: child jobs may still be shutting down.
-    // A later backend reclaims these lock files after confirming ownerPid is dead.
+    // Release leases for idle sessions on clean shutdown so a rapid restart can immediately
+    // reclaim the session without waiting for the OS process table; sessions with running child
+    // jobs still keep their lock until the process exits.
+    for (const sessionId of [...this.owned]) {
+      const record = this.readRecord(sessionId)
+      if (!record || !record.jobs.some((job) => job.status === 'running')) {
+        this.release(sessionId)
+      }
+    }
   }
 
   private mustOwn(sessionId: string): SessionRecord {

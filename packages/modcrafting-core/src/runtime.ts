@@ -10,7 +10,7 @@ import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { ensureHeadlessHarness, evaluateHeadlessBatchReport, evaluateHeadlessReport, HeadlessError, headlessIneligibility, headlessReportPath, writeHeadlessBatchPlan, writeHeadlessPlan } from './headless.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { adoptStudioStructure, assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioProjectSync, type StudioResult } from './building-studio.ts'
-import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
+import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, RealtimeEvent, SessionEvent, SessionEventSource, UserFeedbackItem, UserFeedbackKind, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
 import { loadWorkspace, memberAbsPath, pathKey, samePath } from './workspace.ts'
@@ -266,6 +266,7 @@ export class FabricRuntime {
   // Collaboration feed: in-memory and capped. It describes what happened during
   // this backend's lifetime; files and session metadata remain the durable truth.
   private sessionEvents = new Map<string, SessionEvent[]>()
+  private listeners = new Set<(event: RealtimeEvent) => void>()
   private buildQueues = new Map<string, Promise<void>>()
   // Headless GameTest runs share fixed plan/report files per project, so only
   // one may run there at a time.
@@ -282,6 +283,15 @@ export class FabricRuntime {
     this.paths = options.paths; this.version = options.version; this.observer = options.observer; this.builder = options.builder; this.scaffoldIncludesWrapper = Boolean(options.scaffoldIncludesWrapper); this.toolchainProvider = options.toolchain ?? new SystemToolchainProvider(options.paths.dataRoot)
     this.sessions = new SessionRegistry(options.paths.dataRoot)
     this.manualTakeoverLimitMs = options.manualTakeoverLimitMs ?? 15 * 60_000
+  }
+  subscribe(listener: (event: RealtimeEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+  private emit(event: RealtimeEvent): void {
+    for (const listener of this.listeners) {
+      try { listener(event) } catch { /* listener failure must never break runtime state */ }
+    }
   }
   studioInfo() {
     return this.builder ? { bundled: true, version: this.builder.version, protocol: this.builder.protocol } : { bundled: false }
@@ -328,17 +338,20 @@ export class FabricRuntime {
     const workspacePath = input.workspacePath ? resolveProjectPath(input.workspacePath) : undefined
     const root = workspacePath ?? projectPath
     const workspaceKind = input.workspaceKind ?? (root ? detectWorkspaceKind(root) : undefined)
-    return this.sessions.create({
+    const session = this.sessions.create({
       ...input,
       projectPath,
       workspacePath,
       ...(workspaceKind ? { workspaceKind } : {})
     })
+    this.emit({ type: 'session_updated', sessionId: session.sessionId, session })
+    return session
   }
   readSession(sessionId: string) { return this.sessions.read(sessionId) }
   resumeSession(sessionId: string) {
     const session = this.sessions.resume(sessionId)
     for (const instance of session.instances) this.instances.set(instance.instanceId, instance)
+    this.emit({ type: 'session_updated', sessionId: session.sessionId, session })
     return session
   }
   updateSession(sessionId: string, changes: { name?: string; projectPath?: string; workspacePath?: string; workspaceKind?: WorkspaceKind; activeMemberId?: string; phase?: string; currentModule?: string; recommendedModules?: string[] }) {
@@ -407,11 +420,13 @@ export class FabricRuntime {
       } catch { /* reported by sessions.update below */ }
     }
 
-    return this.sessions.update(sessionId, {
+    const updated = this.sessions.update(sessionId, {
       ...metadata,
       ...(!switchedMember && activeMemberId ? { activeMemberId } : {}),
       ...(!didBind && !switchedMember && kind ? { workspaceKind: kind } : {})
     }, { memberIds })
+    this.emit({ type: 'session_updated', sessionId, session: updated })
+    return updated
   }
 
   /** Switch the member the authoring tools act on, keeping the pack workspace. */
@@ -428,13 +443,15 @@ export class FabricRuntime {
     if (!member) {
       throw new CoreError('MEMBER_NOT_FOUND', `整合包里没有成员「${memberId}」；现有成员：${workspace.members.map((entry) => entry.memberId).join(', ') || '（空）'}`)
     }
-    return this.sessions.bindWorkspace(sessionId, {
+    const updated = this.sessions.bindWorkspace(sessionId, {
       workspacePath: session.workspacePath,
       kind: 'modpack',
       primaryPath: memberAbsPath(workspace, member),
       memberIds: workspace.members.map((entry) => entry.memberId),
       activeMemberId: memberId
     })
+    this.emit({ type: 'session_updated', sessionId, session: updated })
+    return updated
   }
 
   /** Members of the session's pack, with absolute paths; empty for a single mod. */
@@ -456,7 +473,9 @@ export class FabricRuntime {
     const session = this.sessions.assertOwned(sessionId)
     for (const job of this.jobs.list(sessionId) as JobSnapshot[]) this.jobs.stop(job.id, sessionId)
     this.syncSession(sessionId)
-    return this.sessions.end(sessionId)
+    const ended = this.sessions.end(sessionId)
+    this.emit({ type: 'session_updated', sessionId, session: ended })
+    return ended
   }
   getTestProfile(sessionId: string, projectPath?: string): TestProfile {
     const session = this.session(sessionId)
@@ -588,12 +607,25 @@ export class FabricRuntime {
           catch (cause) { if (!(cause instanceof CoreError) || cause.code !== 'PROJECT_BUSY') throw cause; await delay(500) }
         }
         if (job.cancelled()) return { ok: false, task, code: 'CANCELLED' }
-        const child = await this.toolchainProvider.startGradle(root, task, { onLog: (_, line) => job.output.push(line) })
+        const child = await this.toolchainProvider.startGradle(root, task, {
+          onLog: (_, line) => {
+            job.output.push(line)
+            this.emit({ type: 'job_log', sessionId, jobId: job.id, stream: 'gradle', chunk: line })
+          }
+        })
         job.setChild(child); const code = await waitForChild(child)
         if (job.cancelled()) return { ok: false, task, exitCode: code, code: 'CANCELLED' }
         if (code !== 0) throw new CoreError('BUILD_FAILED', `Gradle ${task} exited ${code}`)
         return { ok: true, task, exitCode: code }
-      } finally { releaseProject?.(); release(); if (this.buildQueues.get(key) === queued) this.buildQueues.delete(key) }
+      } finally {
+        releaseProject?.(); release(); if (this.buildQueues.get(key) === queued) this.buildQueues.delete(key)
+        setTimeout(() => {
+          try {
+            const snap = this.jobs.status(job.id, sessionId)
+            if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+          } catch { /* session ended */ }
+        }, 0).unref()
+      }
     }, sessionId)
     this.syncSession(sessionId)
     return { ok: true, jobId }
@@ -1413,7 +1445,27 @@ export class FabricRuntime {
     list.push(event)
     if (list.length > 100) list.splice(0, list.length - 100)
     this.sessionEvents.set(sessionId, list)
+    this.emit({ type: 'activity', sessionId, entry: structuredClone(event) })
     return structuredClone(event)
+  }
+
+  addUserFeedback(sessionId: string, input: { kind: UserFeedbackKind; panel: string; targetPath?: string; summary: string; detail?: string }, options: { recordFeed?: boolean } = {}): UserFeedbackItem {
+    const item = this.sessions.addUserFeedback(sessionId, input)
+    this.emit({ type: 'feedback_added', sessionId, item: structuredClone(item) })
+    if (options.recordFeed !== false) {
+      this.recordEvent(sessionId, { source: 'browser', kind: `feedback.${input.kind}`, operation: input.kind, summary: `用户反馈（${input.panel}）· ${item.summary}` })
+    }
+    return item
+  }
+
+  acknowledgeUserFeedback(sessionId: string, ids?: readonly string[]): string[] {
+    const acked = this.sessions.acknowledgeUserFeedback(sessionId, ids)
+    if (acked.length > 0) this.emit({ type: 'feedback_acknowledged', sessionId, ids: acked })
+    return acked
+  }
+
+  pendingUserActions(sessionId: string): UserFeedbackItem[] {
+    return this.sessions.pendingUserActions(sessionId)
   }
 
   events(sessionId: string): SessionEvent[] {

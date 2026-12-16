@@ -16,7 +16,9 @@ test('Host config uses absolute argv, explicit separate data and optional browse
   }
   const toml = renderHostConfig({ host: 'codex', pluginDirectory: directory, dataRoot: data })
   assert.ok(toml.startsWith('[mcp_servers.modcrafting-fabric]\n'))
-  assert.deepEqual(JSON.parse(toml.split('\n').find((row) => row.startsWith('args = '))!.slice(7)), [path.join(directory, 'dist/mcp-server.js')])
+  assert.deepEqual(JSON.parse(toml.split('\n').find((row) => row.startsWith('args = '))!.slice(7)), [path.join(directory, 'dist/mcp-server.js'), '--web'])
+  const tomlNoWeb = renderHostConfig({ host: 'codex', pluginDirectory: directory, dataRoot: data, web: false })
+  assert.deepEqual(JSON.parse(tomlNoWeb.split('\n').find((row) => row.startsWith('args = '))!.slice(7)), [path.join(directory, 'dist/mcp-server.js')])
   assert.ok(toml.includes(`MODCRAFTING_DATA = ${JSON.stringify(data)}`))
 })
 test('Host config refuses relative paths, unknown hosts and data nested in install directory', () => {

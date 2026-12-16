@@ -38,7 +38,12 @@ const configuredData = process.env.MODCRAFTING_DATA ?? process.env.QODER_PLUGIN_
 if (configuredData !== undefined && (!configuredData.trim() || !path.isAbsolute(configuredData))) {
   throw new Error('INVALID_DATA_DIRECTORY: use an absolute writable MODCRAFTING_DATA / PLUGIN_DATA / CODEX_PLUGIN_DATA directory')
 }
-const dataRoot = configuredData ?? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'ModCrafting', 'fabric-plugin')
+function defaultDataRoot(): string {
+  if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'ModCrafting', 'fabric-plugin')
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'ModCrafting', 'fabric-plugin')
+  return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'modcrafting', 'fabric-plugin')
+}
+const dataRoot = configuredData ?? defaultDataRoot()
 const paths = createRuntimePaths(dataRoot)
 try {
   ensureRuntimePaths(paths)
@@ -46,14 +51,24 @@ try {
   fs.writeFileSync(probe, '', { flag: 'wx' }); fs.unlinkSync(probe)
 } catch { throw new Error('INVALID_DATA_DIRECTORY: plugin data directory is not writable') }
 const runtime = new FabricRuntime({ paths, version: __PLUGIN_VERSION__, observer: __OBSERVER__, builder: __BUILDER__, scaffoldIncludesWrapper: true })
-const browserEnabled = process.argv.includes('--web') || process.argv.includes('--web-only')
+const selfTestMode = process.argv.includes('--self-test')
+const webOnlyMode = process.argv.includes('--web-only')
+const planArgument = process.argv.find((value) => value.startsWith('--plan='))
+const browserEnabled = webOnlyMode || (!process.argv.includes('--no-web') && !planArgument && !selfTestMode)
 const portArgument = process.argv.find((value) => value.startsWith('--web-port='))
-if (portArgument && !browserEnabled) throw Error('Use --web with --web-port')
+if (portArgument && !browserEnabled) throw Error('Cannot use --web-port when --no-web is active')
 const workbenchArgument = process.argv.find((value) => value.startsWith('--workbench='))?.split('=')[1]
 if (workbenchArgument && !['system', 'builtin', 'link'].includes(workbenchArgument)) throw Error('Use --workbench=system|builtin|link')
 const defaultWorkbenchMode = (workbenchArgument ?? 'system') as 'system' | 'builtin' | 'link'
-const planArgument = process.argv.find((value) => value.startsWith('--plan='))
-const browser = browserEnabled ? await startBrowserView(runtime, __WEB_ASSETS__, portArgument ? Number(portArgument.split('=')[1]) : 0, { embed: process.argv.includes('--web-embed'), bootstrapSession: process.argv.includes('--web-only') }) : undefined
+const preferredPorts = Array.from({ length: 20 }, (_, index) => 19420 + index)
+const browser = browserEnabled
+  ? await startBrowserView(
+      runtime,
+      __WEB_ASSETS__,
+      portArgument ? Number(portArgument.split('=')[1]) : 0,
+      { embed: process.argv.includes('--web-embed'), bootstrapSession: webOnlyMode, preferredPorts: portArgument ? undefined : preferredPorts }
+    )
+  : undefined
 if (browser) process.stderr.write(`ModCrafting browser: ${browser.url}\n`)
 
 const inputActions = ['key_down', 'key_up', 'key_press', 'press_key', 'mouse_click', 'mouse_move', 'scroll', 'click_at', 'click_widget', 'click_slot', 'set_text', 'forward', 'back', 'left', 'right', 'jump', 'sneak', 'sprint', 'use', 'attack', 'inventory', 'drop', 'swap_hands'] as const
@@ -130,29 +145,60 @@ function buildServer(): McpServer {
   ensureRuntimePaths(paths)
   const server = new McpServer({ name: 'modcrafting-fabric', version: __PLUGIN_VERSION__ })
   const register = server.registerTool.bind(server) as unknown as (name: string, meta: unknown, handler: (request: any, extra: any) => Promise<any>) => unknown
+  const resolveSessionForFeedback = (request: unknown, response: { structuredContent?: unknown }): string | undefined => {
+    const rec = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>
+    if (typeof rec.sessionId === 'string') return rec.sessionId
+    const sc = response.structuredContent && typeof response.structuredContent === 'object' ? response.structuredContent as { session?: { sessionId?: unknown }; sessionId?: unknown } : undefined
+    if (typeof sc?.session?.sessionId === 'string') return sc.session.sessionId
+    if (typeof sc?.sessionId === 'string') return sc.sessionId
+    if (typeof rec.projectPath === 'string') return runtime.sessionIdForPath(rec.projectPath)
+    return undefined
+  }
   const registerTool = (name: string, meta: unknown, handler: (request: any, extra: any) => Promise<any>): void => {
     register(name, meta, async (request, extra) => {
       const response = await handler(request, extra)
       recordAgentEvent(runtime, name, request, response)
+      if (!response?.isError && response?.structuredContent && typeof response.structuredContent === 'object') {
+        const sid = resolveSessionForFeedback(request, response)
+        if (sid) {
+          try {
+            const pending = runtime.pendingUserActions(sid)
+            if (pending.length > 0) {
+              response.structuredContent = {
+                ...(response.structuredContent as Record<string, unknown>),
+                _workbench: { pendingUserActionsCount: pending.length, pendingUserActions: pending }
+              }
+              const notice = `\n\n[工作台用户待处理反馈 (${pending.length} 条)] ${pending.map((item) => `[${item.panel}/${item.kind}] ${item.summary}${item.detail ? `：${item.detail}` : ''}`).join('；')}（处理后可调用 modcrafting_session action=ack_feedback 确认）`
+              if (Array.isArray(response.content) && response.content[0]?.type === 'text') {
+                response.content[0] = { type: 'text', text: `${response.content[0].text}${notice}` }
+              }
+            }
+          } catch { /* session ended or unavailable */ }
+        }
+      }
       return response
     })
   }
-  registerTool('modcrafting_session', { ...metaFor('modcrafting_session'), description: 'Create or manage an isolated task session. Create once at the start of a task, then pass its returned sessionId to every build, game, test, status, stop, and workbench call. Resume before continuing an old session; ending it stops only its jobs and preserves reports. A session binds to one workspace (a single mod project, or a modpack with several member projects); activeMemberId selects which member the authoring tools act on, and update with activeMemberId switches projectPath to that member while keeping the pack workspace. read/resume/update return the pack members and recent collaboration events from this backend so the Agent can see changes made in the browser.', inputSchema: z.object({ action: z.enum(['create', 'read', 'resume', 'update', 'end']), sessionId: z.string().optional(), name: z.string().optional(), projectPath: z.string().optional(), workspacePath: z.string().optional(), workspaceKind: z.enum(workspaceKinds).optional(), activeMemberId: z.string().optional(), phase: z.string().optional(), currentModule: panelIdSchema.optional(), recommendedModules: z.array(panelIdSchema).optional() }) }, async (request) => {
+  registerTool('modcrafting_session', { ...metaFor('modcrafting_session'), description: 'Create or manage an isolated task session. Create once at the start of a task, then pass its returned sessionId to every build, game, test, status, stop, and workbench call. Resume before continuing an old session; ending it stops only its jobs and preserves reports. A session binds to one workspace (a single mod project, or a modpack with several member projects); activeMemberId selects which member the authoring tools act on, and update with activeMemberId switches projectPath to that member while keeping the pack workspace. read/resume/update return pack members, recent collaboration events, and unread browser pendingUserActions; use action=ack_feedback after addressing user feedback from the browser workbench.', inputSchema: z.object({ action: z.enum(['create', 'read', 'resume', 'update', 'end', 'ack_feedback']), sessionId: z.string().optional(), name: z.string().optional(), projectPath: z.string().optional(), workspacePath: z.string().optional(), workspaceKind: z.enum(workspaceKinds).optional(), activeMemberId: z.string().optional(), phase: z.string().optional(), currentModule: panelIdSchema.optional(), recommendedModules: z.array(panelIdSchema).optional(), feedbackIds: z.array(z.string().uuid()).optional() }) }, async (request) => {
     try {
       if (request.action === 'create') {
         const session = runtime.createSession({ name: request.name, projectPath: request.projectPath, workspacePath: request.workspacePath, workspaceKind: request.workspaceKind, activeMemberId: request.activeMemberId })
-        return result({ ok: true, session, members: runtime.workspaceMembers(session.sessionId), events: runtime.events(session.sessionId) })
+        return result({ ok: true, session, members: runtime.workspaceMembers(session.sessionId), events: runtime.events(session.sessionId), pendingUserActions: runtime.pendingUserActions(session.sessionId) })
       }
       if (!request.sessionId) throw new CoreError('SESSION_REQUIRED', '除 create 外都需要 sessionId。')
-      if (request.action === 'read') return result({ ok: true, session: runtime.readSession(request.sessionId), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId) })
-      if (request.action === 'resume') return result({ ok: true, session: runtime.resumeSession(request.sessionId), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId) })
+      if (request.action === 'read') return result({ ok: true, session: runtime.readSession(request.sessionId), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
+      if (request.action === 'resume') return result({ ok: true, session: runtime.resumeSession(request.sessionId), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
+      if (request.action === 'ack_feedback') {
+        const acknowledged = runtime.acknowledgeUserFeedback(request.sessionId, request.feedbackIds)
+        return result({ ok: true, sessionId: request.sessionId, acknowledged, pendingUserActions: runtime.pendingUserActions(request.sessionId) })
+      }
       if (request.action === 'end') {
         const session = runtime.endSession(request.sessionId)
         return result({ ok: true, session, members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId) })
       }
-      const { action: _action, sessionId, ...changes } = request
+      const { action: _action, sessionId, feedbackIds: _feedbackIds, ...changes } = request
       const session = runtime.updateSession(sessionId, changes)
-      return result({ ok: true, session, members: runtime.workspaceMembers(sessionId), events: runtime.events(sessionId) })
+      return result({ ok: true, session, members: runtime.workspaceMembers(sessionId), events: runtime.events(sessionId), pendingUserActions: runtime.pendingUserActions(sessionId) })
     } catch (cause) { return failure(cause) }
   })
   registerTool('modcrafting_test_profile', { ...metaFor('modcrafting_test_profile'), description: 'Read or update the game settings for one task session. Session changes take effect at the next Minecraft launch. Saving as the project default is explicit and writes .modcrafting/test-profile.json.', inputSchema: z.object({ action: z.enum(['read', 'write']), sessionId: z.string().uuid(), projectPath: z.string().optional(), profile: testProfileSchema.optional(), saveAsProjectDefault: z.boolean().default(false) }) }, async (request) => {
@@ -163,12 +209,22 @@ function buildServer(): McpServer {
     } catch (cause) { return failure(cause) }
   })
   registerTool('minecraft_test_template', { ...metaFor('minecraft_test_template'), description: 'Return a valid GameTestSpec v2 starting template. Edit this object rather than guessing fields; unsupported assertions remain explicitly reported as inconclusive.', inputSchema: z.object({ featureType: z.enum(['new_item', 'new_block', 'new_recipe', 'entity_behavior', 'player_interaction', 'hud_gui']).default('new_item') }) }, async ({ featureType }) => result({ ok: true, spec: gameTestTemplate(featureType as GameFeatureType), schema: gameTestSpecSchema.toJSONSchema() }))
-  registerTool('modcrafting_open_workbench', { ...metaFor('modcrafting_open_workbench'), description: 'Open the visual workbench for this task session. Pass sessionId and the current project; the workbench shows only that session. A pack root (a directory containing pack.json) is detected automatically, so the modpack panels appear without passing workspaceKind. mode=builtin returns a hand-off for the host embedded browser (present_files) instead of launching the system browser; mode=link only returns the URL. Returns a link if automatic opening does not work.', inputSchema: z.object({ sessionId: z.string().optional(), projectPath: z.string().optional(), view: panelIdSchema.default('overview'), open: z.boolean().default(true), mode: z.enum(['auto', 'system', 'builtin', 'link']).default('auto') }) }, async (request) => {    try {
-      const projectPath = request.projectPath ? resolveProjectPath(request.projectPath) : undefined
-      const sessionId = request.sessionId || runtime.createSession({ name: '可视化任务', projectPath }).sessionId
+  registerTool('modcrafting_open_workbench', { ...metaFor('modcrafting_open_workbench'), description: 'Open or focus the visual workbench for this task session. Works for empty directories, new projects, existing mods, and modpack roots (pack.json detected automatically). Reuses an already-open tab for this session via live SSE navigation instead of spawning duplicate tabs (set forceOpen=true to open a new tab). mode=builtin returns a hand-off for embedded host browsers; mode=link returns the URL only.', inputSchema: z.object({ sessionId: z.string().optional(), projectPath: z.string().optional(), view: panelIdSchema.default('overview'), open: z.boolean().default(true), forceOpen: z.boolean().default(false), mode: z.enum(['auto', 'system', 'builtin', 'link']).default('auto') }) }, async (request) => {
+    try {
+      const resolvedPath = request.projectPath ? path.resolve(request.projectPath) : undefined
+      const existingDir = resolvedPath && fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isDirectory() ? resolvedPath : undefined
+      const sessionId = request.sessionId || runtime.createSession({ name: '可视化任务', ...(existingDir ? { projectPath: existingDir } : {}) }).sessionId
       if (request.sessionId) runtime.resumeSession(sessionId)
-      runtime.updateSession(sessionId, { ...(projectPath ? { projectPath } : {}), currentModule: request.view, recommendedModules: [request.view] })
-      return result(await openWorkbench(browser?.url, { ...request, sessionId, backendId: runtime.state(sessionId).backendId, defaultMode: defaultWorkbenchMode }))
+      runtime.updateSession(sessionId, { ...(existingDir ? { projectPath: existingDir } : {}), currentModule: request.view, recommendedModules: [request.view] })
+      return result(await openWorkbench(browser?.url, {
+        ...request,
+        projectPath: resolvedPath,
+        sessionId,
+        backendId: runtime.backendId,
+        defaultMode: defaultWorkbenchMode,
+        hasActiveClient: (id) => Boolean(browser?.hasActiveClient(id)),
+        notifyNavigate: (id, view, target) => Boolean(browser?.notifyNavigate(id, view, target))
+      }))
     } catch (cause) { return failure(cause) }
   })
   registerTool('fabric_gui_workspace', { ...metaFor('fabric_gui_workspace'), description: 'Get templates and list/read declarative Screen, configuration and HUD layouts; preview generated Fabric client files before save. Save requires expectedRevision and previewRevision. Unknown or externally modified Java stays read-only; display slots do not implement server containers.', inputSchema: guiRequestSchema }, async request => { try { return result(guiWorkspace(paths, request)) } catch (cause) { return failure(cause) } })
@@ -216,7 +272,23 @@ function buildServer(): McpServer {
   registerTool('modcrafting_transform', { ...metaFor('modcrafting_transform'), description: 'Apply, roll back or audit a licence-gated transform for one pack entry. L1 builds a separate resource/data overlay zip; L2 scaffolds a Fabric companion mixin project that targets the source class by string and never puts its jar on the compile classpath. L3 writes a bytecode patch plan and L4 writes a class/resource inventory: this release ships no bytecode engine and no decompiler, so neither modifies the source jar, and both report that plainly. L3/L4 require a modification-permitting licence plus consent=true for this call. A non-redistributable source still transforms locally, but the artifact is marked exportable=false and must not be shipped. The source jar is verified against the manifest hashes and never rewritten; outputs live under transforms/<transformId>/, every apply/refusal/rollback is appended to .modcrafting/transform-audit.jsonl, and rollback removes only artifacts this tool created (a companion project only with deleteProject=true).', inputSchema: transformActionRequestSchema }, async (request) => {
     try { return result({ ...await transformAction(request) }) } catch (cause) { return failure(cause) }
   })
-  registerTool('modcrafting_environment_status', { ...metaFor('modcrafting_environment_status'), description: 'Check project, Java, build-cache paths, disk space and resource compatibility without downloads. The JDK requirement follows the project target (17, 21 or 25, or newer). storage reports the cache root, why it was chosen and how much space each fixed drive has; a default Windows install should not keep multi-GB Gradle/Loom caches on the system drive. Reports the selected JDK source and candidates; a stale JAVA_HOME is not fatal when a suitable JDK can be discovered. Use modcrafting_toolchain to switch Java or move the cache without restarting Qoder. An empty folder is a new-project state, not a broken installation. Explain results in plain language; use modcrafting_open_workbench for browser opening.', inputSchema: z.object({ projectPath: z.string().optional() }) }, async ({ projectPath: value }) => { try { return result({ ...await runtime.environmentStatus(value), version: __PLUGIN_VERSION__, projectState: value ? inspectFabricProject(value).valid ? 'existing_project' : 'needs_project' : 'no_project_selected', observer: { bundled: Boolean(__OBSERVER__), version: __OBSERVER__?.version, protocol: __OBSERVER__?.protocol }, builder: runtime.studioInfo(), ...(browser ? { browserUrl: browser.url, browser: { available: true, opened: false } } : {}) }) } catch (cause) { return failure(cause) } })
+  registerTool('modcrafting_environment_status', { ...metaFor('modcrafting_environment_status'), description: 'Check project, Java, build-cache paths, disk space and resource compatibility without downloads. The JDK requirement follows the project target (17, 21 or 25, or newer). storage reports the cache root, why it was chosen and how much space each fixed drive has. Reports the selected JDK source and candidates; use modcrafting_toolchain to switch Java or move the cache without restarting the host. An empty folder is a new-project state, not a broken installation. Returns a ready-to-open browserUrl when the local workbench is running; use modcrafting_open_workbench to launch or navigate it.', inputSchema: z.object({ projectPath: z.string().optional(), sessionId: z.string().uuid().optional() }) }, async ({ projectPath: value, sessionId: requestedSession }) => {
+    try {
+      const env = await runtime.environmentStatus(value)
+      let browserUrl: string | undefined
+      if (browser) {
+        const sid = requestedSession || runtime.sessionIdForPath(value) || runtime.state().sessions?.find((row) => row.status !== 'ended')?.sessionId || runtime.createSession({ name: '可视化任务' }).sessionId
+        const url = new URL(browser.url)
+        const fragment = new URLSearchParams(url.hash.slice(1))
+        fragment.set('sessionId', sid)
+        fragment.set('backendId', runtime.backendId)
+        if (value) fragment.set('project', path.resolve(value))
+        url.hash = fragment.toString()
+        browserUrl = url.href
+      }
+      return result({ ...env, version: __PLUGIN_VERSION__, projectState: value ? inspectFabricProject(value).valid ? 'existing_project' : 'needs_project' : 'no_project_selected', observer: { bundled: Boolean(__OBSERVER__), version: __OBSERVER__?.version, protocol: __OBSERVER__?.protocol }, builder: runtime.studioInfo(), ...(browserUrl ? { browserUrl, browser: { available: true, opened: browser?.hasActiveClient() ?? false } } : {}) })
+    } catch (cause) { return failure(cause) }
+  })
   registerTool('modcrafting_targets', { ...metaFor('modcrafting_targets'), description: 'List which Minecraft versions and mod loaders this build can target, and how far each one has actually been verified. Check this before promising multi-version support: "declared" means the version exists upstream but the build toolchain is unproven, "build-only" means it compiles but has no game-test runtime yet, "supported" means both work. buildEvidence/buildState are the local proof: only "probed" means a real Gradle build succeeded, so a beta cell can be build-only upstream while buildState is still blocked. action=target resolves one loader+version pair into the exact mappings, Java level and resource folders that will be generated, which is what you need before writing version-specific code. Never guess a supported version list from memory.', inputSchema: z.object({ action: z.enum(['matrix', 'target']).default('matrix'), loader: z.enum(['fabric', 'neoforge', 'forge']).optional(), minecraft: z.string().min(1).optional() }).strict() }, async ({ action, loader, minecraft }) => {
     try {
       if (action === 'target') {
@@ -236,24 +308,40 @@ function buildServer(): McpServer {
   })
   registerTool('modcrafting_toolchain', { ...metaFor('modcrafting_toolchain'), description: 'Manage the JDK and the build-cache location used by Gradle. `write` validates that javaHome contains java and javac (17 or newer; the target decides the required level) and stores toolchain.json, so a stale host JAVA_HOME can be fixed without restarting Qoder. `clear` removes the stored JDK. Cache actions: `storage` reports the active cache root, its size and any old cache; `storage-write` sets an absolute cacheRoot (for example E:\\ModCrafting\\cache) immediately; `migrate` copies the current Gradle home to cacheRoot and switches to it while keeping the old directory; `clean` deletes only a plugin-marked inactive cache or the old data/cache. migrate and clean require confirm=true. Stop builds and Minecraft first. New installs already choose a non-system fixed drive automatically when the data directory is on a full system drive.', inputSchema: z.object({ action: z.enum(['read', 'scan', 'write', 'clear', 'storage', 'storage-write', 'migrate', 'clean']), javaHome: z.string().optional(), cacheRoot: z.string().optional(), confirm: z.boolean().optional(), projectPath: z.string().optional() }) }, async (request) => { try { return result(await runtime.toolchain(request)) } catch (cause) { return failure(cause) } })
   registerTool('modcrafting_prepare_assets', { ...metaFor('modcrafting_prepare_assets'), description: 'Prepare missing knowledge resources. Knowledge data is published per Minecraft version: pass projectPath so the project version is used, or minecraft to request one explicitly. When that version was never published the call says so and lists the versions that exist instead of substituting another version. Pass projectPath to store assets inside that workspace under .modcrafting/knowledge (recommended; travels with the project). Omit to use the backend data directory. Choose only the names needed; healthy resources are reused.', inputSchema: z.object({ names: z.array(z.enum(['minecraft-data', 'mc-wiki-zh', 'mc-wiki-zh-index', 'agent-knowledge'])).min(1).optional(), projectPath: z.string().optional(), minecraft: z.string().min(1).optional() }) }, async ({ names, projectPath, minecraft }) => { try { return result(await runtime.prepareAssets(names, projectPath, minecraft)) } catch (cause) { return failure(cause) } })
-  registerTool('minecraft_data_lookup', { ...metaFor('minecraft_data_lookup'), description: 'Look up standard Minecraft block, item, entity, enchantment, or recipe data before writing Fabric registration code. Knowledge data is published per Minecraft version, so projectPath is required: it selects the project\'s version and never silently answers from another version. If that version has no data yet the call reports KNOWLEDGE_VERSION_UNAVAILABLE with the versions that are available.', inputSchema: z.object({ kind: z.enum(['block', 'item', 'entity', 'enchantment', 'recipe']), query: z.string().min(1), projectPath: z.string().min(1) }) }, async ({ kind, query, projectPath }) => {
-    const project = inspectFabricProject(resolveProjectPath(projectPath))
-    return result(lookupMinecraftData(projectRuntimePaths(paths, projectPath), kind, query, { minecraft: project.minecraftVersion, allowFallback: false }))
+  registerTool('minecraft_data_lookup', { ...metaFor('minecraft_data_lookup'), description: 'Look up standard Minecraft block, item, entity, enchantment, or recipe data before writing registration code. Knowledge data is published per Minecraft version, so projectPath is required: it selects the project\'s version and never silently answers from another version. If that version has no data yet the call reports KNOWLEDGE_VERSION_UNAVAILABLE with the versions that are available.', inputSchema: z.object({ kind: z.enum(['block', 'item', 'entity', 'enchantment', 'recipe']), query: z.string().min(1), projectPath: z.string().min(1) }) }, async ({ kind, query, projectPath }) => {
+    try {
+      const project = inspectFabricProject(resolveProjectPath(projectPath))
+      return result(lookupMinecraftData(projectRuntimePaths(paths, projectPath), kind, query, { minecraft: project.minecraftVersion, allowFallback: false }))
+    } catch (cause) { return failure(cause) }
   })
-  registerTool('fabric_docs_search', { ...metaFor('fabric_docs_search'), description: 'Search downloaded Fabric documentation by keyword. Pass the projectPath used for preparation to search the project copy; otherwise the backend data directory is searched. When the docs are not downloaded it returns ASSET_NOT_READY and the exact modcrafting_prepare_assets call instead of an empty success; prepare the asset rather than guessing API signatures.', inputSchema: z.object({ query: z.string().min(1), limit: z.number().int().min(1).max(20).default(8), projectPath: z.string().optional() }) }, async ({ query, limit, projectPath }) => result(searchFabricDocs(projectRuntimePaths(paths, projectPath), query, limit)))
-  registerTool('mc_wiki_search', { ...metaFor('mc_wiki_search'), description: 'Search the downloaded Chinese Minecraft knowledge index. Pass the projectPath used for preparation to search the project copy; otherwise the backend data directory is searched.', inputSchema: z.object({ query: z.string().min(1), limit: z.number().int().min(1).max(20).default(8), projectPath: z.string().optional() }) }, async ({ query, limit, projectPath }) => result(searchWiki(projectRuntimePaths(paths, projectPath), query, limit)))
+  registerTool('fabric_docs_search', { ...metaFor('fabric_docs_search'), description: 'Search downloaded Fabric documentation by keyword. Pass the projectPath used for preparation to search the project copy; otherwise the backend data directory is searched. When the docs are not downloaded it returns ASSET_NOT_READY and the exact modcrafting_prepare_assets call instead of an empty success; prepare the asset rather than guessing API signatures.', inputSchema: z.object({ query: z.string().min(1), limit: z.number().int().min(1).max(20).default(8), projectPath: z.string().optional() }) }, async ({ query, limit, projectPath }) => { try { return result(searchFabricDocs(projectRuntimePaths(paths, projectPath), query, limit)) } catch (cause) { return failure(cause) } })
+  registerTool('mc_wiki_search', { ...metaFor('mc_wiki_search'), description: 'Search the downloaded Chinese Minecraft knowledge index. Pass the projectPath used for preparation to search the project copy; otherwise the backend data directory is searched.', inputSchema: z.object({ query: z.string().min(1), limit: z.number().int().min(1).max(20).default(8), projectPath: z.string().optional() }) }, async ({ query, limit, projectPath }) => { try { return result(searchWiki(projectRuntimePaths(paths, projectPath), query, limit)) } catch (cause) { return failure(cause) } })
   registerTool('fabric_project_inspect', { ...metaFor('fabric_project_inspect'), description: 'Inspect a Fabric, NeoForge or Forge project without modifying it. The loader is read from the platform metadata (fabric.mod.json, neoforge.mods.toml or mods.toml) and reported with the declared Minecraft version.', inputSchema: z.object({ projectPath: z.string().min(1) }) }, async ({ projectPath: value }) => { try { return result({ ok: true, project: inspectFabricProject(resolveProjectPath(value)) }) } catch (cause) { return failure(cause) } })
-  registerTool('fabric_project_scaffold', { ...metaFor('fabric_project_scaffold'), description: 'Create an empty project for any supported target: pass loader (fabric default, neoforge, forge) and minecraft (e.g. 1.20.1, 1.21.4); both default to the pinned Fabric target. Check modcrafting_targets first — the target decides metadata file, resource layout, Java level and build toolchain, and a target whose platform is not implemented is refused with the reason instead of producing a project that cannot build. NeoForge projects get neoforge.mods.toml + ModDevGradle; Forge projects get mods.toml + ForgeGradle. The destination must not already contain files; the first build may download Gradle and dependencies.', inputSchema: z.object({ projectPath: z.string().min(1), modId: z.string().min(2), modName: z.string().min(1), loader: z.enum(['fabric', 'neoforge', 'forge']).optional(), minecraft: z.string().min(1).optional() }) }, async ({ projectPath: value, modId, modName, loader, minecraft }) => { try { return result({ ok: true, project: await materializeProject({ projectPath: value, modId, modName, target: resolveTarget(loader ?? 'fabric', minecraft?.trim() || FABRIC_TARGET.minecraft), wrapper: __PROJECT_WRAPPER__ }) }) } catch (cause) { return failure(cause) } })
+  registerTool('fabric_project_scaffold', { ...metaFor('fabric_project_scaffold'), description: 'Create a project for any supported target: pass loader (fabric default, neoforge, forge) and minecraft (e.g. 1.20.1, 1.21.4); both default to the pinned Fabric target. Pass sessionId so the open visual workbench immediately binds and unlocks all project panels via live SSE.', inputSchema: z.object({ projectPath: z.string().min(1), modId: z.string().min(2), modName: z.string().min(1), loader: z.enum(['fabric', 'neoforge', 'forge']).optional(), minecraft: z.string().min(1).optional(), sessionId: z.string().uuid().optional() }) }, async ({ projectPath: value, modId, modName, loader, minecraft, sessionId }) => {
+    try {
+      const project = await materializeProject({ projectPath: value, modId, modName, target: resolveTarget(loader ?? 'fabric', minecraft?.trim() || FABRIC_TARGET.minecraft), wrapper: __PROJECT_WRAPPER__ })
+      const bindSessionId = sessionId || runtime.state().sessions?.find((row) => row.status !== 'ended' && !row.projectPath)?.sessionId
+      if (bindSessionId) {
+        try {
+          runtime.resumeSession(bindSessionId)
+          runtime.updateSession(bindSessionId, { projectPath: project.path, phase: '工程已创建' })
+        } catch { /* another session may own this path; non-fatal */ }
+      }
+      return result({ ok: true, project })
+    } catch (cause) { return failure(cause) }
+  })
   registerTool('fabric_validate', { ...metaFor('fabric_validate'), description: 'Validate the declared platform metadata (fabric.mod.json, neoforge.mods.toml or mods.toml), the Gradle Wrapper, the project Minecraft version and its resources. Checks item model definitions in assets/<modid>/items (missing definitions render purple-black), model parents, textures, blockstates, lang JSON, recipe directory and Fabric mixin configs. Returns diagnostics with file paths and error/warning levels.', inputSchema: z.object({ projectPath: z.string().min(1) }) }, async ({ projectPath: value }) => { try { return result(validateFabricProject(resolveProjectPath(value))) } catch (cause) { return failure(cause) } })
   registerTool('fabric_build_start', { ...metaFor('fabric_build_start'), description: 'Start one project build asynchronously. Builds for the same project run in order. The JDK level the project target requires (17, 21 or 25, or newer) and gradlew.bat are checked before a job is created, so an unusable toolchain returns ENVIRONMENT_UNAVAILABLE immediately instead of a job that fails later. For the in-game iteration loop prefer task="classes" (compiles sources and resources that runClient uses); task="build" also remaps the release jar and is required before release or export. Pass waitMs (for example 20000) to wait server-side for the job to settle instead of polling in separate turns; a local BUILD SUCCESS on a declared target is not publishing evidence. Required: task sessionId.', inputSchema: z.object({ sessionId: z.string().uuid(), projectPath: z.string().min(1), task: z.string().regex(/^[A-Za-z][A-Za-z0-9:.-]*$/).default('build'), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, projectPath: value, task, waitMs }) => { try { const started = runtime.startBuild(value, task, sessionId); if (!waitMs) return result(started); const job = await runtime.waitForJob(started.jobId, sessionId, waitMs); return result({ ...started, job: compactJob(job) }) } catch (cause) { return failure(cause) } })
-  registerTool('fabric_job_status', { ...metaFor('fabric_job_status'), description: 'Read a job owned by this task session, or wait for it. Pass waitMs (for example 20000) to block server-side until the job settles or the deadline passes; this avoids a model turn per poll. Output is tailed; use minecraft_log_read for the full log.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, jobId, waitMs }) => result(compactJob(waitMs ? await runtime.waitForJob(jobId, sessionId, waitMs) : runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>))
+  registerTool('fabric_job_status', { ...metaFor('fabric_job_status'), description: 'Read a job owned by this task session, or wait for it. Pass waitMs (for example 20000) to block server-side until the job settles or the deadline passes; this avoids a model turn per poll. Output is tailed; use minecraft_log_read for the full log.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, jobId, waitMs }) => { try { return result(compactJob(waitMs ? await runtime.waitForJob(jobId, sessionId, waitMs) : runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_log_read', { ...metaFor('minecraft_log_read'), description: 'Read a page of a job-owned log without returning the whole crash report or Gradle output.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), offset: z.number().int().min(0).optional(), limit: z.number().int().min(1).max(500).optional() }).strict() }, async ({ sessionId, jobId, offset, limit }) => {
-    const value = runtime.jobStatus(jobId, sessionId) as Record<string, unknown>
-    const output = Array.isArray(value.output) ? value.output as unknown[] : []
-    const start = Math.min(offset ?? 0, output.length), count = limit ?? 200
-    return result({ ...value, output: output.slice(start, start + count), offset: start, total: output.length, hasMore: start + count < output.length })
+    try {
+      const value = runtime.jobStatus(jobId, sessionId) as Record<string, unknown>
+      const output = Array.isArray(value.output) ? value.output as unknown[] : []
+      const start = Math.min(offset ?? 0, output.length), count = limit ?? 200
+      return result({ ...value, output: output.slice(start, start + count), offset: start, total: output.length, hasMore: start + count < output.length })
+    } catch (cause) { return failure(cause) }
   })
-  registerTool('fabric_job_stop', { ...metaFor('fabric_job_stop'), description: 'Stop only a long-running job owned by this task session.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1) }) }, async ({ sessionId, jobId }) => result(runtime.stopJob(jobId, sessionId)))
+  registerTool('fabric_job_stop', { ...metaFor('fabric_job_stop'), description: 'Stop only a long-running job owned by this task session.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1) }) }, async ({ sessionId, jobId }) => { try { return result(runtime.stopJob(jobId, sessionId)) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_run_client', { ...metaFor('minecraft_run_client'), description: 'Start Minecraft in this task session and return a preparation job. Wait for canRunTests=true before testing. The project target must have an Observer runtime (currently fabric@1.21.4); the target JDK, gradlew.bat and the bundled Observer are checked before launch, and an unsupported target or missing toolchain returns TARGET_RUNTIME_UNAVAILABLE, CAPABILITY_UNAVAILABLE or ENVIRONMENT_UNAVAILABLE immediately. The profile is snapshotted at launch.', inputSchema: z.object({ sessionId: z.string().uuid(), projectPath: z.string().min(1), gameDirectory: z.string().optional(), profile: testProfileSchema.optional() }) }, async ({ sessionId, projectPath: value, gameDirectory, profile }) => { try { return result(runtime.runClient(value, gameDirectory, sessionId, profile)) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_runtime_status', { ...metaFor('minecraft_runtime_status'), description: 'Read this session’s Minecraft preparation stage, blockers, bridge readiness, and canRunTests flag. Pass waitMs (for example 20000) to block until canRunTests, preparation fails, or the game exits; use brief=true while waiting to return only phase, readiness, screen name and message. Job output is tailed; use minecraft_log_read for the full log.', inputSchema: z.object({ sessionId: z.string().uuid(), instanceId: z.string().optional(), waitMs: z.number().int().min(0).max(120_000).optional(), brief: z.boolean().optional() }) }, async ({ sessionId, instanceId, waitMs, brief }) => { try { const value = waitMs ? await runtime.waitForRuntime(instanceId, sessionId, waitMs) : await runtime.runtimeStatus(instanceId, sessionId); const shaped = compactStatus(value as unknown as Record<string, unknown>); return result(brief ? briefStatus(shaped) : shaped) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_stop_client', { ...metaFor('minecraft_stop_client'), description: 'Stop the selected client only if it belongs to this task session.', inputSchema: z.object({ sessionId: z.string().uuid(), instanceId: z.string().optional() }) }, async ({ sessionId, instanceId }) => { try { return result(runtime.stopClient(instanceId, sessionId)) } catch (cause) { return failure(cause) } })
@@ -311,7 +399,7 @@ function buildServer(): McpServer {
       return error('Minecraft instance or Observer is unavailable', { code: 'ENVIRONMENT_UNAVAILABLE', verdict: 'INCONCLUSIVE' })
     }
   })
-  registerTool('minecraft_test_status', { ...metaFor('minecraft_test_status'), description: 'Read a deterministic Minecraft test job and report owned by this session. Pass waitMs (for example 20000) to wait server-side for the verdict instead of polling from the model.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, jobId, waitMs }) => result(compactJob(waitMs ? await runtime.waitForJob(jobId, sessionId, waitMs) : runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>))
+  registerTool('minecraft_test_status', { ...metaFor('minecraft_test_status'), description: 'Read a deterministic Minecraft test job and report owned by this session. Pass waitMs (for example 20000) to wait server-side for the verdict instead of polling from the model.', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, jobId, waitMs }) => { try { return result(compactJob(waitMs ? await runtime.waitForJob(jobId, sessionId, waitMs) : runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_test_batch', { ...metaFor('minecraft_test_batch'), description: `Run 1-${MAX_BATCH_TESTS} independent deterministic game tests in one call and return one compact verdict table. mode="auto" (default) uses the session’s running client, or the headless GameTest lane when every spec is server-verifiable. Live tests run sequentially in the same test world; headless tests all run in one Gradle runGameTest JVM, so only the first run pays the compile/remap cost. Every spec must pass the same evidence precheck as minecraft_test_start. Default waits are 60s live and 120s headless; pass waitMs=0 to return immediately, or continue with minecraft_test_status when the job is still running. Full per-spec acceptance reports are written to reportPath.`, inputSchema: z.object({ sessionId: z.string().uuid(), specs: z.array(gameTestSpecSchema).min(1).max(MAX_BATCH_TESTS), instanceId: z.string().optional(), mode: z.enum(['auto', 'live', 'headless']).default('auto'), projectPath: z.string().min(1).optional(), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, specs, instanceId, mode, projectPath, waitMs }) => {
     const headlessLane = mode === 'headless' || (mode === 'auto' && !runtime.hasLiveInstance(instanceId, sessionId))
     for (const [index, spec] of specs.entries()) {
@@ -395,8 +483,8 @@ function buildServer(): McpServer {
   })
   // MCP Apps cards. Read-only: the host pushes structuredContent, the widget never calls back.
   // Non-WorkBuddy hosts simply ignore resources, so this stays additive for Codex/Claude/Qoder.
-  const cardTitles: Record<UiPreset, string> = { session: '任务状态', project: '工程状态', media: '素材预览' }
-  for (const preset of ['session', 'project', 'media'] as const) {
+  const cardTitles: Record<UiPreset, string> = { session: '任务状态', project: '工程状态', media: '素材预览', workbench: '可视化工作台' }
+  for (const preset of ['session', 'project', 'media', 'workbench'] as const) {
     server.registerResource(`modcrafting-${preset}-card`, uriOf(preset), {
       title: `ModCrafting ${cardTitles[preset]}`,
       description: 'Read-only inline card for ModCrafting tool results. Rendering data is pushed by the host; the card never calls the server.',

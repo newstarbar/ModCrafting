@@ -77,7 +77,7 @@ export function metaFor(name: string): { title: string; annotations: ToolAnnotat
 /** `--text=digest` keeps model-facing text small while sending the full value as structuredContent. */
 const digestMode = process.argv.includes('--text=digest')
 const TEXT_LIMIT = 3000
-const KEEP_VERBATIM = new Set(['ok', 'code', 'error', 'verdict', 'sessionId', 'jobId', 'instanceId', 'reportPath', 'paths', 'remediation', 'nextSteps', 'contractVersion', 'version', 'revision', 'previewRevision', 'expectedRevision'])
+const KEEP_VERBATIM = new Set(['ok', 'code', 'error', 'verdict', 'sessionId', 'jobId', 'instanceId', 'reportPath', 'paths', 'remediation', 'nextSteps', 'contractVersion', 'version', 'revision', 'previewRevision', 'expectedRevision', 'browserUrl'])
 
 function digest(value: unknown, depth = 0): unknown {
   if (depth > 3) return '…'

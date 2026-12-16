@@ -68,6 +68,7 @@ npx -y github:newstarbar/ModCrafting#release install --auto --json
 | Pi | `pi` | `~\.pi\agent\mcp.json` | `~\.pi\agent\skills/` | 已验证 |
 | ZCode | `zcode` | `~\.zcode\cli\config.json` | `~\.zcode\skills/`、`~\.agents\skills/` | 已验证 |
 | DeepSeek Harness (dsh) | `dsh` | 官方命令 | — | 官方命令 |
+| Antigravity | `antigravity` | `~\.gemini\antigravity\mcp_config.json` | `~\.agents\skills/`、`~\.gemini\antigravity\skills/` | 已验证 |
 | 其它 MCP 客户端 | `generic` | `--config-path` 指定 | — | 按文档核对 |
 <!-- install-hosts:end -->
 

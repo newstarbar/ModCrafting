@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { CoreEnvironmentStatus, FabricProject, GameRuntimeStatus, JobSnapshot, BridgeResult, TaskSession } from '../../modcrafting-core/src/contracts.ts'
 import { DEFAULT_TEST_PROFILE, gameTestTemplate, type TestProfile } from '../../modcrafting-core/src/domain.ts'
 import { isPanelId, type PanelId } from '../../modcrafting-core/src/panels.ts'
-import { action, request, state, initialProject, initialView, currentSession, selectSession, type BrowserState } from './client.ts'
+import { action, request, state, initialProject, initialView, hasExplicitInitialView, currentSession, selectSession, subscribeEvents, type BrowserState } from './client.ts'
 import { IconFolder, IconWrench, IconGamepad, IconPlay, IconSquare as IconStop } from './Icon.tsx'
 import { RecipeEditor } from './RecipeEditor.tsx'
 import { ContentEditor } from './ContentEditor.tsx'
@@ -62,6 +62,8 @@ export function App() {
   const [notice, setNotice] = useState('')
   const [followAgent, setFollowAgent] = useState(() => sessionStorage.getItem(`modcrafting-follow:${currentSession()}`) !== 'false')
   const [activeModule, setActiveModule] = useState<PanelId>(() => (isPanelId(initialView) ? initialView : 'overview'))
+  const lastOpenedPath = useRef('')
+  const prevSessionId = useRef(sessionId)
 
   const currentTask = runtime.sessions?.find(value => value.sessionId === sessionId)
   const sessionJobs = runtime.jobs.filter(value => value.sessionId === sessionId || !value.sessionId)
@@ -75,27 +77,113 @@ export function App() {
     const session = value.sessions?.find(row => row.sessionId === sessionId)
     if (followAgent && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) setActiveModule(session.recommendedModules[0])
   }
+
+  // Primary real-time transport: SSE event stream with graceful 15s fallback sync.
   useEffect(() => {
     let active = true, busy = false
-    const poll = async () => { if (busy) return; busy = true; try { const value = await state(); if (!active) return; setRuntime(value); setConnection('工作台已连接'); const session = value.sessions?.find(row => row.sessionId === sessionId); if (followAgent && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) setActiveModule(session.recommendedModules[0]); setInstanceId(current => current && value.instances.some(row => row.instanceId === current) ? current : value.instances.at(-1)?.instanceId || '') } catch (cause) { if (active) setConnection(`连接中断：${String(cause)}`) } finally { busy = false } }
-    void poll(); const timer = setInterval(poll, 1800)
-    return () => { active = false; clearInterval(timer) }
+    const syncState = async () => {
+      if (busy) return
+      busy = true
+      try {
+        const value = await state()
+        if (!active) return
+        setRuntime(value)
+        setConnection('工作台已连接')
+        const session = value.sessions?.find(row => row.sessionId === sessionId)
+        if (followAgent && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) setActiveModule(session.recommendedModules[0])
+        setInstanceId(current => current && value.instances.some(row => row.instanceId === current) ? current : value.instances.at(-1)?.instanceId || '')
+      } catch (cause) {
+        if (active) setConnection(`连接中断：${String(cause)}`)
+      } finally { busy = false }
+    }
+    void syncState()
+    const unsubscribe = subscribeEvents(sessionId, {
+      onConnected: () => { if (active) { setConnection('工作台已连接'); void syncState() } },
+      onDisconnected: (reason) => { if (active) setConnection(reason) },
+      onReconnectedSession: (nextId) => { if (active) setSessionId(nextId) },
+      onSessionUpdated: (updated) => {
+        if (!active) return
+        setRuntime((prev) => {
+          const list = prev.sessions ?? []
+          const exists = list.some((row) => row.sessionId === updated.sessionId)
+          return { ...prev, sessions: exists ? list.map((row) => row.sessionId === updated.sessionId ? updated : row) : [updated, ...list] }
+        })
+        if (updated.sessionId === sessionId && followAgent && updated.recommendedModules[0] && isPanelId(updated.recommendedModules[0])) {
+          setActiveModule(updated.recommendedModules[0])
+        }
+      },
+      onActivity: (entry) => {
+        if (!active) return
+        setRuntime((prev) => ({ ...prev, events: [...(prev.events ?? []).slice(-99), entry] }))
+      },
+      onJobLog: ({ jobId, chunk }) => {
+        if (!active) return
+        setRuntime((prev) => ({
+          ...prev,
+          jobs: prev.jobs.map((job) => job.id === jobId ? { ...job, output: [...job.output.slice(-299), chunk] } : job)
+        }))
+      },
+      onJobStatus: (job) => {
+        if (!active) return
+        setRuntime((prev) => ({
+          ...prev,
+          jobs: prev.jobs.some((row) => row.id === job.id)
+            ? prev.jobs.map((row) => row.id === job.id ? job : row)
+            : [...prev.jobs, job]
+        }))
+      },
+      onFsChanged: ({ revisions }) => {
+        if (!active) return
+        if (revisions) setRuntime((prev) => ({ ...prev, revisions }))
+        // If a project folder was just scaffolded by the AI, re-inspect automatically so all panels unlock.
+        if (currentTask?.projectPath && (!project || !project.valid)) {
+          void open(currentTask.projectPath).catch(() => {})
+        }
+      },
+      onNavigate: ({ view, projectPath: nextPath }) => {
+        if (!active) return
+        if (isPanelId(view)) setActiveModule(view)
+        if (nextPath) {
+          setPath(nextPath)
+          sessionStorage.setItem('modcrafting-view-project', nextPath)
+          void open(nextPath).catch(() => {})
+        }
+      },
+      onFeedbackAdded: () => { void syncState() },
+      onFeedbackAcknowledged: () => { void syncState() }
+    })
+    const fallbackTimer = setInterval(() => { void syncState() }, 15_000)
+    return () => { active = false; unsubscribe(); clearInterval(fallbackTimer) }
   }, [sessionId, followAgent])
 
+  // Only reset UI state when switching to a DIFFERENT session; preserve #view deep-link on initial mount.
   useEffect(() => {
+    const switched = prevSessionId.current !== sessionId
+    prevSessionId.current = sessionId
+    if (!switched) return
+    lastOpenedPath.current = ''
     setProject(undefined); setEnvironment(undefined); setGame(undefined); setSnapshot(undefined); setImage(''); setReport(undefined); setInstanceId('')
     const session = runtime.sessions?.find(value => value.sessionId === sessionId)
     if (session?.projectPath) { setPath(session.projectPath); sessionStorage.setItem('modcrafting-view-project', session.projectPath) }
     const recommended = session?.recommendedModules[0]
-    setActiveModule(session?.status === 'ended' ? 'reports' : (recommended && isPanelId(recommended) ? recommended : 'overview'))
+    setActiveModule(session?.status === 'ended' ? 'reports' : (recommended && isPanelId(recommended) ? recommended : (hasExplicitInitialView && isPanelId(initialView) ? initialView : 'overview')))
     setFollowAgent(sessionStorage.getItem(`modcrafting-follow:${sessionId}`) !== 'false')
     if (session?.projectPath && session.status !== 'ended') void loadProfile(session.projectPath)
   }, [sessionId])
 
+  // Auto-bind and auto-open whenever the AI assigns or scaffolds a project on the active session.
   useEffect(() => {
-    if (!currentTask?.projectPath) return
-    setPath(currentTask.projectPath); sessionStorage.setItem('modcrafting-view-project', currentTask.projectPath)
-    if (currentTask.status !== 'ended' && project?.path !== currentTask.projectPath) void loadProfile(currentTask.projectPath)
+    const target = currentTask?.projectPath || path.trim()
+    if (!target || !currentTask || currentTask.status === 'ended') return
+    if (currentTask.projectPath && currentTask.projectPath !== path) {
+      setPath(currentTask.projectPath)
+      sessionStorage.setItem('modcrafting-view-project', currentTask.projectPath)
+    }
+    const sameOpened = lastOpenedPath.current.toLowerCase() === target.toLowerCase() && project?.valid
+    if (!sameOpened) {
+      lastOpenedPath.current = target
+      void run('打开工程', () => open(target))
+    }
   }, [currentTask?.sessionId, currentTask?.projectPath, currentTask?.status])
 
   useEffect(() => {
@@ -121,7 +209,6 @@ export function App() {
     const value = await action<{ profile: TestProfile }>({ operation: 'profile_read', ...(projectPath ? { projectPath } : {}) })
     setProfile(value.profile)
   }
-  useEffect(() => { if (path.trim() && currentTask && currentTask.status !== 'ended') void run('恢复工程', open) }, [currentTask?.sessionId, currentTask?.status])
 
   async function switchSession(next: string) {
     if (!next || next === sessionId) return

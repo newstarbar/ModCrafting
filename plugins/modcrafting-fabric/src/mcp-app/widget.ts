@@ -1,9 +1,6 @@
 /**
- * Read-only card renderers. Rules baked in here:
- *  - No fetch, no polling, no reverse tool calls: the host pushes a new structuredContent each
- *    time the model calls the associated tool.
- *  - Everything is escaped; nothing is injected as HTML from tool output.
- *  - Long lists are clipped with a "共 N 条" note instead of virtual scrolling.
+ * Read-only inline card renderers for MCP Apps hosts.
+ * Everything is escaped; nothing is injected as raw HTML from tool output.
  */
 import type { Payload } from './bridge.ts'
 
@@ -30,7 +27,27 @@ function clip<T>(items: T[], limit = 8) {
   return { shown: items.slice(0, limit), note: `共 ${items.length} 条，已显示前 ${limit} 条` }
 }
 
-function renderSession(value: Payload) {
+function normalizePngDataUrl(candidate: unknown): string {
+  if (typeof candidate !== 'string' || !candidate.trim()) return ''
+  const cleaned = candidate.trim()
+  if (/^data:image\/png;base64,[A-Za-z0-9+/=\s]+$/.test(cleaned)) return cleaned
+  if (/^[A-Za-z0-9+/=\s]{32,}$/.test(cleaned)) return `data:image/png;base64,${cleaned.replace(/\s+/g, '')}`
+  return ''
+}
+
+function formatWarning(item: unknown): string {
+  if (typeof item === 'string') return item
+  if (item && typeof item === 'object') {
+    const rec = item as Payload
+    const code = typeof rec.code === 'string' ? `[${rec.code}] ` : ''
+    const message = typeof rec.message === 'string' ? rec.message : JSON.stringify(rec)
+    const fix = typeof rec.fix === 'string' && rec.fix ? `（建议：${rec.fix}）` : ''
+    return `${code}${message}${fix}`
+  }
+  return String(item)
+}
+
+export function renderSession(value: Payload): string {
   const session = (value.session ?? {}) as Payload
   const job = (value.job ?? {}) as Payload
   const result = (value.result ?? job.result ?? {}) as Payload
@@ -62,10 +79,10 @@ function renderSession(value: Payload) {
     : ''
 
   const report = result.reportPath ?? value.reportPath
-  return `${head}${rows}${badge}${codeRow}${evidenceList}${log}${report ? `<div class="notice">报告：<code>${text(report)}</code></div>` : ''}<div class="notice">只读卡片；编辑请打开工作台。</div>`
+  return `${head}${rows}${badge}${codeRow}${evidenceList}${log}${report ? `<div class="notice">报告：<code>${text(report)}</code></div>` : ''}<div class="notice">只读卡片；完整可视化编辑请使用浏览器工作台。</div>`
 }
 
-function renderProject(value: Payload) {
+export function renderProject(value: Payload): string {
   const project = (value.project ?? {}) as Payload
   const java = (value.java ?? {}) as Payload
   const target = (value.target ?? {}) as Payload
@@ -89,29 +106,60 @@ function renderProject(value: Payload) {
     ? `<table><thead><tr><th>级别</th><th>路径</th><th>说明</th></tr></thead><tbody>${clipped.shown.map((item) => `<tr><td class="${item.level === 'error' ? 'fail' : 'unknown'}">${text(item.level)}</td><td><code>${text(item.path)}</code></td><td>${text(item.message)}</td></tr>`).join('')}</tbody></table>${clipped.note ? `<div class="notice">${escapeHtml(clipped.note)}</div>` : ''}`
     : ''
   const remedies = remediation.length ? `<ul>${remediation.slice(0, 4).map((line) => `<li>${text(line)}</li>`).join('')}</ul>` : ''
-  return `${head}${rows}${assetList}${diagnosticList}${remedies}<div class="notice">只读卡片；完整检查请让助手运行 fabric_validate。</div>`
+  return `${head}${rows}${assetList}${diagnosticList}${remedies}<div class="notice">只读卡片；完整实时诊断请查看浏览器工作台。</div>`
 }
 
-function renderMedia(value: Payload) {
+export function renderMedia(value: Payload): string {
   const data = (value.data ?? {}) as Payload
+  const doc = (value.document ?? {}) as Payload
   const target = (value.target ?? {}) as Payload
+  const pixels = (value.pixels ?? {}) as Payload
   const warnings = Array.isArray(value.warnings) ? value.warnings as unknown[] : []
-  const source = typeof value.image === 'string' ? value.image : typeof data.image === 'string' ? data.image : ''
-  const image = /^data:image\/png;base64,[A-Za-z0-9+/=\s]+$/.test(source) ? `<img alt="预览" src="${source}">` : ''
-  const head = `<h1>素材预览</h1><div class="sub">${text(target.textureId ?? data.path ?? value.candidateId)}</div>`
+
+  const source = normalizePngDataUrl(value.image)
+    || normalizePngDataUrl(doc.image)
+    || normalizePngDataUrl(data.image)
+    || normalizePngDataUrl(data.base64)
+  const image = source ? `<img alt="预览" src="${source}">` : ''
+
+  const width = data.width ?? doc.width ?? pixels.width ?? value.width
+  const height = data.height ?? doc.height ?? pixels.height ?? value.height
+  const subject = value.textureId ?? target.textureId ?? doc.id ?? value.buildId ?? data.path ?? value.candidateId
+  const filePath = value.filePath ?? doc.path ?? data.path ?? value.path
+  const revision = value.revision ?? doc.revision
+
+  const head = `<h1>素材预览</h1><div class="sub">${text(subject)}</div>`
   const rows = [
-    row('候选', value.candidateId ?? target.textureId),
-    row('尺寸', data.width && data.height ? `${data.width}×${data.height}` : value.width && value.height ? `${value.width}×${value.height}` : undefined),
-    row('文件', data.path ?? value.path),
-    row('已保存', value.revision === undefined ? undefined : value.saved === false ? '否' : '是')
+    row('对象', value.candidateId ?? value.textureId ?? target.textureId ?? doc.id ?? value.buildId),
+    row('尺寸', width && height ? `${width}×${height}` : undefined),
+    row('文件', filePath),
+    row('已保存', revision === undefined ? undefined : value.saved === false ? '否' : '是')
   ].join('')
-  const warn = warnings.length ? `<ul>${warnings.slice(0, 5).map((line) => `<li>${text(line)}</li>`).join('')}</ul>` : ''
-  const missing = image ? '' : '<div class="notice">这张工具结果没有内嵌 PNG（默认只返回路径）。需要看图时用 inline=true 重试。</div>'
+  const warn = warnings.length ? `<ul>${warnings.slice(0, 5).map((line) => `<li>${escapeHtml(formatWarning(line))}</li>`).join('')}</ul>` : ''
+  const missing = image ? '' : '<div class="notice">这张工具结果没有内嵌 PNG（截图默认只返回路径；需要看图时传 inline=true）。</div>'
   return `${head}${rows}${image}${warn}${missing}`
 }
 
+export function renderWorkbench(value: Payload): string {
+  const url = typeof value.browserUrl === 'string' && /^http:\/\/127\.0\.0\.1:\d+\//.test(value.browserUrl) ? value.browserUrl : ''
+  const head = `<h1>ModCrafting 可视化工作台</h1><div class="sub">${text(value.workspaceKind ?? value.mode)}</div>`
+  const statusText = value.ok === false ? '未启用' : value.reusedTab ? '已复用已打开标签页' : value.opened ? '已拉起浏览器' : '链接已就绪'
+  const rows = [
+    row('状态', statusText),
+    row('模式', value.mode),
+    row('说明', value.message)
+  ].join('')
+  const link = url ? `<div class="notice">本地地址：<code>${escapeHtml(url)}</code></div>` : ''
+  return `${head}${rows}${link}`
+}
+
+export function renderHtml(preset: string | undefined, value: Payload): string {
+  if (preset === 'project') return renderProject(value)
+  if (preset === 'media') return renderMedia(value)
+  if (preset === 'workbench') return renderWorkbench(value)
+  return renderSession(value)
+}
+
 export function render(value: Payload) {
-  const preset = document.body.dataset.preset
-  const html = preset === 'project' ? renderProject(value) : preset === 'media' ? renderMedia(value) : renderSession(value)
-  root().innerHTML = html
+  root().innerHTML = renderHtml(document.body.dataset.preset, value)
 }

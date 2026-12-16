@@ -115,12 +115,12 @@ await session({ MODCRAFTING_DATA: data, PATH: fixtures, JAVA_HOME: path.join(sco
   assert.deepEqual(tools.filter((tool) => tool.annotations.destructiveHint).map((tool) => tool.name).sort(), ['fabric_job_stop', 'minecraft_build_studio', 'minecraft_command', 'minecraft_stop_client', 'minecraft_test_batch', 'minecraft_test_start', 'modcrafting_transform'])
   // Inline cards: exactly the tools that render well as a read-only card declare a ui:// resource.
   assert.deepEqual(tools.filter((tool) => tool._meta?.ui?.resourceUri).map((tool) => tool.name).sort(), [
-    'fabric_gui_texture_workspace', 'fabric_job_status', 'fabric_project_inspect', 'fabric_texture_workspace',
-    'fabric_validate', 'minecraft_runtime_status', 'minecraft_screenshot', 'minecraft_test_status',
-    'modcrafting_environment_status', 'modcrafting_session'
+    'fabric_build_workspace', 'fabric_gui_texture_workspace', 'fabric_job_status', 'fabric_project_inspect',
+    'fabric_texture_workspace', 'fabric_validate', 'minecraft_runtime_status', 'minecraft_screenshot',
+    'minecraft_test_status', 'modcrafting_environment_status', 'modcrafting_open_workbench', 'modcrafting_session'
   ])
   const { resources } = await bounded(client.listResources(), 'resources/list')
-  assert.equal(resources.length, 3, 'exactly three UI cards are expected')
+  assert.equal(resources.length, 4, 'exactly four UI cards are expected')
   for (const resource of resources) {
     assert.match(resource.uri, /^ui:\/\/modcrafting\/[a-z]+\.html$/)
     assert.equal(resource.mimeType, 'text/html;profile=mcp-app')
@@ -279,6 +279,6 @@ await session({ MODCRAFTING_DATA: path.join(scope, 'digest') }, async (client) =
   assert.notEqual(broken.code, 0, 'an unreadable plan must not look like a completed run')
 }
 
-const summary = { ok: true, node: process.version, toolCount, protocol: ['initialize', 'notifications/initialized', 'tools/list', 'tools/call'], isolatedModules: true, missingJavaDiagnosed: true, toolAnnotations: toolCount, uiCards: 3, digest: true, webOnlyBootstrap: true, plan: 'PASS', realGame: 'not run', scope }
+const summary = { ok: true, node: process.version, toolCount, protocol: ['initialize', 'notifications/initialized', 'tools/list', 'tools/call'], isolatedModules: true, missingJavaDiagnosed: true, toolAnnotations: toolCount, uiCards: 4, digest: true, webOnlyBootstrap: true, plan: 'PASS', realGame: 'not run', scope }
 await writeFile(path.join(scope, 'summary.json'), JSON.stringify(summary, null, 2))
 console.log(JSON.stringify(summary))
