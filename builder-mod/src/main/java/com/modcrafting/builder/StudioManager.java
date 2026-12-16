@@ -369,6 +369,9 @@ public final class StudioManager {
                 meta.put("createdAt", Instant.now().toString());
                 StudioFiles.writeManifest(StudioFiles.manifest(undoDir), meta);
                 cancelReveal("new apply");
+                // Read the reveal blocks before anything is cleared: a structure
+                // the reveal cannot read must fail while the target is still intact.
+                List<RevealBlock> revealBlocks = revealOptions != null ? collectBlocks(selected.file(), targetPos) : List.of();
                 clearBox(targetWorld, targetPos, targetSize);
                 Map<String, Object> out = statusLocked();
                 Map<String, Object> applied = new LinkedHashMap<>();
@@ -379,7 +382,7 @@ public final class StudioManager {
                 applied.put("z", targetPos.getZ());
                 applied.put("cleared", scan.count);
                 if (revealOptions != null) {
-                    List<RevealBlock> blocks = collectBlocks(template, targetPos);
+                    List<RevealBlock> blocks = revealBlocks;
                     // The order comes from the file next to the structure, not from the
                     // HTTP body: the file is written by the compiler that produced the
                     // NBT, so it cannot describe a different structure. The body may
@@ -387,7 +390,10 @@ public final class StudioManager {
                     // send its own order without a new file.
                     Object orderValue = revealOptions.order() != null ? revealOptions.order() : StudioFiles.readReveal(selected.file()).get("order");
                     List<int[]> explicit = orderValue == null ? null : StudioReveal.parseOrder(orderValue);
-                    List<int[]> positions = blocks.stream().map(block -> new int[]{block.x, block.y, block.z}).toList();
+                    // reveal.json's order is relative to the structure, while the blocks
+                    // collected for placement carry absolute world positions: compare in
+                    // the file's own space so the compiler order is actually recognised.
+                    List<int[]> positions = blocks.stream().map(block -> new int[]{block.x - targetPos.getX(), block.y - targetPos.getY(), block.z - targetPos.getZ()}).toList();
                     // Report what actually ran, not what was merely present: a stale
                     // sidecar parses fine and then fails the position check.
                     boolean compiled = StudioReveal.accepts(positions, explicit);
@@ -595,17 +601,44 @@ public final class StudioManager {
     }
 
     /**
-     * The structure's non-air blocks with their final states, in file order. The
-     * placement transforms are identity (no rotation, no mirror), so a file
-     * position maps to the world by adding {@code targetPos}.
+     * The structure's non-air blocks with their final states, in file order, at
+     * absolute world positions. The placement transforms are identity (no rotation,
+     * no mirror), so a file position maps to the world by adding {@code targetPos}.
+     *
+     * <p>Read from the structure file rather than through
+     * {@link StructureTemplate#getInfosForBlock}: that accessor filters by block
+     * type (its block argument selects which infos come back), so there is no
+     * "all blocks" call and asking it for air returns nothing. The palette is
+     * parsed with {@link NbtHelper#toBlockState}, the same call the vanilla reader
+     * uses, so block-state properties (stair facing, door halves) and block-entity
+     * data survive.
      */
-    private List<RevealBlock> collectBlocks(StructureTemplate template, BlockPos targetPos) {
+    private List<RevealBlock> collectBlocks(Path structureFile, BlockPos targetPos) throws IOException {
+        NbtCompound root = StudioFiles.readNbt(structureFile);
+        RegistryEntryLookup<Block> lookup = server.getRegistryManager().getOrThrow(RegistryKeys.BLOCK);
+        NbtList palette = root.getList("palette", NbtElement.COMPOUND_TYPE);
+        // A multi-palette file stores "palettes" as a list of palette lists (the
+        // first variant is the one place() uses without a seeded random), so the
+        // element is a list, not a compound: read it with getList.
+        if (palette.isEmpty() && root.contains("palettes", NbtElement.LIST_TYPE)) {
+            NbtList palettes = root.getList("palettes", NbtElement.LIST_TYPE);
+            if (!palettes.isEmpty()) palette = palettes.getList(0);
+        }
+        if (palette.isEmpty()) throw fail("INVALID_STRUCTURE", "结构缺少调色板，无法逐步搭建。");
+        BlockState[] states = new BlockState[palette.size()];
+        for (int index = 0; index < palette.size(); index++) states[index] = NbtHelper.toBlockState(lookup, palette.getCompound(index));
+        NbtList entries = root.getList("blocks", NbtElement.COMPOUND_TYPE);
         List<RevealBlock> blocks = new ArrayList<>();
-        for (StructureTemplate.StructureBlockInfo info : template.getInfosForBlock(targetPos, placement(false), Blocks.AIR)) {
-            BlockState state = info.state();
-            if (state.isAir()) continue;
-            BlockPos pos = info.pos();
-            blocks.add(new RevealBlock(pos.getX(), pos.getY(), pos.getZ(), state, info.nbt()));
+        for (int index = 0; index < entries.size(); index++) {
+            NbtCompound entry = entries.getCompound(index);
+            int state = entry.getInt("state");
+            if (state < 0 || state >= states.length) continue;
+            BlockState blockState = states[state];
+            if (blockState.isAir()) continue;
+            NbtList pos = entry.getList("pos", NbtElement.INT_TYPE);
+            if (pos.size() != 3) continue;
+            NbtCompound nbt = entry.contains("nbt", NbtElement.COMPOUND_TYPE) ? entry.getCompound("nbt") : null;
+            blocks.add(new RevealBlock(targetPos.getX() + pos.getInt(0), targetPos.getY() + pos.getInt(1), targetPos.getZ() + pos.getInt(2), blockState, nbt));
         }
         return blocks;
     }

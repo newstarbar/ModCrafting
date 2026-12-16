@@ -9,5 +9,8 @@
   "hud.modcrafting_observer.manual_hint": "F9 交还 AI 控制 · 浏览器/MCP 也可交还",
   "hud.modcrafting_observer.toggle_off": "AI 控制尚未启用",
   "hud.modcrafting_observer.toggled_manual": "已手动接管 · AI 已暂停",
-  "hud.modcrafting_observer.toggled_ai": "已交还 AI 控制"
+  "hud.modcrafting_observer.toggled_ai": "已交还 AI 控制",
+  "hud.modcrafting_observer.ai_compact": "AI 控制中 · 当前界面：%s · 玩家键鼠已屏蔽 · F9 接管",
+  "hud.modcrafting_observer.manual_compact": "手动接管中 · AI 已暂停 · F9 交还 AI 控制",
+  "screen.modcrafting_observer.creative_inventory": "创造模式物品栏"
 }

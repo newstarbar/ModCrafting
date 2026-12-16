@@ -46,7 +46,9 @@ export const BUILD_GUIDE = {
 
 /** One line per generator, so the tool description and `template` agree. */
 export const GENERATOR_HINTS: Record<string, string> = {
-  cottage: '石基木墙的小屋：台基、墙角柱、门窗、楼板、坡屋顶、烟囱。参数 width/depth/storeys/style/roof/door。',
+  cottage: '可入内的小屋：石基、3 格净高、门与两级台阶、对齐窗、坡屋顶、烟囱，室内有床/箱子/工作台/熔炉/书架/桌椅/吊灯/地毯/花盆。参数 width/depth/style/roof/door/chimney。',
+  manor: '大型建筑群：石板庭院、北侧大厅、东西两翼、南门墙、路径、水井、灯柱与橡树，三栋建筑均可入内。参数 style。',
+  terrain: '可进游戏落地的地形地块：起伏草地、土层与岩层、沙岸池塘、蜿蜒小径、橡树与花。参数 width/depth/seed。',
   tower: '方形塔楼：台基、四层墙、箭窗、平顶女儿墙。参数 width/storeys/style。',
   cone: '圆形塔楼加锥形屋顶：台基、圆筒墙、逐层收窄的锥顶。参数 width/storeys/style。',
   wall: '城墙：双层墙身、步道、女儿墙垛口、可选门洞。参数 length/height/gate。',

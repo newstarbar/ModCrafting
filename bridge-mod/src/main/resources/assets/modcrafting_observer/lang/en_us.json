@@ -9,5 +9,8 @@
   "hud.modcrafting_observer.manual_hint": "F9 returns control to the AI · workbench/MCP can too",
   "hud.modcrafting_observer.toggle_off": "AI control is not enabled",
   "hud.modcrafting_observer.toggled_manual": "Manual takeover · AI paused",
-  "hud.modcrafting_observer.toggled_ai": "AI control restored"
+  "hud.modcrafting_observer.toggled_ai": "AI control restored",
+  "hud.modcrafting_observer.ai_compact": "AI control · screen: %s · player input blocked · F9 to take over",
+  "hud.modcrafting_observer.manual_compact": "Manual takeover · AI paused · F9 returns control",
+  "screen.modcrafting_observer.creative_inventory": "Creative Inventory"
 }

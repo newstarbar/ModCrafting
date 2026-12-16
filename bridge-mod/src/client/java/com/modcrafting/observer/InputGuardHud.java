@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.render.RenderTickCounter;
 import net.minecraft.text.Text;
 
@@ -57,20 +58,22 @@ public final class InputGuardHud {
     private static void drawControlBanner(DrawContext context, MinecraftClient client) {
         boolean manual = InputGuard.isManual();
         int accent = manual ? MANUAL_COLOR : AI_COLOR;
+        // A container screen is centered and starts near the top of the screen, so
+        // the four-line banner would cover its first rows. On any screen the banner
+        // collapses to one line that keeps the essential facts (mode, screen name,
+        // blocked input) and still clears the top of the GUI.
+        if (client.currentScreen != null) {
+            Text compact = manual
+                    ? Text.translatable("hud.modcrafting_observer.manual_compact")
+                    : Text.translatable("hud.modcrafting_observer.ai_compact", screenName(client.currentScreen));
+            drawBanner(context, client, List.of(compact), accent);
+            return;
+        }
         List<Text> lines = new ArrayList<>();
         lines.add(Text.translatable(manual
                 ? "hud.modcrafting_observer.manual_title"
                 : "hud.modcrafting_observer.ai_title"));
         if (!manual) {
-            // GUI screens (inventory, containers, settings) are under the same
-            // guard; name the open screen so it is visible that the AI is
-            // driving it while player input stays blocked.
-            if (client.currentScreen != null) {
-                Text title = client.currentScreen.getTitle();
-                lines.add(Text.translatable(
-                        "hud.modcrafting_observer.ai_screen",
-                        title == null ? client.currentScreen.getClass().getSimpleName() : title.getString()));
-            }
             Map<String, Object> activity = AiActivity.snapshot();
             if (activity != null && activity.get("at") instanceof Number at) {
                 long seconds = Math.max(0, (System.currentTimeMillis() - at.longValue()) / 1000);
@@ -83,7 +86,25 @@ public final class InputGuardHud {
         lines.add(Text.translatable(manual
                 ? "hud.modcrafting_observer.manual_hint"
                 : "hud.modcrafting_observer.ai_hint"));
+        drawBanner(context, client, lines, accent);
+    }
 
+    /**
+     * A screen title is not always set: the creative inventory reports an empty
+     * title, which used to render "当前界面： · 玩家键鼠已屏蔽" with no name.
+     */
+    private static String screenName(Screen screen) {
+        Text title = screen.getTitle();
+        String name = title != null && !title.getString().isBlank() ? title.getString() : null;
+        if (name == null && "CreativeInventoryScreen".equals(screen.getClass().getSimpleName())) {
+            name = Text.translatable("screen.modcrafting_observer.creative_inventory").getString();
+        }
+        if (name == null) name = screen.getClass().getSimpleName();
+        // Keep the one-line banner within the screen width on any GUI scale.
+        return name.length() > 16 ? name.substring(0, 15) + "…" : name;
+    }
+
+    private static void drawBanner(DrawContext context, MinecraftClient client, List<Text> lines, int accent) {
         var tr = client.textRenderer;
         int pad = 8;
         int x = 8;

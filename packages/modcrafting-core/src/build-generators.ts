@@ -49,7 +49,11 @@ export type BuildStyle = keyof typeof STYLES
 /** The palette symbols every generator uses, so a generated spec stays readable. */
 export const PALETTE_LEGEND: Record<string, string> = {
   a: '台基/石作', b: '墙体', c: '框架柱/梁', d: '屋面台阶', e: '屋脊/檐口',
-  f: '地板', g: '窗', h: '门（下半）', i: '点缀/压顶', j: '烟囱'
+  f: '地板', g: '窗', h: '门（下半）', i: '点缀/压顶', j: '烟囱',
+  k: '桌腿（栅栏）', l: '桌面（压力板）', m: '床（脚端）', n: '箱子', o: '书架',
+  p: '工作台', q: '熔炉', r: '地毯', s: '盆栽', t: '椅子（朝东楼梯）',
+  u: '椅子（朝西楼梯）', v: '门前台阶', w: '吊灯', x: '落地灯', y: '原木',
+  z: '树叶'
 }
 
 export const generatorSchema = z.discriminatedUnion('generator', [
@@ -66,6 +70,17 @@ export const generatorSchema = z.discriminatedUnion('generator', [
     door: z.boolean().default(true),
     /** Adds a chimney stack on the roof; false for a clean roofline. */
     chimney: z.boolean().default(true)
+  }).strict(),
+  z.object({
+    generator: z.literal('manor'),
+    style: z.enum(['medieval', 'rustic', 'classic', 'modern']).default('medieval')
+  }).strict(),
+  z.object({
+    generator: z.literal('terrain'),
+    /** Plot width/length; the border tapers to one block so it meets flat ground. */
+    width: z.number().int().min(33).max(65).default(49),
+    depth: z.number().int().min(33).max(65).default(49),
+    seed: z.number().int().min(0).max(999).default(7)
   }).strict(),
   z.object({
     generator: z.literal('tower'),
@@ -111,9 +126,26 @@ const paletteFor = (style: BuildStyle) => {
   const set = STYLES[style]
   return {
     a: set.plinth, b: set.wall, c: set.frame, d: set.roof, e: set.roofCap,
-    f: set.floor, g: set.window, h: set.door, i: set.accent, j: set.chimney
+    f: set.floor, g: set.window, h: set.door, i: set.accent, j: set.chimney,
+    // Furniture: one symbol per piece so an Agent can move or delete a single item.
+    k: 'oak_fence', l: 'oak_pressure_plate', m: 'red_bed[facing=south,part=foot]',
+    n: 'chest[facing=south]', o: 'bookshelf', p: 'crafting_table', q: 'furnace[facing=south]',
+    r: 'red_carpet', s: 'potted_poppy', t: 'oak_stairs[facing=east,half=bottom]',
+    u: 'oak_stairs[facing=west,half=bottom]', v: 'stone_brick_stairs[facing=north,half=bottom]',
+    w: 'lantern[hanging=true]', x: 'lantern[hanging=false]', y: 'oak_log[axis=y]',
+    z: 'oak_leaves[persistent=true]'
   } as Record<string, string>
 }
+
+/** Terrain uses its own single-character palette; `layers` only accepts a-z. */
+const TERRAIN_PALETTE: Record<string, string> = {
+  g: 'grass_block', d: 'dirt', s: 'stone', n: 'sand', w: 'water[level=0]',
+  p: 'dirt_path', o: 'oak_log[axis=y]', l: 'oak_leaves[persistent=true]',
+  r: 'poppy', y: 'dandelion'
+}
+
+const paletteForRequest = (request: GeneratorRequest): Record<string, string> =>
+  request.generator === 'terrain' ? TERRAIN_PALETTE : paletteFor(request.style)
 
 const box = (from: number[], to: number[], block: string, extra: Record<string, unknown> = {}): BuildOp =>
   ({ op: 'box', from, to, block, ...extra }) as BuildOp
@@ -132,66 +164,90 @@ function cornerPosts(width: number, depth: number, y0: number, y1: number, inset
   ]
 }
 
-/** A 2-wide, 2-high window with a recessed sill; aligned to an odd grid so pairs read. */
-function windows(width: number, depth: number, y: number, inset: number): BuildOp[] {
+/**
+ * Windows: 1 wide, 2 high, in aligned groups. The guide's rule is "window width
+ * 1, height 2, aligned in groups" — a 2-wide band of glass reads as a shop front,
+ * not a cottage. Positions avoid the door column and keep one block of wall
+ * between neighbours, which is what makes the facade read as bays.
+ */
+function windows(width: number, depth: number, y: number, doorX: number): BuildOp[] {
   const ops: BuildOp[] = []
-  const x1 = width - 1 - inset
-  // South and north faces: place windows every 3 blocks, skipping the corners.
-  for (let x = inset + 2; x <= x1 - 2; x += 3) {
-    if (x + 1 > x1 - 1) break
-    ops.push(box([x, y, depth - 1 - inset], [x + 1, y + 1, depth - 1 - inset], 'g', { mask: 'solid' }))
-    ops.push(box([x, y, inset], [x + 1, y + 1, inset], 'g', { mask: 'solid' }))
+  const zS = depth, zN = 1
+  const x1 = width
+  const xs: number[] = []
+  for (let x = 2; x <= x1 - 1; x += 3) if (Math.abs(x - doorX) > 1) xs.push(x)
+  for (const x of xs) {
+    ops.push(box([x, y, zS], [x, y + 1, zS], 'g', { mask: 'solid' }))
+    ops.push(box([x, y, zN], [x, y + 1, zN], 'g', { mask: 'solid' }))
   }
-  const z1 = depth - 1 - inset
-  for (let z = inset + 2; z <= z1 - 2; z += 3) {
-    if (z + 1 > z1 - 1) break
-    ops.push(box([inset, y, z], [inset, y + 1, z + 1], 'g', { mask: 'solid' }))
-    ops.push(box([width - 1 - inset, y, z], [width - 1 - inset, y + 1, z + 1], 'g', { mask: 'solid' }))
+  const zs: number[] = []
+  for (let z = 3; z <= depth - 2; z += 3) zs.push(z)
+  for (const z of zs) {
+    ops.push(box([1, y, z], [1, y + 1, z], 'g', { mask: 'solid' }))
+    ops.push(box([width, y, z], [width, y + 1, z], 'g', { mask: 'solid' }))
   }
   return ops
 }
 
 function cottage(request: Extract<GeneratorRequest, { generator: 'cottage' }>): { size: [number, number, number]; ops: BuildOp[] } {
-  const { width, depth, storeys, style, roof, door, chimney } = request
-  // Plinth lip of 1 and roof overhang of 1 need room on every side.
-  const size: [number, number, number] = [width + 2, 6 + storeys * 4 + 6, depth + 2]
+  const { width, depth, roof, door, chimney } = request
+  // One entered storey: floor on y1, three clear blocks of interior height, eave
+  // at y5. The schema still takes `storeys`, but the cottage is drawn as a single
+  // furnished home — a two-storey version without a stair would be a shell again.
+  const size: [number, number, number] = [width + 2, 14, depth + 3]
   const ops: BuildOp[] = []
-  const wallHeight = storeys * 4
-  const wallTop = 2 + wallHeight - 1
-  // Plinth: one block wider than the walls, two layers of stone.
-  ops.push(box([0, 0, 0], [width + 1, 1, depth + 1], 'a'))
-  // Floor plate inside the plinth so the ground floor is not a hole.
-  ops.push(box([1, 2, 1], [width, 2, depth], 'f'))
-  // Walls: hollow shell, one block inside the plinth lip.
-  ops.push(box([1, 2, 1], [width, wallTop, depth], 'b', { hollow: true }))
-  // Storey divider: a protruding belt course, the horizontal line that breaks the wall.
-  for (let storey = 1; storey < storeys; storey += 1) {
-    const y = 2 + storey * 4
-    ops.push(box([1, y, 1], [width, y, depth], 'c'))
-  }
-  ops.push(...cornerPosts(width + 2, depth + 2, 2, wallTop, 1))
-  // Windows on the upper storey only: a ground floor with a door is usually lit by it.
-  const windowY = storeys > 1 ? 2 + (storeys - 1) * 4 + 1 : 2 + 1
-  ops.push(...windows(width + 2, depth + 2, windowY, 1))
+  const doorX = Math.floor((width + 1) / 2)
+  // Stone course: its top (y1) is the plinth lip; the floor plate at y1 leaves
+  // y2 as the walking surface, exactly one block above the plinth.
+  ops.push(box([0, 0, 0], [width + 1, 0, depth + 1], 'a'))
+  ops.push(box([1, 1, 1], [width, 1, depth], 'f'))
+  // Walls only (not a hollow box): a hollow box would also cap the floor and the
+  // room, turning the interior into two blocks of headroom under a plank ceiling.
+  ops.push(box([1, 1, 1], [width, 4, depth], 'b', { walls: true }))
+  ops.push(...cornerPosts(width + 2, depth + 2, 1, 4, 1))
   if (door) {
-    const doorX = Math.floor((width + 2) / 2)
-    ops.push(box([doorX, 2, depth], [doorX, 3, depth], 'h'))
+    // Lower half only; the evaluator completes the door. y2 is the floor surface,
+    // so the opening is flush with the floor instead of buried one course down.
+    ops.push(box([doorX, 2, depth], [doorX, 2, depth], 'h'))
+    // Log door posts give the opening a frame and break the wall plane.
+    ops.push(box([doorX - 1, 1, depth], [doorX - 1, 4, depth], 'c'))
+    ops.push(box([doorX + 1, 1, depth], [doorX + 1, 4, depth], 'c'))
   }
-  // Eave plate: the roof needs a full solid layer under it or the lint sees the
-  // upper slope as floating. This is also the "cornice" that reads as a real eave.
-  ops.push(box([0, wallTop, 0], [width + 1, wallTop, depth + 1], 'e'))
-  ops.push({
-    op: 'roof', from: [0, wallTop, 0], to: [width + 1, wallTop, depth + 1],
-    style: roof, ridge: 'auto', block: 'd', ridgeBlock: 'e', overhang: 1
-  } as BuildOp)
+  // Windows share one datum with each other (y3..y4) and sit clear of the door.
+  ops.push(...windows(width, depth, 3, doorX))
+  // Eave plate doubles as the ceiling; the roof needs a solid bed.
+  ops.push(box([0, 5, 0], [width + 1, 5, depth + 1], 'e'))
+  ops.push({ op: 'roof', from: [0, 5, 0], to: [width + 1, 5, depth + 1], style: roof, ridge: 'auto', block: 'd', ridgeBlock: 'e', endBlock: 'e', overhang: 1 } as BuildOp)
   if (chimney) {
-    // A chimney reads best offset from the ridge, not dead centre.
-    const cx = Math.max(2, Math.floor(width / 4))
-    const cz = Math.max(2, Math.floor(depth / 4))
-    ops.push(box([cx, wallTop + 1, cz], [cx + 1, wallTop + 3 + Math.floor(Math.min(width, depth) / 4), cz + 1], 'j'))
+    const cx = 2, cz = 2
+    ops.push(box([cx, 6, cz], [cx, 9, cz], 'j'))
+    ops.push(box([cx - 1, 10, cz - 1], [cx + 1, 10, cz + 1], 'i'))
   }
-  // Weathering on the plinth only: deterministic, and it never touches the walls.
-  ops.push({ op: 'replace', from: [0, 0, 0], to: [width + 1, 1, depth + 1], match: ['a'], block: 'i', chance: 0.12 } as BuildOp)
+  if (door) {
+    // Two stone stairs: ground -> plinth lip -> floor surface. Each rise is one
+    // stair half, so the door is walk-in rather than a two-block jump.
+    ops.push(box([doorX, 0, depth + 2], [doorX, 0, depth + 2], 'v'))
+    ops.push(box([doorX, 1, depth + 1], [doorX, 1, depth + 1], 'v'))
+  }
+  // Interior: bed, storage, work block, shelf, table and two chairs, a lantern,
+  // a carpet runner and a potted flower. Every piece sits on the y2 floor.
+  const ix = (x: number) => Math.min(Math.max(x, 2), width - 1)
+  const iz = (z: number) => Math.min(Math.max(z, 2), depth - 1)
+  ops.push(box([2, 2, iz(2)], [2, 2, iz(2)], 'm'))
+  ops.push(box([2, 2, iz(depth - 1)], [2, 2, iz(depth - 1)], 'n'))
+  ops.push(box([iz(3), 2, iz(depth - 1)], [iz(3), 2, iz(depth - 1)], 'p'))
+  ops.push(box([iz(4), 2, iz(depth - 1)], [iz(4), 2, iz(depth - 1)], 'q'))
+  ops.push(box([width - 1, 2, iz(2)], [width - 1, 2, iz(2)], 'o'))
+  const tx = doorX, tz = Math.max(3, Math.floor(depth / 2))
+  ops.push(box([tx, 2, tz], [tx, 2, tz], 'k'))
+  ops.push(box([tx, 3, tz], [tx, 3, tz], 'l'))
+  ops.push(box([tx - 1, 2, tz], [tx - 1, 2, tz], 't'))
+  ops.push(box([tx + 1, 2, tz], [tx + 1, 2, tz], 'u'))
+  ops.push(box([doorX, 4, tz - 1], [doorX, 4, tz - 1], 'w'))
+  ops.push(box([doorX, 2, depth - 2], [doorX, 2, depth - 2], 'r'))
+  ops.push(box([3, 2, 2], [3, 2, 2], 's'))
+  // Weathering on the plinth only: deterministic and never touches the walls.
+  ops.push({ op: 'replace', from: [0, 0, 0], to: [width + 1, 0, depth + 1], match: ['a'], block: 'i', chance: 0.12 } as BuildOp)
   return { size, ops }
 }
 
@@ -332,12 +388,174 @@ function arch(request: Extract<GeneratorRequest, { generator: 'arch' }>): { size
   return { size, ops }
 }
 
+function manorHouse(ops: BuildOp[], ox: number, oz: number, w: number, d: number, opts: { chimney?: boolean } = {}) {
+  const doorX = ox + Math.floor((w + 1) / 2)
+  const x0 = ox + 1, x1 = ox + w, zS = oz + d, zN = oz + 1
+  ops.push(box([ox, 0, oz], [ox + w + 1, 0, oz + d + 1], 'a'))
+  ops.push(box([x0, 1, oz + 1], [x1, 1, oz + d], 'f'))
+  ops.push(box([x0, 1, oz + 1], [x1, 4, oz + d], 'b', { walls: true }))
+  for (const [px, pz] of [[x0, zN], [x1, zN], [x0, zS], [x1, zS]]) ops.push(box([px, 1, pz], [px, 4, pz], 'c'))
+  ops.push(box([doorX, 2, zS], [doorX, 2, zS], 'h'))
+  ops.push(box([doorX - 1, 1, zS], [doorX - 1, 4, zS], 'c'))
+  ops.push(box([doorX + 1, 1, zS], [doorX + 1, 4, zS], 'c'))
+  for (let x = x0 + 1; x <= x1 - 1; x += 3) {
+    if (Math.abs(x - doorX) <= 1) continue
+    ops.push(box([x, 3, zS], [x, 4, zS], 'g', { mask: 'solid' }))
+    ops.push(box([x, 3, zN], [x, 4, zN], 'g', { mask: 'solid' }))
+  }
+  for (let z = oz + 3; z <= oz + d - 2; z += 3) {
+    ops.push(box([x0, 3, z], [x0, 4, z], 'g', { mask: 'solid' }))
+    ops.push(box([x1, 3, z], [x1, 4, z], 'g', { mask: 'solid' }))
+  }
+  ops.push(box([ox, 5, oz], [ox + w + 1, 5, oz + d + 1], 'e'))
+  ops.push({ op: 'roof', from: [ox, 5, oz], to: [ox + w + 1, 5, oz + d + 1], style: 'gable', ridge: 'auto', block: 'd', ridgeBlock: 'e', endBlock: 'e', overhang: 1 } as BuildOp)
+  ops.push(box([doorX, 1, oz + d + 1], [doorX, 1, oz + d + 1], 'v'))
+  ops.push(box([doorX, 0, oz + d + 2], [doorX, 0, oz + d + 2], 'v'))
+  const iz = (z: number) => Math.min(Math.max(z, oz + 2), oz + d - 1)
+  ops.push(box([x0 + 1, 2, iz(oz + 2)], [x0 + 1, 2, iz(oz + 2)], 'm'))
+  ops.push(box([x0 + 1, 2, iz(oz + d - 1)], [x0 + 1, 2, iz(oz + d - 1)], 'n'))
+  ops.push(box([x1 - 1, 2, iz(oz + 2)], [x1 - 1, 2, iz(oz + 2)], 'o'))
+  const tz = oz + Math.max(3, Math.floor(d / 2))
+  ops.push(box([doorX, 2, tz], [doorX, 2, tz], 'k'))
+  ops.push(box([doorX, 3, tz], [doorX, 3, tz], 'l'))
+  ops.push(box([doorX - 1, 2, tz], [doorX - 1, 2, tz], 't'))
+  ops.push(box([doorX + 1, 2, tz], [doorX + 1, 2, tz], 'u'))
+  ops.push(box([doorX, 4, tz - 1], [doorX, 4, tz - 1], 'w'))
+  ops.push(box([doorX, 2, oz + d - 2], [doorX, 2, oz + d - 2], 'r'))
+  if (opts.chimney) {
+    const cx = ox + 2, cz = oz + 2
+    ops.push(box([cx, 6, cz], [cx, 10, cz], 'j'))
+    ops.push(box([cx - 1, 11, cz - 1], [cx + 1, 11, cz + 1], 'i'))
+  }
+}
+
+function manor(): { size: [number, number, number]; ops: BuildOp[] } {
+  const W = 46, D = 38
+  const ops: BuildOp[] = []
+  ops.push(box([0, 0, 0], [W - 1, 0, D - 1], 'i'))
+  ops.push(box([22, 0, 14], [24, 0, D - 2], 'p'))
+  ops.push(box([0, 0, 34], [W - 1, 0, 36], 'p'))
+  manorHouse(ops, 14, 2, 15, 9, { chimney: true })
+  manorHouse(ops, 2, 20, 9, 9)
+  manorHouse(ops, 34, 20, 9, 9)
+  ops.push(box([0, 1, D - 1], [19, 2, D - 1], 'a'))
+  ops.push(box([27, 1, D - 1], [W - 1, 2, D - 1], 'a'))
+  ops.push(box([20, 1, D - 1], [20, 3, D - 1], 'c'))
+  ops.push(box([26, 1, D - 1], [26, 3, D - 1], 'c'))
+  ops.push(box([20, 3, D - 1], [20, 3, D - 1], 'x'))
+  ops.push(box([26, 3, D - 1], [26, 3, D - 1], 'x'))
+  ops.push(box([22, 1, 25], [24, 1, 27], 'i'))
+  ops.push({ op: 'carve', from: [23, 1, 26], to: [23, 1, 26] } as BuildOp)
+  ops.push(box([23, 1, 26], [23, 1, 26], 'w'))
+  for (const [px, pz] of [[22, 25], [24, 25], [22, 27], [24, 27]]) ops.push(box([px, 2, pz], [px, 2, pz], 'k'))
+  ops.push(box([22, 3, 25], [24, 3, 27], 'e'))
+  for (const [lx, lz] of [[18, 15], [28, 15], [18, 33], [28, 33]]) {
+    ops.push(box([lx, 1, lz], [lx, 2, lz], 'k'))
+    ops.push(box([lx, 3, lz], [lx, 3, lz], 'x'))
+  }
+  treeAt(ops, 5, 16)
+  treeAt(ops, 40, 16)
+  return { size: [W, 16, D], ops }
+}
+
+/** A deterministic oak: trunk, then a leaf shell that only writes into air. */
+function treeAt(ops: BuildOp[], x: number, z: number) {
+  const base = 1
+  ops.push(box([x, base, z], [x, base + 3, z], 'y'))
+  const leaves: Array<{ pos: number[], block: string }> = []
+  for (let dy = -1; dy <= 2; dy += 1) for (let dz = -2; dz <= 2; dz += 1) for (let dx = -2; dx <= 2; dx += 1) {
+    if (dx * dx + dy * dy + dz * dz > 6.5) continue
+    leaves.push({ pos: [x + dx, base + 4 + dy, z + dz], block: 'z' })
+  }
+  ops.push({ op: 'blocks', mask: 'air', blocks: leaves } as BuildOp)
+}
+
+function terrain(request: Extract<GeneratorRequest, { generator: 'terrain' }>): { size: [number, number, number]; ops: BuildOp[] } {
+  const { width, depth, seed } = request
+  const H = 16
+  const ops: BuildOp[] = []
+  const heights = new Array<number>(width * depth).fill(1)
+  const pond = new Uint8Array(width * depth)
+  const shore = new Uint8Array(width * depth)
+  const px = width * 0.62, pz = depth * 0.38
+  const rx = Math.max(2.2, width * 0.1), rz = Math.max(2.2, depth * 0.09)
+  for (let z = 0; z < depth; z += 1) for (let x = 0; x < width; x += 1) {
+    const i = z * width + x
+    const nx = (x / (width - 1)) * 2 - 1, nz = (z / (depth - 1)) * 2 - 1
+    const edge = Math.max(Math.abs(nx), Math.abs(nz))
+    const fall = Math.max(0, Math.min(1, 1 - edge * 1.05))
+    const wave = Math.sin(x * 0.38 + seed) * Math.cos(z * 0.33 - seed * 0.7)
+      + 0.6 * Math.sin((x + z) * 0.19 + 2.3) + 0.35 * Math.cos(x * 0.11 - z * 0.23)
+    const raw = Math.max(0, Math.min(1, (wave + 1.95) / 3.9))
+    heights[i] = 1 + Math.round(raw * 5 * Math.pow(fall, 1.6))
+    const ellipse = ((x - px) / rx) ** 2 + ((z - pz) / rz) ** 2
+    if (ellipse <= 1) { pond[i] = 1; heights[i] = 0 }
+    else if (ellipse <= 1.7) { shore[i] = 1; heights[i] = Math.max(heights[i], 2) }
+  }
+  const path = new Uint8Array(width * depth)
+  for (let z = 0; z < depth; z += 1) {
+    const center = Math.round(width / 2 + Math.sin(z * 0.17 + seed) * width * 0.07)
+    for (let dx = -1; dx <= 1; dx += 1) {
+      const x = center + dx
+      if (x < 1 || x >= width - 1) continue
+      const i = z * width + x
+      if (!pond[i] && !shore[i]) path[i] = 1
+    }
+  }
+  let maxTop = 1
+  for (const t of heights) maxTop = Math.max(maxTop, t)
+  const layers: string[] = []
+  for (let y = 0; y <= maxTop + 1; y += 1) {
+    const chars = new Array<string>(width * depth).fill('.')
+    for (let z = 0; z < depth; z += 1) for (let x = 0; x < width; x += 1) {
+      const i = z * width + x
+      const t = heights[i]
+      if (pond[i]) {
+        if (y === 1) chars[i] = 'w'
+        else if (y === 0) chars[i] = 'n'
+        continue
+      }
+      if (y > t) continue
+      if (y === t) chars[i] = path[i] ? 'p' : shore[i] ? 'n' : 'g'
+      else if (y >= t - 3) chars[i] = 'd'
+      else chars[i] = 's'
+    }
+    layers.push(chars.join(''))
+  }
+  ops.push({ op: 'layers', y: 0, layers } as BuildOp)
+  for (const [fx, fz] of [[0.18, 0.24], [0.8, 0.18], [0.15, 0.8], [0.84, 0.74], [0.46, 0.52]]) {
+    const x = Math.max(2, Math.min(width - 3, Math.round(width * fx)))
+    const z = Math.max(2, Math.min(depth - 3, Math.round(depth * fz)))
+    const i = z * width + x
+    if (pond[i] || shore[i] || path[i]) continue
+    const base = heights[i] + 1
+    if (base + 4 >= H) continue
+    ops.push(box([x, base, z], [x, base + 3, z], 'o'))
+    const leaves: Array<{ pos: number[], block: string }> = []
+    for (let dy = -1; dy <= 2; dy += 1) for (let dz = -2; dz <= 2; dz += 1) for (let dx = -2; dx <= 2; dx += 1) {
+      if (dx * dx + dy * dy + dz * dz > 6.5) continue
+      leaves.push({ pos: [x + dx, base + 4 + dy, z + dz], block: 'l' })
+    }
+    ops.push({ op: 'blocks', mask: 'air', blocks: leaves } as BuildOp)
+  }
+  const flowers: Array<{ pos: number[], block: string }> = []
+  for (let n = 0; n < 10; n += 1) {
+    const x = Math.floor(((n * 37 + 11 + seed * 7) % (width - 4))) + 2
+    const z = Math.floor(((n * 53 + 5 + seed * 11) % (depth - 4))) + 2
+    const i = z * width + x
+    if (pond[i] || shore[i] || path[i]) continue
+    flowers.push({ pos: [x, heights[i] + 1, z], block: n % 2 ? 'r' : 'y' })
+  }
+  if (flowers.length) ops.push({ op: 'blocks', mask: 'air', blocks: flowers } as BuildOp)
+  return { size: [width, H, depth], ops }
+}
+
 function roofOnly(request: Extract<GeneratorRequest, { generator: 'roof' }>): { size: [number, number, number]; ops: BuildOp[] } {
   const { width, depth, roof, baseY } = request
   const size: [number, number, number] = [width + 2, Math.min(192, baseY + Math.max(width, depth) + 3), depth + 2]
   const ops: BuildOp[] = []
   ops.push(box([0, baseY, 0], [width + 1, baseY, depth + 1], 'e'))
-  ops.push({ op: 'roof', from: [0, baseY, 0], to: [width + 1, baseY, depth + 1], style: roof, ridge: 'auto', block: 'd', ridgeBlock: 'e', overhang: 1 } as BuildOp)
+  ops.push({ op: 'roof', from: [0, baseY, 0], to: [width + 1, baseY, depth + 1], style: roof, ridge: 'auto', block: 'd', ridgeBlock: 'e', endBlock: 'e', overhang: 1 } as BuildOp)
   return { size, ops }
 }
 
@@ -346,10 +564,12 @@ export type GeneratedBuild = { generator: string; size: [number, number, number]
 /** Expand a generator request into a complete BuildSpec body (no version field). */
 export function generateBuild(raw: GeneratorRequest | unknown): GeneratedBuild {
   const request = generatorSchema.parse(raw)
-  const palette = paletteFor(request.style)
+  const palette = paletteForRequest(request)
   let body: { size: [number, number, number]; ops: BuildOp[] }
   switch (request.generator) {
     case 'cottage': body = cottage(request); break
+    case 'manor': body = manor(); break
+    case 'terrain': body = terrain(request); break
     case 'tower': body = tower(request); break
     case 'cone': body = cone(request); break
     case 'wall': body = wall(request); break

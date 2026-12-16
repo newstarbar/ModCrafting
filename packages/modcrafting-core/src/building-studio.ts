@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import path from 'node:path'
+import { readStructureNbt } from './structure-nbt.ts'
 
 export const STUDIO_PROTOCOL = 1
 export const STUDIO_DISCOVERY = 'modcrafting-builder.json'
@@ -188,6 +189,50 @@ export function readStudioOutbox(gameDirectory: string, buildId: string): Studio
   let manifest: Record<string, unknown> = {}
   try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown> } catch { /* manifest is advisory; the structure file is authoritative */ }
   return { directory, structurePath, manifest }
+}
+
+export type StudioProjectSync = {
+  buildId: string
+  structurePath: string
+  structureSha256: string
+  size: [number, number, number]
+  blockCount: number
+  revealRemoved: boolean
+}
+
+/**
+ * Write a committed plot back into the project build that opened it.
+ *
+ * The studio is the void dimension where a building is displayed and adjusted;
+ * without this step an in-game edit only reached the game's outbox, while the
+ * project kept the old `structure.nbt` — so the next open, replay or apply showed
+ * the pre-edit building again. The edited NBT replaces the project structure in
+ * place, and the compiler's reveal order is dropped because it no longer matches
+ * the edited geometry (replay then falls back to bottom-up). `spec.json` stays as
+ * the authored intent; `studio.json` records that the artifact was edited in game.
+ */
+export function adoptStudioStructure(projectPath: string, buildId: string, structurePath: string): StudioProjectSync | null {
+  assertBuildId(buildId)
+  const directory = path.join(projectPath, '.modcrafting', 'builds', buildId)
+  if (!existsSync(directory) || !existsSync(path.join(directory, 'spec.json'))) return null
+  const directoryStat = lstatSync(directory)
+  if (directoryStat.isSymbolicLink() || !directoryStat.isDirectory()) throw new StudioError('STUDIO_PATH_UNSAFE', '项目建筑目录不是普通目录，已拒绝写回。')
+  const target = path.join(directory, 'structure.nbt')
+  if (existsSync(target) && lstatSync(target).isSymbolicLink()) throw new StudioError('STUDIO_PATH_UNSAFE', '项目 structure.nbt 是链接，已拒绝写回。')
+  const bytes = readFileSync(structurePath)
+  if (!bytes.length || bytes.length > MAX_STRUCTURE_BYTES) throw new StudioError('STUDIO_OUTBOX_INVALID', '工位提交的结构文件无效或过大。')
+  const parsed = readStructureNbt(bytes)
+  writeAtomic(target, bytes)
+  const reveal = path.join(directory, 'reveal.json')
+  let revealRemoved = false
+  if (existsSync(reveal) && !lstatSync(reveal).isSymbolicLink()) { unlinkSync(reveal); revealRemoved = true }
+  const structureSha256 = createHash('sha256').update(bytes).digest('hex')
+  const marker = {
+    version: 1, buildId, source: 'studio-commit', editedAt: new Date().toISOString(),
+    structureSha256, size: parsed.size, blockCount: parsed.blocks.length
+  }
+  writeAtomic(path.join(directory, 'studio.json'), Buffer.from(JSON.stringify(marker, null, 2) + '\n', 'utf8'))
+  return { buildId, structurePath: target, structureSha256, size: parsed.size, blockCount: parsed.blocks.length, revealRemoved }
 }
 
 function ensureDirectory(directory: string): void {

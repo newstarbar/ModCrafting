@@ -9,7 +9,7 @@ import type { LoaderId } from './version/schema.ts'
 import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { ensureHeadlessHarness, evaluateHeadlessBatchReport, evaluateHeadlessReport, HeadlessError, headlessIneligibility, headlessReportPath, writeHeadlessBatchPlan, writeHeadlessPlan } from './headless.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
-import { assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioResult } from './building-studio.ts'
+import { adoptStudioStructure, assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioProjectSync, type StudioResult } from './building-studio.ts'
 import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, SessionEvent, SessionEventSource, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
@@ -753,14 +753,25 @@ export class FabricRuntime {
       return studioRequest(discovery, 'POST', '/v1/studio/open', { buildId: input.buildId, force: Boolean(input.force), source: 'inbox' })
     })
   }
-  async studioCommit(buildId: string, id?: string, requestedSessionId?: string): Promise<StudioResult & { outbox?: StudioOutbox | null }> {
+  async studioCommit(buildId: string, id?: string, requestedSessionId?: string): Promise<StudioResult & { outbox?: StudioOutbox | null; projectSync?: StudioProjectSync | null; projectSyncError?: string }> {
     const sessionId = this.sessionId(requestedSessionId), current = this.instance(id, sessionId)
     await this.ensureAiControl(current)
     return this.withStudio(async () => {
       assertBuildId(buildId)
       const discovery = this.studioDiscovery(current)
       const result = await studioRequest(discovery, 'POST', '/v1/studio/commit', { buildId })
-      return result.ok ? { ...result, outbox: readStudioOutbox(current.gameDirectory, buildId) } : result
+      if (!result.ok) return result
+      const outbox = readStudioOutbox(current.gameDirectory, buildId)
+      // The void studio is where the building is adjusted; the project build must
+      // see those edits, not only the game outbox. A sync failure is reported next
+      // to the successful commit instead of hiding either outcome.
+      let projectSync: StudioProjectSync | null = null
+      let projectSyncError: string | undefined
+      if (outbox) {
+        try { projectSync = adoptStudioStructure(current.projectPath, buildId, outbox.structurePath) }
+        catch (cause) { projectSyncError = cause instanceof Error ? cause.message : String(cause) }
+      }
+      return { ...result, outbox, projectSync, ...(projectSyncError ? { projectSyncError } : {}) }
     })
   }
   async studioApply(input: { buildId: string; structurePath?: string; x: number; y: number; z: number; force?: boolean; teleport?: boolean; reveal?: { revealMs?: number; blocksPerTick?: number } }, id?: string, requestedSessionId?: string): Promise<StudioResult & { fromCommit?: boolean }> {
@@ -1483,7 +1494,11 @@ export class FabricRuntime {
       lang: profile.language, onboardAccessibility: 'false', narrator: '0', fullscreen: 'false',
       overrideWidth: String(profile.window.width), overrideHeight: String(profile.window.height),
       renderDistance: String(profile.renderDistance), maxFps: String(profile.maxFps),
-      soundCategory_master: String(profile.volumePercent / 100), pauseOnLostFocus: 'false'
+      soundCategory_master: String(profile.volumePercent / 100), pauseOnLostFocus: 'false',
+      // The test world is driven by the AI; vanilla's movement tutorial toast
+      // ("use W A S D to move") never completes without human input and only
+      // covers the corner of every screen and capture.
+      tutorialStep: 'none'
     }
     let lines: string[] = []
     try { lines = readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean) } catch { /* first launch */ }
