@@ -4,6 +4,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import { inspectFabricProject, resolveKnowledgeIndex } from './node.ts'
 import type { RuntimePaths } from './contracts.ts'
+import { FALLBACK_VANILLA_ITEMS } from './native-assets.ts'
 import { CoreError, projectRuntimePaths } from './runtime.ts'
 import { validateRecipeContent } from './recipe-format.ts'
 import { recipeContentFromDraft, recipeDraftFromContent } from './recipe-editor.ts'
@@ -78,10 +79,21 @@ function readDocument(root: string, layout: ResourceLayout, recipeId: string): R
 }
 function catalog(paths: RuntimePaths, root: string, layout: ResourceLayout): { items: RecipeItem[]; dataVersion: string; exact: boolean; warning?: string } {
   const resolution = resolveKnowledgeIndex(projectRuntimePaths(paths, root).knowledgeRoot, layout.minecraft)
-  if (!resolution) throw new CoreError('ASSET_UNAVAILABLE', '请先准备 minecraft-data 知识数据；不自动下载资源')
-  const data = JSON.parse(readFileSync(resolution.file, 'utf8')) as { itemsById?: Record<string, Record<string, unknown>> }
-  if (!data.itemsById) throw new CoreError('ASSET_UNAVAILABLE', 'minecraft-data 缺少 itemsById')
-  const items: RecipeItem[] = Object.entries(data.itemsById).filter(([id]) => id !== 'minecraft:air').map(([id, value]) => ({ id, name: String(value.name || id), zhName: typeof value.zhName === 'string' ? value.zhName : undefined, stackSize: Number(value.stackSize || 64), source: 'vanilla' }))
+  let items: RecipeItem[]
+  let dataVersion = layout.minecraft
+  let exact = false
+  let warning: string | undefined
+  if (resolution) {
+    const data = JSON.parse(readFileSync(resolution.file, 'utf8')) as { itemsById?: Record<string, Record<string, unknown>> }
+    if (!data.itemsById) throw new CoreError('ASSET_UNAVAILABLE', 'minecraft-data 缺少 itemsById')
+    items = Object.entries(data.itemsById).filter(([id]) => id !== 'minecraft:air').map(([id, value]) => ({ id, name: String(value.name || id), zhName: typeof value.zhName === 'string' ? value.zhName : undefined, stackSize: Number(value.stackSize || 64), source: 'vanilla' }))
+    dataVersion = resolution.minecraft
+    exact = resolution.exact
+    if (!resolution.exact) warning = `物品目录来自 ${resolution.minecraft} 的知识数据，不是 ${layout.minecraft}；保存前的校验可能包含该版本不存在的物品。`
+  } else {
+    items = FALLBACK_VANILLA_ITEMS.map((entry) => ({ id: entry.id, name: entry.name, zhName: entry.zhName, stackSize: 64, source: 'vanilla' }))
+    warning = '未下载完整 minecraft-data，当前使用内置常用原版物品列表 + 工程自定义物品；你也可以直接输入任意物品 ID，或按需准备离线资料。'
+  }
   const assets = path.join(root, 'src/main/resources/assets')
   if (existsSync(assets)) for (const ns of readdirSync(assets, { withFileTypes: true })) {
     if (!ns.isDirectory()) continue
@@ -94,9 +106,9 @@ function catalog(paths: RuntimePaths, root: string, layout: ResourceLayout): { i
   }
   return {
     items,
-    dataVersion: resolution.minecraft,
-    exact: resolution.exact,
-    ...(resolution.exact ? {} : { warning: `物品目录来自 ${resolution.minecraft} 的知识数据，不是 ${layout.minecraft}；保存前的校验可能包含该版本不存在的物品。` })
+    dataVersion,
+    exact,
+    ...(warning ? { warning } : {})
   }
 }
 

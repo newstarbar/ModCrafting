@@ -22,7 +22,7 @@ export type EnvironmentStatusTarget = {
   gradle?: string
 }
 export type EnvironmentStatus = { ok: boolean; platform: string; node: string; java: JavaStatus; gradleWrapper: boolean; target: EnvironmentStatusTarget; targets?: EnvironmentTarget[]; remediation: string[]; storage?: StorageStatus }
-export type FabricProject = { path: string; valid: boolean; loader?: 'fabric' | 'neoforge' | 'forge'; modId?: string; minecraftVersion?: string; wrapperPath?: string; gradleVersion?: string; errors: string[] }
+export type FabricProject = { path: string; valid: boolean; loader?: 'fabric' | 'neoforge' | 'forge'; modId?: string; minecraftVersion?: string; mapping?: 'mojmap' | 'yarn' | 'unknown'; wrapperPath?: string; gradleVersion?: string; errors: string[] }
 export type JobStatus = 'running' | 'completed' | 'failed' | 'stopped' | 'interrupted'
 export type JobSnapshot = { id: string; kind: string; sessionId?: string; status: JobStatus; startedAt: string; finishedAt?: string; output: string[]; pid?: number; result?: Record<string, unknown>; error?: string; code?: string }
 export type CoreFailure = { ok: false; error: string; code: string }

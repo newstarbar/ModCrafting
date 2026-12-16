@@ -40,6 +40,8 @@ export function neoForgeItemBundle(value: ContentObject, layout: ResourceLayout)
   const folder = pkg.replaceAll('.', '/')
   const constant = name.toUpperCase()
   const maxStack = Math.min(64, Math.max(1, Math.floor(Number(value.parameters.maxStackSize ?? 64))))
+  const durability = Math.max(0, Math.floor(Number(value.parameters.durability ?? 0)))
+  const propsChain = durability > 0 ? `.stacksTo(1).durability(${durability})` : `.stacksTo(${maxStack})`
   const source = `package ${pkg};
 
 import net.minecraft.world.item.Item;
@@ -50,7 +52,7 @@ import ${PACKAGE(modId)}.Main;
 
 public final class ModItems {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(Main.MOD_ID);
-    public static final DeferredItem<Item> ${constant} = ITEMS.registerSimpleItem("${name}", new Item.Properties().stacksTo(${maxStack}));
+    public static final DeferredItem<Item> ${constant} = ITEMS.registerSimpleItem("${name}", new Item.Properties()${propsChain});
 
     private ModItems() { }
 
@@ -62,7 +64,7 @@ public final class ModItems {
   return {
     files: [
       { path: `src/main/java/${folder}/ModItems.java`, content: source },
-      itemModelFile(layout, { namespace: modId, name, parent: 'item/generated', textures: { layer0: `${modId}:item/${name}` } })
+      itemModelFile(layout, { namespace: modId, name, parent: 'item/generated', textures: { layer0: value.texture || `${modId}:item/${name}` } })
     ],
     entry: { packageName: pkg, className: 'ModItems' },
     langKey: `item.${modId}.${name}`
@@ -137,7 +139,7 @@ public final class ModBlocks {
     files: [
       { path: `src/main/java/${folder}/ModBlocks.java`, content: source },
       blockstateFile(layout, { namespace: modId, name, model: `${modId}:block/${name}` }),
-      blockModelFile(layout, { namespace: modId, name, parent: 'block/cube_all', textures: { all: `${modId}:block/${name}` } }),
+      blockModelFile(layout, { namespace: modId, name, parent: 'block/cube_all', textures: { all: value.texture || `${modId}:block/${name}` } }),
       itemModelFile(layout, { namespace: modId, name, parent: `${modId}:block/${name}` }),
       blockLootTableFile(layout, { namespace: modId, name, item: `${modId}:${name}` })
     ],
@@ -182,7 +184,7 @@ public final class ModItems {
   return {
     files: [
       { path: `src/main/java/${folder}/ModItems.java`, content: source },
-      itemModelFile(layout, { namespace: modId, name, parent: 'item/generated', textures: { layer0: `${modId}:item/${name}` } })
+      itemModelFile(layout, { namespace: modId, name, parent: 'item/generated', textures: { layer0: value.texture || `${modId}:item/${name}` } })
     ],
     entry: { packageName: pkg, className: 'ModItems' },
     langKey: `item.${modId}.${name}`

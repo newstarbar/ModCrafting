@@ -11,6 +11,8 @@ import { ensureHeadlessHarness, evaluateHeadlessBatchReport, evaluateHeadlessRep
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { adoptStudioStructure, assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioProjectSync, type StudioResult } from './building-studio.ts'
 import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, RealtimeEvent, SessionEvent, SessionEventSource, UserFeedbackItem, UserFeedbackKind, WorkspaceMemberState, TaskSession } from './contracts.ts'
+import { parseBuildDiagnostics } from './api-intel/diagnostics-parser.ts'
+import { detectProjectMapping } from './project-index.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
 import { loadWorkspace, memberAbsPath, pathKey, samePath } from './workspace.ts'
@@ -614,9 +616,15 @@ export class FabricRuntime {
           }
         })
         job.setChild(child); const code = await waitForChild(child)
-        if (job.cancelled()) return { ok: false, task, exitCode: code, code: 'CANCELLED' }
-        if (code !== 0) throw new CoreError('BUILD_FAILED', `Gradle ${task} exited ${code}`)
-        return { ok: true, task, exitCode: code }
+        const inspected = inspectFabricProject(root)
+        const parsed = parseBuildDiagnostics(job.output, { mapping: detectProjectMapping(root, inspected.loader), projectRoot: root })
+        if (job.cancelled()) return { ok: false, task, exitCode: code, code: 'CANCELLED', diagnostics: parsed.diagnostics, diagnosticSummary: parsed.summary }
+        if (code !== 0) {
+          throw Object.assign(new CoreError('BUILD_FAILED', parsed.errorCount > 0 ? parsed.summary : `Gradle ${task} exited ${code}`), {
+            result: { ok: false, task, exitCode: code, code: 'BUILD_FAILED', diagnostics: parsed.diagnostics, errorCount: parsed.errorCount, warningCount: parsed.warningCount, diagnosticSummary: parsed.summary }
+          })
+        }
+        return { ok: true, task, exitCode: code, diagnostics: parsed.diagnostics, errorCount: parsed.errorCount, warningCount: parsed.warningCount, diagnosticSummary: parsed.summary }
       } finally {
         releaseProject?.(); release(); if (this.buildQueues.get(key) === queued) this.buildQueues.delete(key)
         setTimeout(() => {

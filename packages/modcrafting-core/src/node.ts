@@ -595,7 +595,19 @@ export function inspectFabricProject(projectPath: string): FabricProject {
     const wrapperProperties = readFileSync(path.join(root, 'gradle', 'wrapper', 'gradle-wrapper.properties'), 'utf8')
     gradleVersion = wrapperProperties.match(/^distributionUrl=.*gradle-([^/\r\n]+?)-(?:bin|all)\.zip[^\r\n]*$/m)?.[1]
   } catch { /* optional */ }
-  return { path: root, valid: errors.length === 0, loader, modId, minecraftVersion, wrapperPath: existsSync(wrapper) ? wrapper : undefined, gradleVersion, errors }
+  let mapping: FabricProject['mapping'] = loader === 'neoforge' || loader === 'forge' ? 'mojmap' : 'unknown'
+  if (mapping === 'unknown') {
+    for (const file of ['build.gradle', 'build.gradle.kts', 'gradle.properties']) {
+      const full = path.join(root, file)
+      if (!existsSync(full)) continue
+      try {
+        const text = readFileSync(full, 'utf8')
+        if (/officialMojangMappings\s*\(|mappings_kind\s*=\s*mojmap/i.test(text)) { mapping = 'mojmap'; break }
+        if (/net\.fabricmc:yarn:|yarn_mappings\s*=/i.test(text)) { mapping = 'yarn'; break }
+      } catch { /* ignore */ }
+    }
+  }
+  return { path: root, valid: errors.length === 0, loader, modId, minecraftVersion, mapping, wrapperPath: existsSync(wrapper) ? wrapper : undefined, gradleVersion, errors }
 }
 
 export interface ProjectDiagnostic { level: 'error' | 'warning'; code: string; path: string; message: string }
@@ -747,6 +759,32 @@ function validatePlatformMetadata(root: string, resources: string, project: Fabr
   }
 }
 
+function javaSourceExists(root: string, fqcn: string): boolean {
+  const rel = `${fqcn.split('$')[0].replaceAll('.', '/')}.java`
+  return existsSync(path.join(root, 'src', 'main', 'java', rel)) || existsSync(path.join(root, 'src', 'client', 'java', rel))
+}
+
+function validateEntrypoints(root: string, metadata: Record<string, unknown>, diagnostics: ProjectDiagnostic[]): void {
+  const entrypoints = metadata.entrypoints
+  if (!entrypoints || typeof entrypoints !== 'object' || Array.isArray(entrypoints)) return
+  for (const [group, rawList] of Object.entries(entrypoints as Record<string, unknown>)) {
+    if (!Array.isArray(rawList)) continue
+    for (const entry of rawList) {
+      const rawValue = typeof entry === 'string' ? entry : entry && typeof entry === 'object' && typeof (entry as { value?: unknown }).value === 'string' ? (entry as { value: string }).value : ''
+      const fqcn = rawValue.split('::')[0].trim()
+      if (!fqcn || !fqcn.includes('.')) continue
+      if (!javaSourceExists(root, fqcn)) {
+        diagnostics.push({
+          level: 'error',
+          code: 'MISSING_ENTRYPOINT_CLASS',
+          path: 'src/main/resources/fabric.mod.json',
+          message: `entrypoints.${group} 声明的 Java 类不存在：${fqcn}（请检查 src/main/java 或 src/client/java 下对应的 .java 文件）。`
+        })
+      }
+    }
+  }
+}
+
 function validateMixinConfiguration(root: string, resources: string, metadata: Record<string, unknown>, diagnostics: ProjectDiagnostic[]): void {
   const declared = metadata.mixins
   if (!Array.isArray(declared)) return
@@ -756,8 +794,25 @@ function validateMixinConfiguration(root: string, resources: string, metadata: R
     const target = path.join(resources, file)
     if (!existsSync(target)) { diagnostics.push({ level: 'error', code: 'MISSING_MIXIN_CONFIG', path: relativeResourcePath(root, target), message: 'fabric.mod.json 声明的 Mixin 配置不存在；游戏启动时会失败。' }); continue }
     const parsed = parseJsonObject(target)
-    if ('error' in parsed) diagnostics.push({ level: 'error', code: 'INVALID_JSON', path: relativeResourcePath(root, target), message: `Mixin 配置无法解析：${parsed.error}` })
-    else if (typeof parsed.value.package !== 'string' || !parsed.value.package) diagnostics.push({ level: 'warning', code: 'MIXIN_PACKAGE_MISSING', path: relativeResourcePath(root, target), message: 'Mixin 配置缺少 package；请确认类路径与方法签名。' })
+    if ('error' in parsed) { diagnostics.push({ level: 'error', code: 'INVALID_JSON', path: relativeResourcePath(root, target), message: `Mixin 配置无法解析：${parsed.error}` }); continue }
+    const pkg = typeof parsed.value.package === 'string' ? parsed.value.package.trim() : ''
+    if (!pkg) { diagnostics.push({ level: 'warning', code: 'MIXIN_PACKAGE_MISSING', path: relativeResourcePath(root, target), message: 'Mixin 配置缺少 package；请确认类路径与方法签名。' }); continue }
+    for (const bucket of ['mixins', 'client', 'server'] as const) {
+      const list = parsed.value[bucket]
+      if (!Array.isArray(list)) continue
+      for (const item of list) {
+        if (typeof item !== 'string' || !item.trim()) continue
+        const fqcn = `${pkg}.${item.trim()}`
+        if (!javaSourceExists(root, fqcn)) {
+          diagnostics.push({
+            level: 'error',
+            code: 'MISSING_MIXIN_CLASS',
+            path: relativeResourcePath(root, target),
+            message: `Mixin 配置 ${bucket} 中声明的类不存在：${fqcn}`
+          })
+        }
+      }
+    }
   }
 }
 
@@ -816,6 +871,7 @@ export function validateFabricProject(projectPath: string): { ok: boolean; proje
       const target = project.minecraftVersion ?? FABRIC_TARGET.minecraft
       if (typeof minecraft === 'string' && !minecraft.includes(target)) diagnostics.push({ level: 'warning', code: 'MINECRAFT_DEPENDENCY_MISMATCH', path: 'src/main/resources/fabric.mod.json', message: `depends.minecraft=${minecraft} 与目标 ${target} 不一致。` })
     }
+    validateEntrypoints(project.path, metadata, diagnostics)
     validateMixinConfiguration(project.path, resources, metadata, diagnostics)
   }
   if (project.loader === 'forge' || project.loader === 'neoforge') validatePlatformMetadata(project.path, resources, project, diagnostics)
@@ -832,7 +888,8 @@ export function validateFabricProject(projectPath: string): { ok: boolean; proje
     targetResolved: Boolean(project.minecraftVersion) && !resolution.error,
     resourceReferences: !diagnostics.some((diagnostic) => diagnostic.level === 'error')
   }
-  return { ok: project.valid && Object.values(checks).every(Boolean), project, checks, diagnostics }
+  const ok = project.valid && checks.platformMetadata && checks.wrapper && checks.targetResolved && checks.resourceReferences
+  return { ok, project, checks, diagnostics }
 }
 
 export interface ProjectWrapper { batch: string; properties: string; jarBase64: string }
@@ -1157,13 +1214,40 @@ export function lookupMinecraftData(
   try { index = JSON.parse(readFileSync(resolution.file, 'utf8')) as Record<string, Record<string, unknown>> } catch { return { ok: false, code: 'ASSET_INVALID', assetReady: false, error: 'minecraft-data index is invalid; prepare the asset again', remediation: { tool: 'modcrafting_prepare_assets', arguments: { names: ['minecraft-data'] } } } }
   const plural = kind === 'block' ? 'blocks' : kind === 'item' ? 'items' : kind === 'entity' ? 'entities' : kind === 'enchantment' ? 'enchantments' : 'recipes'; const byId = index[`${plural}ById`] || {}; const normalized = query.startsWith('minecraft:') ? query : `minecraft:${query}`; const direct = byId[normalized] || byId[query]; if (direct) return { ok: true, kind, result: direct, dataVersion: resolution.minecraft, exact: resolution.exact }; const aliases = [index[`${plural}ByEnName`] || {}, index[`${plural}ByZhName`] || {}]; for (const map of aliases) { const hit = map[query.toLowerCase()] || map[query]; if (typeof hit === 'string' && byId[hit]) return { ok: true, kind, result: byId[hit], dataVersion: resolution.minecraft, exact: resolution.exact } }; return { ok: false, kind, query, dataVersion: resolution.minecraft, exact: resolution.exact, error: `no ${kind} found for ${query}` }
 }
-export function searchFabricDocs(paths: RuntimePaths, query: string, limit = 8): Record<string, unknown> {
+function detectDocMapping(content: string): 'mojmap' | 'yarn' | 'mixed' | 'neutral' {
+  const moj = /\b(ResourceLocation|BuiltInRegistries|BlockBehaviour\.Properties|Item\.Properties|ServerLevel|FoodProperties|InteractionResult|CreativeModeTabs)\b/.test(content)
+  const yarn = /\b(Identifier\.of|Registries\.ITEM|Block\.Settings|Item\.Settings|ServerWorld|FoodComponent|ActionResult|ItemGroupEvents)\b/.test(content)
+  if (moj && yarn) return 'mixed'
+  if (moj) return 'mojmap'
+  if (yarn) return 'yarn'
+  return 'neutral'
+}
+
+function expandDocSnippet(content: string, anchor: number, maxLen = 1400): string {
+  const start = Math.max(0, anchor - 220)
+  let end = Math.min(content.length, anchor + 900)
+  // If we landed inside a fenced code block, extend cleanly to the closing fence within maxLen.
+  const slice = content.slice(start, end)
+  const fences = (slice.match(/```/g) ?? []).length
+  if (fences % 2 === 1) {
+    const closing = content.indexOf('```', end)
+    if (closing >= 0 && closing + 3 - start <= maxLen) end = closing + 3
+  }
+  return content.slice(start, Math.min(content.length, Math.max(end, start + 600))).slice(0, maxLen)
+}
+
+export function searchFabricDocs(
+  paths: RuntimePaths,
+  query: string,
+  limit = 8,
+  options: { mapping?: 'mojmap' | 'yarn' | 'unknown' } = {}
+): Record<string, unknown> {
   const legacy = path.join(paths.knowledgeRoot, 'agent-knowledge', 'fabric')
   const root = existsSync(legacy) ? legacy : path.join(paths.assetsRoot, 'agent-knowledge', 'fabric')
   if (!existsSync(root)) return { ok: false, code: 'ASSET_NOT_READY', assetReady: false, query, hits: [], error: 'Fabric documentation is not downloaded; run modcrafting_prepare_assets with names ["agent-knowledge"]', remediation: { tool: 'modcrafting_prepare_assets', arguments: { names: ['agent-knowledge'] } } }
   const needle = query.trim().toLowerCase()
   const terms = [...new Set(needle.split(/[^\p{L}\p{N}_-]+/u).filter((term) => term.length >= 2))]
-  const ranked: Array<{ path: string; snippet: string; score: number; matchedTerms: string[] }> = []
+  const ranked: Array<{ path: string; snippet: string; score: number; matchedTerms: string[]; mapping: 'mojmap' | 'yarn' | 'mixed' | 'neutral'; warning?: string }> = []
   let searchedFiles = 0
   const count = (text: string, term: string) => { let total = 0, at = 0; while ((at = text.indexOf(term, at)) >= 0) { total++; at += term.length } return total }
   const walk = (directory: string) => {
@@ -1178,14 +1262,26 @@ export function searchFabricDocs(paths: RuntimePaths, query: string, limit = 8):
       const exact = Boolean(needle) && lower.includes(needle)
       if (!exact && !matchedTerms.length) continue
       const relative = path.relative(root, file).replace(/\\/g, '/')
-      const score = (exact ? 100 : 0) + matchedTerms.length * 10 + matchedTerms.reduce((sum, term) => sum + Math.min(10, count(lower, term)), 0) + (matchedTerms.some((term) => relative.toLowerCase().includes(term)) ? 5 : 0)
+      const docMapping = detectDocMapping(content)
+      let score = (exact ? 100 : 0) + matchedTerms.length * 10 + matchedTerms.reduce((sum, term) => sum + Math.min(10, count(lower, term)), 0) + (matchedTerms.some((term) => relative.toLowerCase().includes(term)) ? 5 : 0)
+      if (options.mapping === 'mojmap' && docMapping === 'mojmap') score += 25
+      if (options.mapping === 'yarn' && docMapping === 'yarn') score += 25
+      if (options.mapping && options.mapping !== 'unknown' && docMapping !== 'neutral' && docMapping !== 'mixed' && docMapping !== options.mapping) score -= 20
       const anchor = exact ? lower.indexOf(needle) : lower.indexOf(matchedTerms[0])
-      ranked.push({ path: relative, snippet: content.slice(Math.max(0, anchor - 180), anchor + 520), score, matchedTerms })
+      const snippet = expandDocSnippet(content, anchor)
+      const brokenRef = /\/\/\s*missing reference:|\/\/\s*region .* not found/i.test(snippet)
+      if (brokenRef) score -= 35
+      const warning = brokenRef
+        ? '该文档片段包含缺失的上游代码引用；请结合 mod_api_lookup 查询工程本地真实类签名。'
+        : options.mapping && options.mapping !== 'unknown' && docMapping !== 'neutral' && docMapping !== options.mapping
+          ? `注意：该文档示例为 ${docMapping}，而当前工程使用 ${options.mapping}；请以 mod_api_lookup 真实 classpath 签名为准。`
+          : undefined
+      ranked.push({ path: relative, snippet, score, matchedTerms, mapping: docMapping, ...(warning ? { warning } : {}) })
     }
   }
   walk(root)
   ranked.sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
-  return { ok: true, query, hits: ranked.slice(0, limit), assetReady: true, searchedFiles, terms, ...(ranked.length ? {} : { reason: '没有文档包含这些词；改用更短的英文/中文术语，或先准备 agent-knowledge。' }) }
+  return { ok: true, query, ...(options.mapping ? { projectMapping: options.mapping } : {}), hits: ranked.slice(0, limit), assetReady: true, searchedFiles, terms, ...(ranked.length ? {} : { reason: '没有文档包含这些词；改用更短的英文/中文术语，或使用 mod_api_lookup 查询本地类签名。' }) }
 }
 export function searchWiki(paths: RuntimePaths, query: string, limit = 8): Record<string, unknown> {
   const file = path.join(paths.knowledgeRoot, 'mc-wiki-zh-index', 'chunks.json')
@@ -1193,7 +1289,28 @@ export function searchWiki(paths: RuntimePaths, query: string, limit = 8): Recor
   let chunks: Record<string, unknown>[]
   try { chunks = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>[] } catch { return { ok: false, code: 'ASSET_INVALID', assetReady: false, query, hits: [], error: 'wiki index is invalid; prepare the asset again', remediation: { tool: 'modcrafting_prepare_assets', arguments: { names: ['mc-wiki-zh-index'] } } } }
   if (!Array.isArray(chunks)) return { ok: false, code: 'ASSET_INVALID', assetReady: false, query, hits: [], error: 'wiki index is invalid; prepare the asset again', remediation: { tool: 'modcrafting_prepare_assets', arguments: { names: ['mc-wiki-zh-index'] } } }
-  const needle = query.toLowerCase(); const hits = chunks.filter((item) => `${item.title || ''}\n${item.text || ''}`.toLowerCase().includes(needle)).slice(0, limit).map((item) => ({ title: item.title, category: item.category, standardId: item.standardId, snippet: String(item.text || '').slice(0, 700) })); return { ok: true, query, hits }
+  const needle = query.trim().toLowerCase()
+  const terms = [...new Set(needle.split(/[\s,，。、;；:/\\|()[\]]+/).filter((t) => t.length >= 1))]
+  const scored: Array<{ score: number; item: Record<string, unknown> }> = []
+  for (const item of chunks) {
+    const title = String(item.title || '').toLowerCase()
+    const body = String(item.text || '').toLowerCase()
+    const exact = Boolean(needle) && (title.includes(needle) || body.includes(needle))
+    let matched = 0
+    let titleHits = 0
+    for (const term of terms) {
+      const inTitle = title.includes(term)
+      const inBody = body.includes(term)
+      if (inTitle || inBody) matched += 1
+      if (inTitle) titleHits += 1
+    }
+    if (!exact && matched === 0) continue
+    const score = (exact ? 100 : 0) + titleHits * 25 + matched * 12 + (matched === terms.length ? 20 : 0)
+    scored.push({ score, item })
+  }
+  scored.sort((a, b) => b.score - a.score)
+  const hits = scored.slice(0, limit).map(({ item, score }) => ({ title: item.title, category: item.category, standardId: item.standardId, score, snippet: String(item.text || '').slice(0, 700) }))
+  return { ok: true, query, hits }
 }
 
 interface Job {
@@ -1218,7 +1335,7 @@ export class JobManager {
     this.jobs.set(id, job)
     void work({ id, output: job.output, setChild: (child) => { job.child = child; if (job.status === 'stopped') stopOwnedChild(child) }, cancelled: () => job.status === 'stopped' })
       .then((result) => { job.result = result; if (job.status !== 'stopped') job.status = 'completed'; job.finishedAt = new Date().toISOString() })
-      .catch((error) => { if (job.status !== 'stopped') job.status = 'failed'; job.error = String(error); Object.assign(job, { code: typeof error?.code === 'string' ? error.code : 'JOB_FAILED' }); job.finishedAt = new Date().toISOString() })
+      .catch((error) => { if (job.status !== 'stopped') job.status = 'failed'; job.error = String(error); if (error?.result && typeof error.result === 'object') job.result = error.result as Record<string, unknown>; Object.assign(job, { code: typeof error?.code === 'string' ? error.code : 'JOB_FAILED' }); job.finishedAt = new Date().toISOString() })
     return id
   }
   status(id: string, sessionId?: string): Record<string, unknown> {

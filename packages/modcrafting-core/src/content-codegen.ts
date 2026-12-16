@@ -46,11 +46,11 @@ export function generateContent(value: ContentObject, options: boolean | { split
   // Forge and NeoForge share the mapping but not the registry API, so each owns an emitter.
   if (loader === 'forge') {
     const bundle = value.kind === 'block' ? forgeBlockBundle(value, layout) : value.kind === 'food' ? forgeFoodBundle(value, layout, api) : forgeItemBundle(value, layout)
-    return { files: bundle.files, assets: [], main: '', registration: bundle.entry, langKey: bundle.langKey }
+    return { files: [...bundle.files, ...itemModelDefinitionFiles(layout, { namespace: modId, name })], assets: [], main: '', registration: bundle.entry, langKey: bundle.langKey }
   }
   if (loader === 'neoforge') {
     const bundle = value.kind === 'block' ? neoForgeBlockBundle(value, layout) : value.kind === 'food' ? neoForgeFoodBundle(value, layout, api) : neoForgeItemBundle(value, layout)
-    return { files: bundle.files, assets: [], main: '', registration: bundle.entry, langKey: bundle.langKey }
+    return { files: [...bundle.files, ...itemModelDefinitionFiles(layout, { namespace: modId, name })], assets: [], main: '', registration: bundle.entry, langKey: bundle.langKey }
   }
   const config = { modId, groupId, javaPackage: 'content' }
   const input = { config, name, displayName: value.displayName, layout, formFields: { ...p, specialFeatures: 'none', customRender: 'no', hasDurability: Number(p.durability) > 0 ? 'yes' : 'no', isMeat: 'no' } }
