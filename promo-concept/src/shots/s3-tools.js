@@ -1,16 +1,17 @@
 // S3 MULTI-VERSION REALMS（44–56 拍，22.0–28.0s，Drop #2 前半）：
-// v15 升级：
-//   1. 新增 6 座远景黄金黄昏浮空岛轮廓，消除天空边缘空洞感！
-//   2. 连续「居中 1 行破题 (3 大加载器 × 10 代 MC) → 丝滑归位左上角」+ 右上角随无人机掠过三岛实时高亮当前加载器与版本段 + 底部通透定标胶囊（绝不黑屏遮挡三岛全景！）
+// v16 升级：
+//   1. PMREM 黄金黄昏反射 + 斜射夕阳体积光束 + 真实蓬松树林远景岛 + 末地水晶连接信标紫色光束！
+//   2. 彻底告别居中遮挡第 1 岛：左上角无框电影大标题「3 大加载器 × 10 代 MC」+ 底部三段式加载器进度条随无人机飞掠实时点亮（Fabric → NeoForge → Forge），
+//      最后三岛同框时全亮汇聚出「30 套官方构建目标 · 一套源码全系适配」，手机与电脑端一眼秒懂！
 
 import * as THREE from 'three';
 import { BP, EV } from '../timeline.js';
-import { sat, lerp, smooth, ein, expoOut, backOut, decay, TAU, PAL, shake, hash1 } from '../gfx.js';
-import { kineticAnchor, cornerPill, bigBadge } from '../ui.js';
-import { makeCinemaSky, makeCinemaLights, makeVoxelClouds, Dust } from '../world.js';
+import { sat, lerp, smooth, eout, ein, expoOut, backOut, decay, TAU, PAL, shake, hash1 } from '../gfx.js';
+import { editorialLockup, loaderStrip, cinemaFrameTicks } from '../ui.js';
+import { makeCinemaSky, makeEnvMap, makeCinemaLights, makeSunShafts, makeVoxelClouds, Dust } from '../world.js';
 import { mcBlockMaterial } from '../textures.js';
 
-const _m = new THREE.Matrix4();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 
 function addInstancedBlocks(parent, coords, mat, geo) {
   if (!coords.length) return null;
@@ -32,7 +33,7 @@ function buildIslandBase(topKind, subKind, rockKind, rx, rz, seed) {
       const d = Math.hypot(x / rx, z / rz);
       if (d > 1.0 + (hash1(x * 7.1 + z * 13.3 + seed) - 0.5) * 0.22) continue;
       const hill = d < 0.65 && hash1(x * 3.1 + z * 5.7 + seed) > 0.58 ? 1 : 0;
-      const depth = Math.max(1, Math.round((1.05 - d) * 4.5 + hash1(x * 11 + z * 19 + seed) * 1.4));
+      const depth = Math.max(1, Math.round((1.05 - d) * 4.8 + hash1(x * 11 + z * 19 + seed) * 1.5));
       top.push([x, hill, z]);
       for (let dy = 1; dy <= depth; dy++) {
         (dy === 1 ? sub : rock).push([x, hill - dy, z]);
@@ -42,9 +43,9 @@ function buildIslandBase(topKind, subKind, rockKind, rx, rz, seed) {
   return { top, sub, rock };
 }
 
-function buildBeacon(colorHex, beamHeight = 65) {
+function buildBeacon(colorHex, beamHeight = 68) {
   const g = new THREE.Group();
-  const goldMat = mcBlockMaterial('gold_block', { roughness: 0.28, metalness: 0.55 });
+  const goldMat = mcBlockMaterial('gold_block', { roughness: 0.24, metalness: 0.68 });
   const bGeo = new THREE.BoxGeometry(1, 1, 1);
   for (let x = -1; x <= 1; x++) {
     for (let z = -1; z <= 1; z++) {
@@ -53,74 +54,105 @@ function buildBeacon(colorHex, beamHeight = 65) {
       g.add(b);
     }
   }
+  const coreMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: colorHex, emissiveIntensity: 0.25, roughness: 0.15 });
   const core = new THREE.Mesh(
     new THREE.BoxGeometry(0.92, 0.92, 0.92),
-    new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: colorHex, emissiveIntensity: 2.2, roughness: 0.15 }),
+    coreMat,
   );
   core.position.set(0, 1.46, 0);
   g.add(core);
-  const innerMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const outerMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const beamIn = new THREE.Mesh(new THREE.BoxGeometry(0.45, beamHeight, 0.45), innerMat);
-  beamIn.position.y = 1.6 + beamHeight / 2;
-  const beamOut = new THREE.Mesh(new THREE.BoxGeometry(1.05, beamHeight, 1.05), outerMat);
-  beamOut.position.y = 1.6 + beamHeight / 2;
-  g.add(beamIn, beamOut);
-  g.userData = { beamIn, beamOut, innerMat, outerMat };
+  // 信标光束锚定于顶部基座 (y=1.6)，通过 scale.y 实现“从底座直冲云霄”的点燃爆射！
+  const beamPivot = new THREE.Group();
+  beamPivot.position.y = 1.6;
+  const innerMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const outerMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const beamIn = new THREE.Mesh(new THREE.BoxGeometry(0.48, beamHeight, 0.48), innerMat);
+  beamIn.position.y = beamHeight / 2;
+  const beamOut = new THREE.Mesh(new THREE.BoxGeometry(1.18, beamHeight, 1.18), outerMat);
+  beamOut.position.y = beamHeight / 2;
+  beamPivot.add(beamIn, beamOut);
+  g.add(beamPivot);
+
+  const ringMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.16, 10, 48), ringMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 1.9;
+  ring.visible = false;
+  g.add(ring);
+
+  g.userData = { coreMat, beamPivot, beamIn, beamOut, innerMat, outerMat, ring, ringMat };
   return g;
 }
 
-function addDistantSkyIslands(scene, matTop, matRock) {
+function addDistantSkyIslands(scene, matTop, matRock, matLog, matLeaf) {
   const g = new THREE.BoxGeometry(2.2, 2.2, 2.2);
-  const tops = [], rocks = [];
+  const tops = [], rocks = [], logs = [], leaves = [];
   const specs = [
-    [-54, -4, -36, 5, 4, 1],
-    [-38, 12, -88, 6, 5, 2],
-    [48,  -2, -26, 5, 4, 3],
-    [60,  10, -82, 7, 5, 4],
-    [-8,  16, -120, 8, 5, 5],
-    [34,  18, -124, 7, 5, 6],
+    [-56, -4, -36, 5, 4, 1],
+    [-40, 12, -88, 6, 5, 2],
+    [50,  -2, -26, 5, 4, 3],
+    [62,  10, -82, 7, 5, 4],
+    [-8,  16, -122, 8, 5, 5],
+    [36,  18, -126, 7, 5, 6],
   ];
   for (const [cx, cy, cz, rx, rz, sd] of specs) {
     for (let x = -rx; x <= rx; x++) for (let z = -rz; z <= rz; z++) {
       const d = Math.hypot(x / rx, z / rz);
       if (d > 1.0) continue;
-      const dep = Math.max(1, Math.round((1.05 - d) * 3.0));
+      const dep = Math.max(1, Math.round((1.05 - d) * 3.2));
       tops.push([cx + x * 2.2, cy, cz + z * 2.2]);
       for (let dy = 1; dy <= dep; dy++) rocks.push([cx + x * 2.2, cy - dy * 2.2, cz + z * 2.2]);
     }
+    // 给每座远景黄昏浮空岛加上两棵蓬松双层冠松树，轮廓自然饱满
+    for (const [ox, oz] of [[-2, 0], [2, -1]]) {
+      const tx = cx + ox * 2.2, tz = cz + oz * 2.2;
+      logs.push([tx, cy + 2.2, tz], [tx, cy + 4.4, tz]);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        leaves.push([tx + dx * 2.2, cy + 4.4, tz + dz * 2.2]);
+        if (Math.abs(dx) + Math.abs(dz) <= 1) leaves.push([tx + dx * 2.2, cy + 6.6, tz + dz * 2.2]);
+      }
+      leaves.push([tx, cy + 8.8, tz]);
+    }
   }
   const add = (arr, m) => {
+    if (!arr.length) return;
     const im = new THREE.InstancedMesh(g, m, arr.length);
     arr.forEach(([x, y, z], i) => { _m.makeTranslation(x, y, z); im.setMatrixAt(i, _m); });
     scene.add(im);
   };
   add(tops, matTop);
   add(rocks, matRock);
+  add(logs, matLog);
+  add(leaves, matLeaf);
 }
 
 export const s3 = {
   id: 's3', from: 44, to: 56,
   init(env) {
     const scene = new THREE.Scene();
-    const sky = makeCinemaSky('sunset', {
-      zenith: '#1b3b7a', mid: '#4e79b8', horizon: '#f7ba7c', ground: '#3e3d5c',
+    const skyOpts = {
+      zenith: '#142b68', mid: '#486cb0', horizon: '#f7b272', ground: '#343052',
       sunDir: [0.22, 0.24, -0.94],
-      sunColor: '#fff4d4', haloColor: '#ffae5c', sunSize: 0.062, haloStrength: 0.85,
-    });
+      sunColor: '#fff4d4', haloColor: '#ffaa55', sunSize: 0.064, haloStrength: 0.90,
+    };
+    const sky = makeCinemaSky('sunset', skyOpts);
     scene.add(sky);
-    scene.fog = new THREE.FogExp2('#9d8ea8', 0.0042);
+    scene.environment = makeEnvMap(env.renderer, 'sunset', skyOpts);
+    scene.fog = new THREE.FogExp2('#9682a0', 0.0040);
 
     const cam = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 1800);
     const clouds = makeVoxelClouds({
-      count: 30, y: 28, spread: 260, zMin: -280, zMax: 50,
-      color: '#fff4e6', emissive: '#ffbe82', emissiveIntensity: 0.28, opacity: 0.90, seed: 47,
+      count: 32, y: 28, spread: 260, zMin: -280, zMax: 50,
+      color: '#fff4e6', emissive: '#ffbe82', emissiveIntensity: 0.30, opacity: 0.90, seed: 47,
     });
     scene.add(clouds);
 
-    const lights = makeCinemaLights('forge', { shadow: true, shadowRange: 55 });
-    lights.userData.hemi.intensity = 1.28;
-    lights.userData.key.intensity = 3.05;
+    const sunShafts = makeSunShafts({ count: 5, color: '#ffcf88', opacity: 0.085, spread: 75, y: 22, z: -48, tilt: -0.25, seed: 88 });
+    scene.add(sunShafts);
+
+    const lights = makeCinemaLights('sunset', { shadow: true, shadowRange: 55 });
+    lights.userData.hemi.intensity = 1.24;
+    lights.userData.key.intensity = 3.10;
     lights.userData.key.position.set(28, 38, 22);
     scene.add(lights);
 
@@ -135,17 +167,17 @@ export const s3 = {
     const matSpruce = mcBlockMaterial('spruce_planks');
     const matRoof = mcBlockMaterial('terracotta_roof');
     const matLeaves = mcBlockMaterial('leaves');
-    const matSnow = mcBlockMaterial('snow', { roughness: 0.72 });
-    const matWater = mcBlockMaterial('water', { emissiveIntensity: 0.22, roughness: 0.16, transparent: true, opacity: 0.86 });
-    const matWarmWin = mcBlockMaterial('warm_window', { emissiveIntensity: 0.75 });
-    const matLantern = mcBlockMaterial('lantern', { emissiveIntensity: 1.2 });
+    const matPineLeaves = mcBlockMaterial('spruce_leaves');
+    const matSnow = mcBlockMaterial('snow', { roughness: 0.68 });
+    const matWater = mcBlockMaterial('water', { emissiveIntensity: 0.24, roughness: 0.14, metalness: 0.22, transparent: true, opacity: 0.86 });
+    const matWarmWin = mcBlockMaterial('warm_window', { emissiveIntensity: 0.88 });
+    const matLantern = mcBlockMaterial('lantern', { emissiveIntensity: 1.35 });
     const matNether = mcBlockMaterial('nether_brick');
     const matEnd = mcBlockMaterial('end_stone');
-    const matObs = mcBlockMaterial('obsidian', { roughness: 0.48, metalness: 0.2 });
-    const matMagma = mcBlockMaterial('magma', { emissiveIntensity: 1.05 });
+    const matObs = mcBlockMaterial('obsidian', { roughness: 0.36, metalness: 0.42 });
+    const matMagma = mcBlockMaterial('magma', { emissiveIntensity: 1.18 });
 
-    // 远景黄昏浮空岛轮廓，增加世界层次
-    addDistantSkyIslands(scene, matGrass, matCobble);
+    addDistantSkyIslands(scene, matGrass, matCobble, matOakLog, matPineLeaves);
 
     // ═══════════ REALM 1：阳光橡木溪谷村落岛（Fabric） ═══════════
     const r1 = new THREE.Group();
@@ -225,8 +257,8 @@ export const s3 = {
       pineLeaves.push([tx, 6, tz]);
     }
     addInstancedBlocks(r2, pineLogs, matSpruce, boxGeo);
-    addInstancedBlocks(r2, pineLeaves, matLeaves, boxGeo);
-    const crysMat = new THREE.MeshStandardMaterial({ color: '#7dd3fc', emissive: '#38bdf8', emissiveIntensity: 1.5, roughness: 0.2 });
+    addInstancedBlocks(r2, pineLeaves, matPineLeaves, boxGeo);
+    const crysMat = new THREE.MeshStandardMaterial({ color: '#7dd3fc', emissive: '#38bdf8', emissiveIntensity: 1.8, roughness: 0.16, metalness: 0.2 });
     for (const [cx, cz, s] of [[-5, 1, 1.4], [5, 1, 1.2], [0, 5, 1.1]]) {
       const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.9 * s, 0), crysMat);
       c.scale.set(0.65, 1.85, 0.65);
@@ -263,12 +295,23 @@ export const s3 = {
     }
     addInstancedBlocks(r3, obsSpire, matObs, boxGeo);
     const endCrystals = [];
-    const ecMat = new THREE.MeshStandardMaterial({ color: '#f5d0fe', emissive: '#d946ef', emissiveIntensity: 2.0, roughness: 0.15 });
+    const ecMat = new THREE.MeshStandardMaterial({ color: '#f5d0fe', emissive: '#d946ef', emissiveIntensity: 2.3, roughness: 0.14 });
+    const crystalBeamMat = new THREE.MeshBasicMaterial({ color: '#e879f9', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const cBeamGeo = new THREE.CylinderGeometry(0.14, 0.14, 1, 6);
+    const beaconTip = new THREE.Vector3(0, 10.5, 0);
     for (const [cx, cy, cz] of [[-6, 13.0, -4], [6, 15.0, -4]]) {
-      const m = new THREE.Mesh(new THREE.OctahedronGeometry(1.25, 0), ecMat);
+      const m = new THREE.Mesh(new THREE.OctahedronGeometry(1.3, 0), ecMat);
       m.position.set(cx, cy, cz);
       r3.add(m);
       endCrystals.push(m);
+      // 末地水晶向中央 Forge 信标汇聚的紫色能量束！
+      const orig = new THREE.Vector3(cx, cy, cz);
+      const dir = beaconTip.clone().sub(orig);
+      const bm = new THREE.Mesh(cBeamGeo, crystalBeamMat);
+      bm.position.copy(orig.clone().add(beaconTip).multiplyScalar(0.5));
+      bm.scale.set(1, dir.length(), 1);
+      bm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      r3.add(bm);
     }
     const beacon3 = buildBeacon('#ff9d3b');
     beacon3.position.set(0, 8.6, 0);
@@ -276,52 +319,105 @@ export const s3 = {
     r3.position.set(22, 6.0, -72);
     scene.add(r3);
 
-    const bridgeBlocks = [];
-    const addBridge = (p0, p1, steps) => {
+    // 动态逐块铺设的木质悬索桥（随无人机推进实时在前方逐块弹落搭通！）
+    const makeBridgeCoords = (p0, p1, steps) => {
+      const arr = [];
       for (let i = 0; i <= steps; i++) {
         const f = i / steps;
         const bx = lerp(p0[0], p1[0], f);
         const by = lerp(p0[1], p1[1], f) - Math.sin(f * Math.PI) * 1.4;
         const bz = lerp(p0[2], p1[2], f);
-        bridgeBlocks.push([Math.round(bx), Math.round(by), Math.round(bz)]);
-        bridgeBlocks.push([Math.round(bx) + 1, Math.round(by), Math.round(bz)]);
+        arr.push([Math.round(bx), Math.round(by), Math.round(bz), f]);
+        arr.push([Math.round(bx) + 1, Math.round(by), Math.round(bz), f]);
       }
+      return arr;
     };
-    addBridge([-10, 0.5, -13], [-1, 3.2, -31], 24);
-    addBridge([9, 3.5, -45], [16, 6.2, -64], 24);
-    addInstancedBlocks(scene, bridgeBlocks, matOakPlank, boxGeo);
+    const bridge1Coords = makeBridgeCoords([-10, 0.5, -13], [-1, 3.2, -31], 24);
+    const bridge2Coords = makeBridgeCoords([9, 3.5, -45], [16, 6.2, -64], 24);
+    const makeDynBridge = (coords) => {
+      const im = new THREE.InstancedMesh(boxGeo, matOakPlank, coords.length);
+      im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
+      scene.add(im);
+      return { im, coords };
+    };
+    const dynBridges = [
+      { ...makeDynBridge(bridge1Coords), fromBt: 45.2, dur: 2.55 },
+      { ...makeDynBridge(bridge2Coords), fromBt: 48.6, dur: 2.50 },
+    ];
 
-    const dust = new Dust(160, { px: 210, max: 6, seed: 63 });
+    const dust = new Dust(180, { px: 220, max: 6.5, seed: 63 });
     scene.add(dust.points);
 
-    scene.userData = { cam, clouds, r1, r2, r3, beacons: [beacon1, beacon2, beacon3], endCrystals, dust };
+    scene.userData = { cam, clouds, sunShafts, r1, r2, r3, beacons: [beacon1, beacon2, beacon3], endCrystals, crystalBeamMat, dynBridges, dust };
     env.s3 = scene;
   },
 
   frame(t, u, env) {
-    const { cam, clouds, beacons, endCrystals, dust } = env.s3.userData;
+    const { cam, clouds, sunShafts, beacons, endCrystals, crystalBeamMat, dynBridges, dust } = env.s3.userData;
     env.scene = env.s3; env.camera = cam;
     const bt = u / BP + 44;
 
-    // 无人机全程保持顺滑飞行（绝不冻帧！）
-    const pFly = sat((bt - 44.8) / 10.6);
+    const pFly = sat((bt - 44.3) / 11.1);
+
+    // 1. 动态悬索桥在镜头前方逐块落木搭通（绝非死板静态桥！）
+    for (const br of dynBridges) {
+      const prog = sat((bt - br.fromBt) / br.dur);
+      for (let i = 0; i < br.coords.length; i++) {
+        const [x, y, z, f] = br.coords[i];
+        const p = sat((prog - f * 0.92) / 0.14);
+        if (p <= 0.001) {
+          _p.set(x, y - 50, z);
+          _s.setScalar(0.0001);
+        } else {
+          const e = backOut(p, 1.7);
+          _p.set(x, y + (1 - e) * 3.8, z);
+          _s.setScalar(lerp(0.3, 1.0, e));
+        }
+        _m.compose(_p, _q.identity(), _s);
+        br.im.setMatrixAt(i, _m);
+      }
+      br.im.instanceMatrix.needsUpdate = true;
+    }
+
+    // 2. 三座信标随航拍抵达依次轰然点燃冲天 + 水平光环爆发！
+    const igniteBts = [44.45, 47.85, 51.15];
+    beacons.forEach((bc, i) => {
+      const age = (bt - igniteBts[i]) * BP;
+      const onP = sat(age / 0.34);
+      const ignited = age >= 0;
+      bc.userData.coreMat.emissiveIntensity = ignited ? (2.4 + decay(age, 5) * 4.5) : 0.25;
+      bc.userData.beamPivot.scale.set(
+        ignited ? lerp(1.5, 1.0, eout(onP, 2)) : 0.001,
+        ignited ? Math.max(0.001, eout(onP, 2.2)) : 0.001,
+        ignited ? lerp(1.5, 1.0, eout(onP, 2)) : 0.001,
+      );
+      bc.userData.beamIn.rotation.y = t * 1.8;
+      bc.userData.beamOut.rotation.y = -t * 1.1;
+      bc.userData.innerMat.opacity = ignited ? 0.92 * onP : 0;
+      bc.userData.outerMat.opacity = ignited ? (0.48 + Math.sin(t * 5 + i) * 0.08 + decay(age, 4) * 0.35) * onP : 0;
+
+      const rp = sat(age / 0.72);
+      bc.userData.ring.visible = ignited && rp < 0.99;
+      if (bc.userData.ring.visible) {
+        bc.userData.ring.scale.setScalar(lerp(1.0, 10.5, eout(rp, 2.1)));
+        bc.userData.ringMat.opacity = (1 - rp) * 0.92;
+      }
+    });
+
+    // Forge 岛末地水晶光链随第 3 座信标同步拉亮！
+    const cChainP = sat((bt - igniteBts[2]) / 0.42);
+    crystalBeamMat.opacity = cChainP * (0.52 + Math.sin(t * 7) * 0.10);
 
     endCrystals.forEach((c, i) => {
       c.rotation.set(t * 1.6 + i, t * 2.2, 0);
-      c.position.y += Math.sin(t * 3 + i) * 0.008;
-    });
-    beacons.forEach((bc, i) => {
-      const active = bt >= 45.2 + i * 3.0;
-      bc.userData.beamIn.rotation.y = t * 1.8;
-      bc.userData.beamOut.rotation.y = -t * 1.1;
-      bc.userData.outerMat.opacity = active ? 0.44 + Math.sin(t * 5 + i) * 0.08 : 0.20;
+      c.position.y = (i === 0 ? 13.0 : 15.0) + Math.sin(t * 3 + i) * 0.45;
     });
 
     const pts = [
-      { pos: [-28, 11.0, 18],  look: [-15, 2.8, -6]  },
-      { pos: [-11, 10.5, -14], look: [3, 5.2, -38]   },
-      { pos: [14, 13.5, -47],  look: [22, 9.0, -72]  },
-      { pos: [28, 24.0, 16],   look: [2, 4.5, -38]   },
+      { pos: [-28, 10.6, 17],  look: [-15, 2.8, -6]  },
+      { pos: [-11, 10.4, -14], look: [3, 5.2, -38]   },
+      { pos: [14, 13.6, -47],  look: [22, 9.0, -72]  },
+      { pos: [28, 24.5, 17],   look: [2, 4.8, -38]   },
     ];
     const segF = pFly * 3;
     const idx = Math.min(2, Math.floor(segF));
@@ -341,12 +437,13 @@ export const s3 = {
     );
     cam.updateProjectionMatrix();
 
+    sunShafts.userData.update(t);
     clouds.userData.update(t);
     dust.update((i, aa, bb, cc, dd, col) => {
       const ang = aa * TAU + t * 0.05, r = 18 + cc * 55;
       col.set(aa > 0.5 ? '#ffd25a' : '#7cc4ff');
-      const tw = 0.3 + 0.6 * hash1(i + Math.floor(t * 6));
-      return [cam.position.x + Math.cos(ang) * r, 4 + dd * 24, cam.position.z - 18 + Math.sin(ang) * r * 0.7, col.r * tw, col.g * tw, col.b * tw, 0.45 + bb * 0.7];
+      const tw = 0.32 + 0.65 * hash1(i + Math.floor(t * 6));
+      return [cam.position.x + Math.cos(ang) * r, 4 + dd * 24, cam.position.z - 18 + Math.sin(ang) * r * 0.7, col.r * tw, col.g * tw, col.b * tw, 0.48 + bb * 0.72];
     });
   },
 
@@ -355,51 +452,39 @@ export const s3 = {
     const outDark = ein(sat((bt - 55.3) / 0.7), 2);
     return {
       mb: 3,
-      ca: 0.18,
+      ca: 0.16,
       zoom: 0,
       flash: decay((bt - 44) * BP, 10) * 0.14,
       vig: 0.18,
-      exposure: 1.07 - outDark * 0.36,
-      sat: 1.15,
-      warmth: 0.68,
-      bloom: 0.28,
+      exposure: 1.07 - outDark * 0.38,
+      sat: 1.12,
+      warmth: 0.54,
+      bloom: 0.30,
+      streak: 0.16,
     };
   },
 
   draw(ctx, t, u) {
     const bt = u / BP + 44;
+    cinemaFrameTicks(ctx, 0.22, '#fff4e0');
 
-    // 随无人机航拍实时更新右上角当前生态岛对应的加载器与版本区间！
-    const realm = bt < 48.6
-      ? { tag: 'Fabric · MC 1.20.1 — 1.21.4', col: PAL.gold }
-      : bt < 51.8
-        ? { tag: 'NeoForge · MC 1.21.5 — 1.21.11', col: '#7dd3fc' }
-        : { tag: 'Forge · MC 26.1 — 26.3', col: '#ffaa5e' };
-
-    // 1. 居中 1 行破题 (44.0..45.4拍) → 丝滑归位左上角，全程伴随右上角加载器版本实时标签！
-    kineticAnchor(ctx, bt, {
+    // 1. 左上角无框电影标题（绝不挡住第一座生态岛，全程清晰锚定主题！）
+    editorialLockup(ctx, bt, {
       from: EV.s3TitleFrom,
-      dockAt: EV.s3TitleDock,
-      dockDur: 0.56,
       to: EV.s3TitleTo,
       title: '3 大加载器 × 10 代 MC',
+      subtitle: '一套源码跨版本适配 · 全系生态一网打尽',
       accent: PAL.gold,
-      cornerTag: realm.tag,
-      cornerColor: realm.col,
-      dim: 0.34,
-      baseSize: 104,
-      dockScale: 0.46,
+      position: 'top-left',
+      titleSize: 64,
+      subSize: 30,
     });
 
-    // 2. 全景三岛同框时（53.6–55.8 拍），下方通透浮现金色定标徽章，完全不遮挡上方三座生态岛！
-    if (bt >= EV.s3OutroFrom && bt <= EV.s3TitleTo) {
-      const p = sat((bt - EV.s3OutroFrom) / 0.35);
-      const out = sat((EV.s3TitleTo - bt) / 0.28);
-      bigBadge(ctx, 960, 946 + (1 - expoOut(p)) * 28, '30 套官方构建目标 · 一套源码全系适配', {
-        size: 48, padX: 46, h: 90, borderColor: PAL.gold,
-        fillColor: 'rgba(8, 14, 28, 0.86)', textColor: PAL.gold,
-        alpha: Math.min(sat(p * 2.5), out), scale: backOut(p, 1.4), radius: 22,
-      });
-    }
+    // 2. 底部三加载器实时高亮进度条（随航拍依次点亮 Fabric → NeoForge → Forge，三岛全景齐亮并定标 30 套目标！）
+    const activeIdx = bt < 48.2 ? 0 : bt < 51.4 ? 1 : 2;
+    const allLit = bt >= EV.s3OutroFrom;
+    const stripA = Math.min(expoOut(sat((bt - 44.35) / 0.35)), sat((EV.s3TitleTo - bt) / 0.28));
+    const summaryText = allLit ? '30 套官方构建目标 · 一套源码全系适配' : '';
+    loaderStrip(ctx, activeIdx, allLit, stripA, { y: 980, summaryText });
   },
 };

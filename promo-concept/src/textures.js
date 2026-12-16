@@ -1,9 +1,10 @@
-// 程序化 16×16 Minecraft 电影级像素材质库 v12（官方预告片级暖色调色 + 块边微 AO 倒角 + 真实受光，杜绝塑料自发光）。
+// 程序化 16×16 Minecraft 电影级像素材质库 v16（官方预告片级自然绿调 + 自动凹凸法线细节 bumpMap + 块边微 AO 倒角）。
 
 import * as THREE from 'three';
 import { mulberry32 } from './gfx.js';
 
 const _texCache = new Map();
+const _bumpCache = new Map();
 const _matCache = new Map();
 
 function makeCanvasTex(key, drawFn, { transparent = false, bevel = true } = {}) {
@@ -14,15 +15,17 @@ function makeCanvasTex(key, drawFn, { transparent = false, bevel = true } = {}) 
   const ctx = c.getContext('2d');
   const px = (x, y, col) => { ctx.fillStyle = col; ctx.fillRect(x * S, y * S, S, S); };
   drawFn(px, ctx, N, S);
-  // 极克制的 1px 块边微倒角 + 接触 AO（让相邻方块的棱线在阳光下像 MC 官方预告片一样立体清晰）
+
+  // 精致的 1px 块边微倒角 + 接触 AO（在阳光与 IBL 环境下赋予方块清晰微立体棱边）
   if (bevel && !transparent) {
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.fillRect(0, 0, N * S, S * 0.65);
-    ctx.fillRect(0, 0, S * 0.65, N * S);
-    ctx.fillStyle = 'rgba(10,14,24,0.16)';
-    ctx.fillRect(0, N * S - S * 0.85, N * S, S * 0.85);
-    ctx.fillRect(N * S - S * 0.85, 0, S * 0.85, N * S);
+    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    ctx.fillRect(0, 0, N * S, S * 0.55);
+    ctx.fillRect(0, 0, S * 0.55, N * S);
+    ctx.fillStyle = 'rgba(8,12,22,0.18)';
+    ctx.fillRect(0, N * S - S * 0.75, N * S, S * 0.75);
+    ctx.fillRect(N * S - S * 0.75, 0, S * 0.75, N * S);
   }
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.magFilter = THREE.NearestFilter;
@@ -30,6 +33,28 @@ function makeCanvasTex(key, drawFn, { transparent = false, bevel = true } = {}) 
   tex.generateMipmaps = !transparent;
   tex.anisotropy = 8;
   _texCache.set(key, tex);
+
+  // 自动生成灰度凹凸贴图（让石砖接缝、木纹、红瓦、矿石在阳光下捕捉真实微高光！）
+  const bc = document.createElement('canvas');
+  bc.width = N * S; bc.height = N * S;
+  const bctx = bc.getContext('2d');
+  bctx.drawImage(c, 0, 0);
+  const img = bctx.getImageData(0, 0, bc.width, bc.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = Math.min(255, Math.max(0, Math.round(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114)));
+    d[i] = d[i + 1] = d[i + 2] = lum;
+    d[i + 3] = 255;
+  }
+  bctx.putImageData(img, 0, 0);
+  const bTex = new THREE.CanvasTexture(bc);
+  bTex.colorSpace = THREE.NoColorSpace;
+  bTex.magFilter = THREE.NearestFilter;
+  bTex.minFilter = THREE.LinearMipmapLinearFilter;
+  bTex.generateMipmaps = true;
+  bTex.anisotropy = 4;
+  _bumpCache.set(key, bTex);
+
   return tex;
 }
 
@@ -44,39 +69,39 @@ export function mcTexture(name) {
   switch (name) {
     case 'grass_top':
       return makeCanvasTex(name, (px, _, N) => {
-        // MC 官方预告片级柔和暖草绿（告别刺眼荧光绿）
-        noiseFill(px, N, ['#5a9e3d', '#63ab44', '#519136', '#6db54b', '#56983b'], 101);
+        // MC 官方预告片级自然翠绿（低黄偏青翠，彻底杜绝荧光黄绿）
+        noiseFill(px, N, ['#498d3c', '#519942', '#428036', '#5aa448', '#468739', '#3f7a33'], 101);
       });
     case 'dirt':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#7e583b', '#704d33', '#8a6242', '#64432b', '#775337'], 102);
+        noiseFill(px, N, ['#785337', '#6a482f', '#845d3f', '#5e3f28', '#714e34'], 102);
       });
     case 'grass_side':
       return makeCanvasTex(name, (px, _, N) => {
         const rnd = mulberry32(103);
-        const dirt = ['#7e583b', '#704d33', '#8a6242', '#64432b'];
-        const grass = ['#5a9e3d', '#66ad46', '#4e8f34', '#70b84f'];
+        const dirt = ['#785337', '#6a482f', '#845d3f', '#5e3f28'];
+        const grass = ['#498d3c', '#539c44', '#417f35', '#5ba649'];
         const edge = [3, 4, 3, 5, 4, 3, 4, 5, 3, 4, 3, 4, 5, 3, 4, 3];
         for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
           const isGrass = y < edge[x];
           const pal = isGrass ? grass : dirt;
-          px(x, y, y === edge[x] ? '#4c3320' : pal[(rnd() * pal.length) | 0]);
+          px(x, y, y === edge[x] ? '#452e1d' : pal[(rnd() * pal.length) | 0]);
         }
       });
     case 'sand':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#e2d29f', '#d9c68f', '#ebdcb0', '#cfbc84', '#dfd09c'], 104);
+        noiseFill(px, N, ['#dfd09c', '#d5c48c', '#e8daac', '#cbb980', '#dbcb96'], 104);
       });
     case 'stone':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#7b828c', '#707780', '#878e99', '#666c75', '#757c85'], 131);
+        noiseFill(px, N, ['#78808c', '#6c7480', '#848d9a', '#616873', '#717985'], 131);
       });
     case 'cobble':
       return makeCanvasTex(name, (px, _, N) => {
         const rnd = mulberry32(105);
-        const pal = ['#7a828e', '#6c737f', '#89919e', '#5d646f', '#737b87'];
+        const pal = ['#757e8c', '#67707d', '#848e9c', '#59616e', '#6f7885'];
         noiseFill(px, N, pal, 105);
-        const seam = '#444b55';
+        const seam = '#3c434f';
         for (let x = 0; x < N; x++) {
           if (x !== 4 && x !== 11) px(x, 4, seam);
           if (x !== 2 && x !== 9) px(x, 9, seam);
@@ -85,49 +110,49 @@ export function mcTexture(name) {
         for (let y = 0; y < 5; y++) px(6, y, seam);
         for (let y = 5; y < 10; y++) { px(2, y, seam); px(11, y, seam); }
         for (let y = 10; y < 15; y++) { px(7, y, seam); px(14, y, seam); }
-        for (let i = 0; i < 12; i++) px((rnd() * N) | 0, (rnd() * N) | 0, '#9ba4b2');
+        for (let i = 0; i < 12; i++) px((rnd() * N) | 0, (rnd() * N) | 0, '#9ba6b5');
       });
     case 'stone_brick':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#6e7684', '#636b78', '#7a8391', '#5a616e'], 106);
-        for (let x = 0; x < N; x++) { px(x, 0, '#3e4450'); px(x, 8, '#3e4450'); px(x, 1, '#8c95a6'); px(x, 9, '#8c95a6'); }
-        for (let y = 0; y < 8; y++) px(0, y, '#3e4450');
-        for (let y = 8; y < 16; y++) px(8, y, '#3e4450');
+        noiseFill(px, N, ['#6c7585', '#616a78', '#798292', '#575f6e'], 106);
+        for (let x = 0; x < N; x++) { px(x, 0, '#383f4c'); px(x, 8, '#383f4c'); px(x, 1, '#929cb0'); px(x, 9, '#929cb0'); }
+        for (let y = 0; y < 8; y++) px(0, y, '#383f4c');
+        for (let y = 8; y < 16; y++) px(8, y, '#383f4c');
       });
     case 'deepslate_brick':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#363c4a', '#2e3340', '#3f4656', '#272c38'], 132);
-        for (let x = 0; x < N; x++) { px(x, 0, '#181c24'); px(x, 8, '#181c24'); px(x, 1, '#4c5468'); px(x, 9, '#4c5468'); }
-        for (let y = 0; y < 8; y++) px(0, y, '#181c24');
-        for (let y = 8; y < 16; y++) px(8, y, '#181c24');
+        noiseFill(px, N, ['#384050', '#2f3645', '#424b5e', '#282e3b'], 132);
+        for (let x = 0; x < N; x++) { px(x, 0, '#161a24'); px(x, 8, '#161a24'); px(x, 1, '#545f76'); px(x, 9, '#545f76'); }
+        for (let y = 0; y < 8; y++) px(0, y, '#161a24');
+        for (let y = 8; y < 16; y++) px(8, y, '#161a24');
       });
     case 'terracotta_roof':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#9e4632', '#913e2c', '#ad503b', '#823626'], 133);
+        noiseFill(px, N, ['#a64935', '#96402e', '#b5543e', '#863727'], 133);
         for (let x = 0; x < N; x++) {
-          px(x, 3, '#632619'); px(x, 7, '#632619'); px(x, 11, '#632619'); px(x, 15, '#632619');
-          px(x, 0, '#bd614a'); px(x, 8, '#bd614a');
+          px(x, 3, '#5f2317'); px(x, 7, '#5f2317'); px(x, 11, '#5f2317'); px(x, 15, '#5f2317');
+          px(x, 0, '#c86850'); px(x, 8, '#c86850');
         }
-        for (let y = 0; y < 4; y++) px(4, y, '#632619');
-        for (let y = 4; y < 8; y++) px(11, y, '#632619');
-        for (let y = 8; y < 12; y++) px(2, y, '#632619');
-        for (let y = 12; y < 16; y++) px(9, y, '#632619');
+        for (let y = 0; y < 4; y++) px(4, y, '#5f2317');
+        for (let y = 4; y < 8; y++) px(11, y, '#5f2317');
+        for (let y = 8; y < 12; y++) px(2, y, '#5f2317');
+        for (let y = 12; y < 16; y++) px(9, y, '#5f2317');
       });
     case 'nether_brick':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#4a222b', '#3d1b23', '#592933', '#33151c'], 134);
-        for (let x = 0; x < N; x++) { px(x, 0, '#210c11'); px(x, 8, '#210c11'); }
-        for (let y = 0; y < 8; y++) px(0, y, '#210c11');
-        for (let y = 8; y < 16; y++) px(8, y, '#210c11');
+        noiseFill(px, N, ['#4d222d', '#3f1b24', '#5c2a36', '#34151d'], 134);
+        for (let x = 0; x < N; x++) { px(x, 0, '#1f0b10'); px(x, 8, '#1f0b10'); px(x, 1, '#6b3341'); }
+        for (let y = 0; y < 8; y++) px(0, y, '#1f0b10');
+        for (let y = 8; y < 16; y++) px(8, y, '#1f0b10');
       });
     case 'end_stone':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#e2dfa0', '#d6d18d', '#edeab5', '#c7c17b', '#dcd898'], 135);
+        noiseFill(px, N, ['#e0dca0', '#d3ce8c', '#ebe8b4', '#c4be7a', '#dad697'], 135);
       });
     case 'oak_log_side':
       return makeCanvasTex(name, (px, _, N) => {
         const rnd = mulberry32(107);
-        const cols = ['#6d4f32', '#5e4228', '#7c5b3b', '#4f3720', '#66492d'];
+        const cols = ['#6b4c30', '#5c4026', '#7a5939', '#4d351e', '#64472c'];
         for (let x = 0; x < N; x++) {
           const base = x % 4 === 0 ? 3 : x % 2 === 0 ? 1 : 0;
           for (let y = 0; y < N; y++) {
@@ -140,36 +165,42 @@ export function mcTexture(name) {
       return makeCanvasTex(name, (px, _, N) => {
         for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
           const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
-          px(x, y, d > 6.5 ? '#593e23' : d > 5.0 ? '#bd9660' : d > 3.5 ? '#a37d4a' : d > 2.0 ? '#c9a36c' : '#946e3f');
+          px(x, y, d > 6.5 ? '#573c22' : d > 5.0 ? '#bc945e' : d > 3.5 ? '#a17b48' : d > 2.0 ? '#c8a16a' : '#926c3d');
         }
       });
     case 'oak_planks':
       return makeCanvasTex(name, (px, _, N) => {
         const rnd = mulberry32(108);
-        const pal = ['#c89e66', '#bc9259', '#d4aa72', '#b0864f'];
+        const pal = ['#c89e64', '#bc9258', '#d4aa70', '#b0864e'];
         for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-          if (y % 4 === 0) px(x, y, '#825f35');
-          else if ((y < 4 && x === 7) || (y >= 4 && y < 8 && x === 12) || (y >= 8 && y < 12 && x === 4) || (y >= 12 && x === 10)) px(x, y, '#8a663b');
+          if (y % 4 === 0) px(x, y, '#7d5a32');
+          else if ((y < 4 && x === 7) || (y >= 4 && y < 8 && x === 12) || (y >= 8 && y < 12 && x === 4) || (y >= 12 && x === 10)) px(x, y, '#886339');
           else px(x, y, pal[(rnd() * pal.length) | 0]);
         }
       });
     case 'spruce_planks':
       return makeCanvasTex(name, (px, _, N) => {
         const rnd = mulberry32(109);
-        const pal = ['#784729', '#6b3e22', '#855131', '#60361d'];
+        const pal = ['#744528', '#673c21', '#814e2f', '#5c341c'];
         for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-          if (y % 4 === 0) px(x, y, '#472512');
-          else if ((y < 4 && x === 9) || (y >= 4 && y < 8 && x === 3) || (y >= 8 && y < 12 && x === 11) || (y >= 12 && x === 6)) px(x, y, '#4d2814');
+          if (y % 4 === 0) px(x, y, '#432210');
+          else if ((y < 4 && x === 9) || (y >= 4 && y < 8 && x === 3) || (y >= 8 && y < 12 && x === 11) || (y >= 12 && x === 6)) px(x, y, '#4a2613');
           else px(x, y, pal[(rnd() * pal.length) | 0]);
         }
       });
     case 'leaves':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#3b853e', '#479948', '#2e6e31', '#54ab53', '#3f8f42', '#265c29'], 110);
+        // 自然橡树绿叶（带深暗孔隙层次，立体丰满不发荧光）
+        noiseFill(px, N, ['#317436', '#3d8641', '#27612b', '#48964b', '#367c3b', '#1e4f22'], 110);
+      });
+    case 'spruce_leaves':
+      return makeCanvasTex(name, (px, _, N) => {
+        // 深冷松针绿（区分云杉与橡树，丰富山谷与雪山生态层次！）
+        noiseFill(px, N, ['#235342', '#2c624e', '#1c4436', '#35705a', '#265947', '#16362b'], 140);
       });
     case 'snow':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#eef5ff', '#e4eefc', '#f8fbff', '#dae8fa'], 111);
+        noiseFill(px, N, ['#eef5ff', '#e4eefc', '#f8fbff', '#d8e7fa'], 111);
       });
     case 'glass':
       return makeCanvasTex(name, (px, _, N) => {
@@ -181,10 +212,10 @@ export function mcTexture(name) {
       }, { bevel: false });
     case 'warm_window':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#ffcf6e', '#ffdc8a', '#f5b84c', '#ffe8ad'], 136);
+        noiseFill(px, N, ['#ffd273', '#ffe094', '#f7bc50', '#ffebb5'], 136);
         for (let i = 0; i < N; i++) {
-          px(i, 0, '#5c3c22'); px(i, 15, '#5c3c22'); px(0, i, '#5c3c22'); px(15, i, '#5c3c22');
-          px(i, 7, '#6b4729'); px(7, i, '#6b4729');
+          px(i, 0, '#58381f'); px(i, 15, '#58381f'); px(0, i, '#58381f'); px(15, i, '#58381f');
+          px(i, 7, '#694427'); px(7, i, '#694427');
         }
       }, { bevel: false });
     case 'crafting_top':
@@ -230,17 +261,17 @@ export function mcTexture(name) {
       return makeCanvasTex(name, (px, _, N) => {
         noiseFill(px, N, ['#f5b841', '#ffcf66', '#e39e2b', '#ffe49e'], 116);
         for (let i = 0; i < N; i++) {
-          px(i, 0, '#7d4c14'); px(i, 15, '#7d4c14'); px(0, i, '#7d4c14'); px(15, i, '#7d4c14');
+          px(i, 0, '#7a4a12'); px(i, 15, '#7a4a12'); px(0, i, '#7a4a12'); px(15, i, '#7a4a12');
         }
-        for (let y = 4; y <= 11; y++) for (let x = 4; x <= 11; x++) px(x, y, '#fff4cf');
+        for (let y = 4; y <= 11; y++) for (let x = 4; x <= 11; x++) px(x, y, '#fff7db');
       }, { bevel: false });
     case 'obsidian':
       return makeCanvasTex(name, (px, _, N) => {
         const rnd = mulberry32(117);
-        const pal = ['#1a1329', '#231a38', '#140e21', '#2d2147', '#422f6e'];
+        const pal = ['#1a132c', '#251b3e', '#140e24', '#312352', '#473378'];
         for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
           const r = rnd();
-          px(x, y, r > 0.88 ? '#5a3d96' : pal[(r * 4) | 0]);
+          px(x, y, r > 0.86 ? '#6a49b0' : pal[(r * 4) | 0]);
         }
       });
     case 'magma':
@@ -248,12 +279,12 @@ export function mcTexture(name) {
         const rnd = mulberry32(137);
         for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
           const r = rnd();
-          px(x, y, r > 0.82 ? '#ffe066' : r > 0.62 ? '#ff7b29' : r > 0.44 ? '#9e261b' : '#2e1518');
+          px(x, y, r > 0.80 ? '#ffe570' : r > 0.60 ? '#ff7a24' : r > 0.42 ? '#a32418' : '#2c1317');
         }
       }, { bevel: false });
     case 'starlight_ore':
       return makeCanvasTex(name, (px, _, N) => {
-        noiseFill(px, N, ['#3a4254', '#303747', '#454e63', '#292f3d'], 118);
+        noiseFill(px, N, ['#384154', '#2e3646', '#444e64', '#272d3c'], 118);
         const gems = [[3, 3, '#7cc4ff'], [4, 3, '#eef6ff'], [4, 4, '#4b86ff'], [11, 4, '#ffd25a'], [12, 4, '#fff4cf'], [11, 5, '#e09f24'],
           [6, 9, '#7cc4ff'], [7, 9, '#eef6ff'], [7, 10, '#4b86ff'], [12, 11, '#7cc4ff'], [11, 12, '#4b86ff'], [3, 12, '#ffd25a'], [4, 12, '#fff4cf']];
         gems.forEach(([x, y, c]) => px(x, y, c));
@@ -263,7 +294,7 @@ export function mcTexture(name) {
         noiseFill(px, N, ['#f2be35', '#ffd65c', '#e0a51d', '#ffdf78'], 119);
         for (let i = 0; i < N; i++) {
           px(i, 0, '#b87d0d'); px(i, 15, '#996408'); px(0, i, '#b87d0d'); px(15, i, '#996408');
-          if (i >= 2 && i <= 13) { px(i, 2, '#fff0b3'); px(2, i, '#fff0b3'); px(i, 13, '#cc8e14'); px(13, i, '#cc8e14'); }
+          if (i >= 2 && i <= 13) { px(i, 2, '#fff2bc'); px(2, i, '#fff2bc'); px(i, 13, '#cc8e14'); px(13, i, '#cc8e14'); }
         }
       });
     case 'lapis_block':
@@ -279,14 +310,95 @@ export function mcTexture(name) {
         const rnd = mulberry32(122);
         for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
           const wave = ((x + y * 2) % 6 === 0);
-          px(x, y, wave ? '#73c6ff' : rnd() > 0.5 ? '#2f8ce0' : '#2475c4');
+          px(x, y, wave ? '#8ad4ff' : rnd() > 0.5 ? '#2d8ee0' : '#2174c2');
         }
       }, { bevel: false });
     case 'hammer_steel':
       return makeCanvasTex(name, (px, _, N) => {
         noiseFill(px, N, ['#78a6f0', '#6794e0', '#8cb6f7', '#5682d1'], 123);
-        for (let i = 0; i < N; i++) { px(i, 0, '#d6ebff'); px(i, 15, '#3658a8'); }
+        for (let i = 0; i < N; i++) { px(i, 0, '#e0f0ff'); px(i, 15, '#3455a6'); }
       });
+    case 'dark_window':
+      return makeCanvasTex(name, (px, _, N) => {
+        noiseFill(px, N, ['#1b2a42', '#152238', '#22344f', '#121d30'], 139);
+        for (let i = 0; i < N; i++) {
+          px(i, 0, '#462c18'); px(i, 15, '#462c18'); px(0, i, '#462c18'); px(15, i, '#462c18');
+          px(i, 7, '#54361f'); px(7, i, '#54361f');
+        }
+        px(3, 3, '#3b5984'); px(4, 3, '#3b5984'); px(3, 4, '#2d4569');
+        px(11, 11, '#3b5984'); px(12, 11, '#2d4569');
+      }, { bevel: false });
+    case 'bookshelf_side':
+      return makeCanvasTex(name, (px, _, N) => {
+        const planks = ['#c89e64', '#bc9258', '#d4aa70', '#b0864e'];
+        const spines = ['#b83232', '#2f6db5', '#3b8c4a', '#d49a2a', '#7c44a8', '#2b8a8a', '#c95c2b', '#e6dfd0'];
+        const rnd = mulberry32(141);
+        for (let y = 0; y < N; y++) {
+          for (let x = 0; x < N; x++) {
+            const isShelf = y <= 1 || y === 7 || y === 8 || y >= 14;
+            if (isShelf) {
+              px(x, y, (y === 1 || y === 7 || y === 14) ? '#7d5a32' : planks[(rnd() * planks.length) | 0]);
+            } else {
+              px(x, y, '#1c1510');
+            }
+          }
+        }
+        // 两排彩色 MC 经典附魔书脊（带金/白书腰细节！）
+        for (const rowY of [2, 9]) {
+          let x = 1;
+          let bi = rowY * 3;
+          while (x < 15) {
+            const bw = (x % 5 === 0) ? 3 : 2;
+            const col = spines[(bi++ + rowY) % spines.length];
+            const trim = (bi % 3 === 0) ? '#ffd25a' : '#e8eef8';
+            const topGap = (bi % 4 === 0) ? 1 : 0;
+            for (let bx = x; bx < Math.min(15, x + bw); bx++) {
+              for (let by = rowY + topGap; by < rowY + 5; by++) {
+                px(bx, by, (by === rowY + 2 && bw >= 2) ? trim : col);
+              }
+            }
+            x += bw;
+            if (x < 15 && bi % 3 === 0) x += 1;
+          }
+        }
+      });
+    case 'enchant_top':
+      return makeCanvasTex(name, (px, _, N) => {
+        noiseFill(px, N, ['#1a132c', '#251b3e', '#140e24', '#312352'], 142);
+        // 经典绯红附魔台绒布 + 璀璨青钻四角嵌饰
+        for (let y = 2; y <= 13; y++) for (let x = 2; x <= 13; x++) {
+          const edge = x === 2 || x === 13 || y === 2 || y === 13;
+          px(x, y, edge ? '#7f1628' : ((x + y) % 3 === 0 ? '#c4243e' : '#a81c34'));
+        }
+        for (let i = 4; i <= 11; i++) { px(i, 4, '#ffd25a'); px(i, 11, '#ffd25a'); px(4, i, '#ffd25a'); px(11, i, '#ffd25a'); }
+        for (const [cx, cy] of [[1, 1], [14, 1], [1, 14], [14, 14], [2, 2], [13, 2], [2, 13], [13, 13]]) {
+          px(cx, cy, (cx === 1 || cx === 14) ? '#66f0ff' : '#38bdf8');
+        }
+      });
+    case 'enchant_side':
+      return makeCanvasTex(name, (px, _, N) => {
+        noiseFill(px, N, ['#1a132c', '#251b3e', '#140e24', '#312352'], 143);
+        for (let x = 0; x < N; x++) {
+          px(x, 0, '#b82038'); px(x, 1, '#94182c');
+          if (x % 3 !== 0) px(x, 2, '#701222');
+        }
+        for (const cx of [2, 3, 12, 13]) {
+          px(cx, 3, '#66f0ff'); px(cx, 4, '#38bdf8');
+        }
+        for (let x = 5; x <= 10; x++) { px(x, 10, '#6a49b0'); }
+      });
+    case 'nether_star_core':
+      return makeCanvasTex(name, (px, _, N) => {
+        noiseFill(px, N, ['#192544', '#22325c', '#141d38'], 144);
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+          const dx = Math.abs(x - 7.5), dy = Math.abs(y - 7.5);
+          const m = dx + dy;
+          if (m < 3.2) px(x, y, '#ffffff');
+          else if (m < 5.4) px(x, y, '#fff1b8');
+          else if (m < 7.6) px(x, y, '#66e0ff');
+          else if (x === 0 || x === 15 || y === 0 || y === 15) px(x, y, '#ffd25a');
+        }
+      }, { bevel: false });
     case 'portal_swirl':
       return makeCanvasTex(name, (px, _, N) => {
         for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -302,25 +414,44 @@ export function mcTexture(name) {
   }
 }
 
+export function mcBumpMap(name) {
+  mcTexture(name);
+  return _bumpCache.get(name) || null;
+}
+
+const BUMP_KINDS = new Set([
+  'cobble', 'stone_brick', 'deepslate_brick', 'terracotta_roof', 'nether_brick',
+  'oak_log_side', 'oak_planks', 'spruce_planks', 'gold_block', 'starlight_ore', 'obsidian',
+  'bookshelf_side', 'enchant_top', 'enchant_side',
+]);
+
 /**
- * 获取真实受光 16×16 MC 方块材质：
- * 默认 emissiveIntensity = 0（彻底消除塑料平光，完全依靠阳光/天光/柔阴影塑造立体感！）
+ * 真实 PBR 受光 16×16 MC 方块材质（支持 IBL 环境高光反射 + 程序化微凹凸法线细节！）
  */
-export function mcBlockMaterial(kind, { emissiveIntensity = 0, roughness = 0.86, metalness = 0.04, transparent = false, opacity = 1 } = {}) {
-  const key = `${kind}:${emissiveIntensity}:${roughness}:${metalness}:${transparent}:${opacity}`;
+export function mcBlockMaterial(kind, { emissiveIntensity = 0, roughness = 0.84, metalness = 0.05, transparent = false, opacity = 1, bumpScale = null } = {}) {
+  const key = `${kind}:${emissiveIntensity}:${roughness}:${metalness}:${transparent}:${opacity}:${bumpScale}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
   const single = (texName, extra = {}) => {
     const tex = mcTexture(texName);
     const emI = extra.emissiveIntensity !== undefined ? extra.emissiveIntensity : emissiveIntensity;
+    const useBump = bumpScale !== null ? bumpScale : (BUMP_KINDS.has(texName) ? 0.045 : 0.018);
     const params = {
       map: tex,
       roughness,
       metalness,
       transparent,
       opacity,
+      envMapIntensity: metalness > 0.2 ? 1.35 : 0.65,
       ...extra,
     };
+    if (useBump > 0 && !transparent) {
+      const bm = mcBumpMap(texName);
+      if (bm) {
+        params.bumpMap = bm;
+        params.bumpScale = useBump;
+      }
+    }
     if (emI > 0.001) {
       params.emissive = new THREE.Color('#ffffff');
       params.emissiveMap = tex;
@@ -342,7 +473,14 @@ export function mcBlockMaterial(kind, { emissiveIntensity = 0, roughness = 0.86,
     mat = [side, side, single('crafting_top'), single('oak_planks'), side, side];
   } else if (kind === 'furnace') {
     const side = single('cobble');
-    mat = [side, side, single('stone_brick'), single('cobble'), single('furnace_front', { emissiveIntensity: 0.55 }), side];
+    mat = [side, side, single('stone_brick'), single('cobble'), single('furnace_front', { emissiveIntensity: 0.65 }), side];
+  } else if (kind === 'bookshelf') {
+    const side = single('bookshelf_side');
+    const planks = single('oak_planks');
+    mat = [side, side, planks, planks, side, side];
+  } else if (kind === 'enchant_table') {
+    const side = single('enchant_side');
+    mat = [side, side, single('enchant_top'), single('obsidian'), side, side];
   } else {
     mat = single(kind);
   }

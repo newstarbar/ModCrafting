@@ -363,8 +363,13 @@ export const createSteveRig = (): SteveRig => {
   const legL = makeLeg(-1, 'L');
   const legR = makeLeg(1, 'R');
 
-  // A small creator's cape, kept hidden until the forge scene.
-  const capeGeometry = new THREE.PlaneGeometry(0.52, 0.74, 6, 8);
+  // A creator's cape pivoted at the shoulders BEHIND armor chestplate (z = -0.205, strictly outside back trim at -0.185).
+  const capePivot = new THREE.Group();
+  capePivot.position.set(0, BOX.height - 0.03, -0.205);
+  capePivot.visible = false;
+  torso.add(capePivot);
+
+  const capeGeometry = new THREE.PlaneGeometry(0.50, 0.72, 6, 8);
   const capeTexture = (() => {
     const canvas = document.createElement('canvas');
     canvas.width = 32;
@@ -393,10 +398,8 @@ export const createSteveRig = (): SteveRig => {
     transparent: true,
   });
   const cape = new THREE.Mesh(capeGeometry, capeMaterial);
-  cape.position.set(0, BOX.height - 0.34, -0.14);
-  cape.rotation.x = -0.1;
-  cape.visible = false;
-  torso.add(cape);
+  cape.position.set(0, -0.36, 0);
+  capePivot.add(cape);
   const capeBase = capeGeometry.attributes.position.array.slice() as Float32Array;
 
   const shadow = createShadow(0.5);
@@ -448,19 +451,22 @@ export const createSteveRig = (): SteveRig => {
     applyLeg(legL, pose.legL);
     applyLeg(legR, pose.legR);
 
-    cape.visible = Boolean(pose.cape);
-    if (cape.visible) {
+    capePivot.visible = Boolean(pose.cape);
+    if (capePivot.visible) {
       const positions = capeGeometry.attributes.position.array as Float32Array;
-      const wave = pose.capeWave ?? Math.sin(time * 3) * 0.06;
+      const wave = Math.max(0, pose.capeWave ?? 0.25);
       for (let index = 0; index < positions.length; index += 3) {
         const baseX = capeBase[index];
         const baseY = capeBase[index + 1];
-        const normalizedY = (baseY + 0.37) / 0.74;
-        positions[index] = baseX + Math.sin(time * 4 + normalizedY * 3.5) * 0.05 * normalizedY;
-        positions[index + 2] = Math.sin(time * 3.2 + normalizedY * 2.6) * 0.06 * normalizedY - normalizedY * 0.04;
+        // hang = 0 at pinned shoulders (baseY = +0.36), 1 at billowing hem (baseY = -0.36)
+        const hang = Math.max(0, Math.min(1, (0.36 - baseY) / 0.72));
+        positions[index] = baseX + Math.sin(time * 4.2 + hang * 3.4) * 0.045 * hang;
+        // Billow strictly toward -Z (backward away from armor), zero forward clipping!
+        positions[index + 2] = -0.04 * hang + Math.sin(time * 3.6 + hang * 2.8) * 0.038 * hang * hang;
       }
       capeGeometry.attributes.position.needsUpdate = true;
-      cape.rotation.x = -0.12 + wave;
+      // Positive X rotation swings hanging -Y cape cleanly toward -Z (backward behind Steve)
+      capePivot.rotation.x = Math.min(1.18, 0.14 + wave * 0.42 + Math.sin(time * 3.4) * 0.05);
     }
 
     shadow.position.set(pose.x ?? 0, 0.012, pose.z ?? 0);

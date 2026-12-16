@@ -1,15 +1,16 @@
 // S4 TRUTH & DRAGON CLIMAX（56–72 拍，28.0–36.0s，Drop #2 高潮 → 34.0s Final Drop）：
-// v15 升级（彻底消除抽离感 + 零神秘空心圆 + 全程清晰角标陪伴）：
-//   1. 56.0–57.5 拍：极简 1 行红框破题「只看截图，不算验证！」（轻透压暗，一眼扫清！）→ 57.5 拍史蒂夫挥剑物理劈碎成玻璃渣！
-//   2. 57.6–59.6 拍：1 行绿字「进真游戏 · 实机跑测」居中弹入 → 丝滑归位左上角，全程稳驻伴随末影龙决战！
-//   3. 59.6–68.6 拍：右上角 3 枚清晰中文实测状态胶囊（真编译 / 真进服 / 实机验测）随战局逐个点亮绿色 ✓，彻底取代神秘空心圆！
-//   4. 68.6–71.8 拍：68.0 拍剑龙对撞后，下方通透落位绿色印章「✓ 实机验证 PASS · 全部达标」，不黑屏、不挡住月下史蒂夫与末影龙！
+// v16 电影级月夜史诗决战 + 强反差破题：
+//   1. 纯正冷暖分离月夜光影（MC 方形满月 + 深邃幽蓝夜色 + 暖黄灯笼池光 + PMREM 龙甲/巨剑银紫反光，彻底告别“白天涂蓝”假夜景！）
+//   2. 56.0–57.5 拍：高危警示红牌「只看截图，不算验证！」→ 57.5 拍亮出贯穿屏幕的青白月牙剑光一刀劈碎成 36 片飞散碎晶！
+//   3. 57.8–68.0 拍：左上角无框绿标「进真游戏 · 实机跑测 / 内置 Observer V2 · 自动断言」+ 右上角三项实时勾选（真编译 / 真进服 / 实机验测），
+//      中央 100% 爽看史蒂夫零滑步疾奔与末影龙吐息俯冲！
+//   4. 68.0 拍（34.0s Final Drop）：3D 青蓝巨剑月牙斩击波 × 紫红末影龙冲击对撞 + 0.18s 电影顿帧 + 变形宽银幕眩光 → 68.6 拍落位「✓ 实机验证 PASS · 功能全部达标」！
 
 import * as THREE from 'three';
 import { BP, EV } from '../timeline.js';
 import { sat, clamp, lerp, smooth, eout, expoOut, backOut, decay, TAU, PAL, FONT, rgba, shake, hash1 } from '../gfx.js';
-import { cinemaTitle, kineticAnchor, drawLightVeil, bigBadge, rr, text, measure } from '../ui.js';
-import { makeCinemaSky, makeCinemaLights, makeStars, makeVoxelClouds, VoxelSparks, Dust, glowTexture } from '../world.js';
+import { cinemaTitle, editorialLockup, drawLightVeil, bigBadge, mcBossBar, rr, text, measure } from '../ui.js';
+import { makeCinemaSky, makeEnvMap, makeCinemaLights, makeStars, makeVoxelClouds, VoxelSparks, Dust, glowTexture } from '../world.js';
 import { mcBlockMaterial } from '../textures.js';
 import { createSteveRig } from '../assets3d/steve.ts';
 import { attachArmor } from '../assets3d/armor.ts';
@@ -19,70 +20,75 @@ import { createDragonRig } from '../assets3d/dragon.ts';
 const CX = 960, CY = 510;
 const CHECK_LABELS = ['真编译', '真进服', '实机验测'];
 
-const SHARDS = Array.from({ length: 22 }, (_, i) => ({
-  dx: (hash1(i * 3.1 + 1) - 0.5) * 860,
-  dy: (hash1(i * 5.7 + 2) - 0.45) * 440,
-  rot: (hash1(i * 7.3 + 3) - 0.5) * 6.0,
-  w: 38 + hash1(i * 2.9 + 4) * 62,
-  h: 26 + hash1(i * 4.1 + 5) * 44,
-  ox: (hash1(i * 6.3 + 6) - 0.5) * 680,
+const SHARDS = Array.from({ length: 36 }, (_, i) => ({
+  dx: (hash1(i * 3.1 + 1) - 0.5) * 1080,
+  dy: (hash1(i * 5.7 + 2) - 0.45) * 560,
+  rot: (hash1(i * 7.3 + 3) - 0.5) * 7.5,
+  w: 28 + hash1(i * 2.9 + 4) * 58,
+  h: 20 + hash1(i * 4.1 + 5) * 42,
+  ox: (hash1(i * 6.3 + 6) - 0.5) * 760,
   oy: (hash1(i * 8.9 + 7) - 0.5) * 160,
+  hot: i % 4 === 0,
 }));
 
 const _m = new THREE.Matrix4();
 
 const DRAGON_CURVE = new THREE.CatmullRomCurve3([
-  new THREE.Vector3(-22.0, 21.5, -34.0),
-  new THREE.Vector3(-4.0,  19.0, -38.0),
-  new THREE.Vector3(14.0,  16.0, -28.0),
-  new THREE.Vector3(4.2,   7.2,  -11.2),
-  new THREE.Vector3(-6.5,  14.5, -18.5),
+  new THREE.Vector3(-20.0, 22.5, -34.0),
+  new THREE.Vector3(-3.0,  20.5, -36.0),
+  new THREE.Vector3(10.5,  18.5, -26.0),
+  new THREE.Vector3(4.0,   8.2,  -11.2),
+  new THREE.Vector3(-6.5,  15.2, -18.5),
 ], false, 'centripetal', 0.5);
 
 export const s4 = {
   id: 's4', from: 56, to: 72,
   init(env) {
     const scene = new THREE.Scene();
-    const sky = makeCinemaSky('moon', {
-      zenith: '#071128', mid: '#12264d', horizon: '#2a4d82', ground: '#0b1830',
-      sunDir: [0.06, 0.24, -0.97],
-      sunColor: '#f5faff',
-      haloColor: '#7cb5ff',
-      sunSize: 0.11,
-      haloPower: 8.5,
-      haloStrength: 0.72,
-    });
+    const skyOpts = {
+      zenith: '#020612', mid: '#081532', horizon: '#162f5c', ground: '#040a18',
+      sunDir: [0.06, 0.25, -0.96],
+      sunColor: '#f2f8ff',
+      haloColor: '#66a3ff',
+      sunSize: 0.095,
+      haloPower: 7.5,
+      haloStrength: 0.68,
+      squareSun: 1.0,
+    };
+    const sky = makeCinemaSky('moon', skyOpts);
     scene.add(sky);
-    scene.fog = new THREE.FogExp2('#162c52', 0.0095);
+    scene.environment = makeEnvMap(env.renderer, 'moon', skyOpts);
+    scene.fog = new THREE.FogExp2('#0d1d3a', 0.0115);
 
     const cam = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 1600);
-    const stars = makeStars(1500, 420, 71);
-    stars.material.uniforms.uScale.value = 0.75;
-    stars.material.uniforms.uGain.value = 0.85;
+    const stars = makeStars(1700, 420, 71);
+    stars.material.uniforms.uScale.value = 0.80;
+    stars.material.uniforms.uGain.value = 0.92;
     scene.add(stars);
 
     const clouds = makeVoxelClouds({
       count: 20, y: 34, spread: 240, zMin: -240, zMax: -20,
-      color: '#8eb2e6', emissive: '#385d99', emissiveIntensity: 0.35, opacity: 0.52, seed: 73,
+      color: '#5a7db5', emissive: '#223e70', emissiveIntensity: 0.30, opacity: 0.45, seed: 73,
     });
     scene.add(clouds);
 
+    // 真·月夜冷暖电影布光：压低环境底亮，凸显暖黄路灯、银蓝月光与紫红龙焰的高反差！
     const lights = makeCinemaLights('moon', { shadow: true, shadowRange: 34 });
-    lights.userData.hemi.intensity = 1.18;
-    lights.userData.key.intensity = 2.65;
+    lights.userData.hemi.intensity = 0.52;
+    lights.userData.key.intensity = 1.75;
     lights.userData.key.position.set(-10, 32, 24);
     lights.userData.rim.intensity = 1.55;
     lights.userData.rim.color.set('#c084fc');
     scene.add(lights);
 
     const blkGeo = new THREE.BoxGeometry(2, 2, 2);
-    const grassMat = mcBlockMaterial('grass', { roughness: 0.88 });
-    const stoneMat = mcBlockMaterial('deepslate_brick', { roughness: 0.8 });
+    const grassMat = mcBlockMaterial('grass', { roughness: 0.92 });
+    const stoneMat = mcBlockMaterial('deepslate_brick', { roughness: 0.72 });
     const cobbleMat = mcBlockMaterial('cobble', { roughness: 0.86 });
-    const oreMat = mcBlockMaterial('starlight_ore', { emissiveIntensity: 0.55, roughness: 0.45 });
+    const oreMat = mcBlockMaterial('starlight_ore', { emissiveIntensity: 0.85, roughness: 0.36 });
     const logMat = mcBlockMaterial('oak_log');
-    const leafMat = mcBlockMaterial('leaves');
-    const lampMat = mcBlockMaterial('lantern', { emissiveIntensity: 1.25 });
+    const leafMat = mcBlockMaterial('spruce_leaves');
+    const lampMat = mcBlockMaterial('lantern', { emissiveIntensity: 1.45 });
 
     const grassList = [], pathList = [];
     for (let x = -22; x <= 22; x++) {
@@ -109,7 +115,7 @@ export const s4 = {
       post.position.set(lx, 2.2, lz); post.castShadow = true; scene.add(post);
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), lampMat);
       lamp.position.set(lx, 5.0, lz); scene.add(lamp);
-      const pl = new THREE.PointLight('#ffba5a', 18, 24, 1.6);
+      const pl = new THREE.PointLight('#ffaa42', 36, 26, 1.5);
       pl.position.set(lx, 5.2, lz); scene.add(pl);
     }
 
@@ -130,9 +136,12 @@ export const s4 = {
       tg.position.set(tx, 0, tz); tg.scale.setScalar(sc);
       scene.add(tg);
     };
+    // 周边环林避让末影龙 15.5m 翼展俯冲航道（右侧拉宽为开阔月下林间空域，彻底杜绝穿树穿模！）
     const treeSpots = [
-      [-18, 4, 1.1], [18, 3, 1.15], [-20, -8, 1.25], [20, -9, 1.2],
-      [-18, -22, 1.35], [18, -23, 1.3], [-26, -15, 1.4], [26, -16, 1.4],
+      [-19, 4, 1.08],  [21, 7, 1.05],
+      [-22, -8, 1.18], [28, -5, 1.12],
+      [-24, -22, 1.25], [31, -20, 1.18],
+      [-30, -15, 1.32], [35, -34, 1.25],
     ];
     treeSpots.forEach(([x, z, sc]) => addRimTree(x, z, sc));
 
@@ -151,41 +160,59 @@ export const s4 = {
     const dragonRig = createDragonRig();
     scene.add(dragonRig.root);
 
-    const clashRingMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    const clashRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.16, 12, 56), clashRingMat);
+    // 剑龙对撞双层冲击环 + 3D 青白月牙斩击波！
+    const clashRingMat = new THREE.MeshBasicMaterial({ color: '#60e6ff', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const clashRing = new THREE.Mesh(new THREE.TorusGeometry(1, 0.18, 12, 56), clashRingMat);
     clashRing.rotation.x = Math.PI * 0.42;
     scene.add(clashRing);
 
-    const dragonLight = new THREE.PointLight('#e879f9', 65, 75, 1.3);
+    const clashRing2Mat = new THREE.MeshBasicMaterial({ color: '#f0abfc', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const clashRing2 = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 10, 56), clashRing2Mat);
+    clashRing2.rotation.x = Math.PI * 0.56;
+    clashRing2.rotation.y = 0.45;
+    scene.add(clashRing2);
+
+    // 3D 月牙青蓝剑气弧
+    const slashGeo = new THREE.RingGeometry(2.6, 4.4, 32, 1, -Math.PI * 0.42, Math.PI * 0.84);
+    const slashMat = new THREE.MeshBasicMaterial({ color: '#a5f3fc', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const swordSlash = new THREE.Mesh(slashGeo, slashMat);
+    scene.add(swordSlash);
+
+    const dragonLight = new THREE.PointLight('#e879f9', 80, 82, 1.25);
     scene.add(dragonLight);
-    const swordLight = new THREE.PointLight('#60e6ff', 38, 42, 1.4);
+    const swordLight = new THREE.PointLight('#60e6ff', 48, 48, 1.35);
     scene.add(swordLight);
 
-    const clashGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#bfeaff', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
-    clashGlow.scale.setScalar(15);
+    const clashGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: '#e0f7ff', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+    clashGlow.scale.setScalar(18);
     scene.add(clashGlow);
 
-    const sparks = new VoxelSparks(90, { seed: 91, size: 0.40 });
+    const sparks = new VoxelSparks(92, { seed: 91, size: 0.26 });
     scene.add(sparks.mesh);
 
-    const fireflies = new Dust(200, { px: 230, max: 7, seed: 83 });
+    const fireflies = new Dust(220, { px: 240, max: 7.5, seed: 83 });
     scene.add(fireflies.points);
 
     scene.userData = {
       cam, stars, clouds, lights, steveRig, armorRig, allayRig, dragonRig,
-      clashRing, clashRingMat, dragonLight, swordLight, clashGlow, sparks, fireflies,
+      clashRing, clashRingMat, clashRing2, clashRing2Mat, swordSlash, slashMat,
+      dragonLight, swordLight, clashGlow, sparks, fireflies,
     };
     env.s4 = scene;
   },
 
   frame(t, u, env) {
     const S = env.s4.userData;
-    const { cam, stars, clouds, steveRig, armorRig, allayRig, dragonRig, clashRing, clashRingMat, dragonLight, swordLight, clashGlow, sparks, fireflies } = S;
+    const {
+      cam, stars, clouds, steveRig, armorRig, allayRig, dragonRig,
+      clashRing, clashRingMat, clashRing2, clashRing2Mat, swordSlash, slashMat,
+      dragonLight, swordLight, clashGlow, sparks, fireflies,
+    } = S;
     env.scene = env.s4; env.camera = cam;
     const bt = u / BP + 56;
 
     const clashAge = (bt - EV.clash) * BP;
-    const inFreeze = bt >= EV.clash && bt < EV.clash + 0.4;
+    const inFreeze = bt >= EV.clash && bt < EV.clash + 0.36;
     const animBt = inFreeze ? EV.clash : bt;
     const animT = inFreeze ? (EV.clash - 56) * BP + 28 : t;
 
@@ -298,27 +325,27 @@ export const s4 = {
       yaw: flightYaw,
       bodyPitch: finalPitch,
       bodyRoll: flightRoll * (1 - flareP * 0.6),
-      scale: 2.15,
+      scale: 2.22,
       wingPhase,
-      wingAmp: 1.15 + flareP * 0.25,
-      wingSpread: 0.72 + flareP * 0.42,
+      wingAmp: 1.18 + flareP * 0.25,
+      wingSpread: 0.74 + flareP * 0.42,
       fold: 0.08 * (1 - flareP),
       neckYaw: trackYaw * 0.62,
       headYaw: trackYaw * 0.38,
       neckPitch: lerp(-0.08, 0.22, strikeP) - flareP * 0.25,
-      neckArc: 0.22 + roarP * 0.65,
+      neckArc: 0.24 + roarP * 0.68,
       headPitch: lerp(0.06, 0.28, strikeP) - flareP * 0.12,
-      jaw: 0.14 + roarP * 0.78,
-      tailAmp: 0.85,
+      jaw: 0.14 + roarP * 0.82,
+      tailAmp: 0.88,
       tailYaw: -flightRoll * 1.2,
       tailLift: -finalPitch * 0.55,
-      tailCurl: 0.25 + strikeP * 0.42,
+      tailCurl: 0.25 + strikeP * 0.45,
       legTuckFront: lerp(0.88, 0.12, strikeP),
       legTuckHind: lerp(0.94, 0.26, strikeP),
       legPaddle: lerp(0.32, 0.12, strikeP),
       legReach: lerp(0.0, 0.96, strikeP),
       legSpread: lerp(0.10, 0.82, strikeP),
-      glow: 1.25 + decay(clashAge, 5) * 1.5,
+      glow: 1.45 + decay(clashAge, 4.5) * 1.8,
     }, animT);
 
     const steveLookYaw = Math.atan2(dx - sx, dz - sz);
@@ -326,12 +353,12 @@ export const s4 = {
     steveRig.update({
       x: sx, y: 0.05 + jumpY, z: sz,
       yaw: steveYaw,
-      scale: 2.05,
+      scale: 2.08,
       squash: 1.0 - crouchP * 0.08 - landSquash,
       lean: bodyLean, bob: bodyBob,
       headPitch: lerp(-0.08, -0.34, strikeP),
-      face: animBt >= 65 ? 'excited' : 'focused',
-      cape: true, capeWave: 0.5 + walkAmp * 0.65 + (inAir ? 0.8 : 0) + decay(clashAge, 5) * 1.0,
+      face: 'determined',
+      cape: true, capeWave: 0.55 + walkAmp * 0.68 + (inAir ? 0.85 : 0) + decay(clashAge, 5) * 1.1,
       legL: { swing: legLSwing, bend: legLBend, spread: -0.06 },
       legR: { swing: legRSwing, bend: legRBend, spread: 0.06 },
       armL: { swing: armLSwing, bend: armLBend, spread: armLSpread },
@@ -339,38 +366,54 @@ export const s4 = {
     }, animT);
     armorRig.update(animT);
     swordLight.position.set(sx + 1.0, 3.2 + jumpY, sz - 1.0);
-    swordLight.intensity = 34 + decay(clashAge, 4) * 140;
+    swordLight.intensity = 42 + decay(clashAge, 4) * 180;
 
     allayRig.update({
       x: sx - 2.6 + Math.sin(animT * 3.4) * 0.6,
       y: 4.2 + Math.sin(animT * 4.8) * 0.45 + jumpY * 0.5,
       z: sz - 1.2,
       yaw: steveYaw - 0.15,
-      scale: 2.05, wing: 1.0, glow: 1.2, tilt: Math.sin(animT * 3.4) * 0.18,
+      scale: 2.08, wing: 1.0, glow: 1.35, tilt: Math.sin(animT * 3.4) * 0.18,
     }, animT);
 
     dragonLight.position.set(dx - 1.5, dy + 1.0, dz + 4.5);
-    dragonLight.intensity = 70 + decay(clashAge, 5) * 150;
+    dragonLight.intensity = 82 + decay(clashAge, 4.5) * 180;
 
     const clashPoint = [(sx + dx) * 0.48, (3.6 + jumpY + dy) * 0.48, (sz + dz) * 0.52];
-    const rp = sat(clashAge / 0.85);
+    const rp = sat(clashAge / 0.92);
     clashRing.visible = clashAge >= 0 && rp < 0.99;
     clashRing.position.set(...clashPoint);
-    clashRing.scale.setScalar(lerp(1.4, 13.5, eout(rp, 2.2)));
-    clashRingMat.opacity = (1 - rp) * 0.72;
+    clashRing.scale.setScalar(lerp(1.5, 15.5, eout(rp, 2.2)));
+    clashRingMat.opacity = (1 - rp) * 0.85;
+
+    clashRing2.visible = clashAge >= 0 && rp < 0.99;
+    clashRing2.position.set(...clashPoint);
+    clashRing2.scale.setScalar(lerp(1.1, 12.2, eout(rp, 2.0)));
+    clashRing2Mat.opacity = (1 - rp) * 0.78;
+
+    // 3D 月牙斩击波在碰撞瞬间划出震撼半弧！
+    const slAge = (bt - (EV.clash - 0.18)) * BP;
+    const slP = sat(slAge / 0.55);
+    swordSlash.visible = slAge >= 0 && slP < 0.99;
+    if (swordSlash.visible) {
+      swordSlash.position.set(clashPoint[0], clashPoint[1], clashPoint[2] + 0.6);
+      swordSlash.rotation.set(0.35, -0.45, lerp(-1.2, 0.85, eout(slP, 2.0)));
+      swordSlash.scale.setScalar(lerp(0.75, 2.45, eout(slP, 2.2)));
+      slashMat.opacity = Math.sin(slP * Math.PI) * 0.95;
+    }
 
     clashGlow.position.set(...clashPoint);
-    clashGlow.material.opacity = decay(clashAge, 6.5) * 0.52;
+    clashGlow.material.opacity = decay(clashAge, 6.2) * 0.40;
 
     if (clashAge >= 0) {
-      sparks.update(clashAge, clashPoint, { dur: 1.25, colA: '#60e6ff', colB: '#e879f9', gravity: 14 });
+      sparks.update(clashAge, clashPoint, { dur: 1.35, colA: '#60e6ff', colB: '#f0abfc', gravity: 13 });
     } else if (bt >= EV.shatter) {
-      sparks.update((bt - EV.shatter) * BP, [sx + 0.8, 3.2, sz - 2.0], { dur: 0.75, colA: '#ff6b6b', colB: '#5ce68a', gravity: 20 });
+      sparks.update((bt - EV.shatter) * BP, [sx + 1.0, 3.0, sz - 4.4], { dur: 0.72, colA: '#ff6b6b', colB: '#5ce68a', gravity: 20 });
     } else {
       sparks.update(-1, [0, 0, 0]);
     }
 
-    const shShake = decay((bt - EV.shatter) * BP, 10) * 0.32 + decay(clashAge, 7) * 0.76;
+    const shShake = decay((bt - EV.shatter) * BP, 10) * 0.36 + decay(clashAge, 6.5) * 0.88;
     let cx, cy, cz, lx, ly, lz;
     if (bt < 60.5) {
       const f = smooth(sat((bt - 56) / 4.5));
@@ -399,7 +442,7 @@ export const s4 = {
     }
 
     cam.position.set(cx + shake(t, 13) * shShake, cy + shake(t, 14) * shShake, cz);
-    cam.fov = 42 - decay(clashAge, 6) * 4.5 + sat((bt - EV.clash) / 4) * 3.5;
+    cam.fov = 42 - decay(clashAge, 5.5) * 5.2 + sat((bt - EV.clash) / 4) * 3.5;
     cam.lookAt(lx, ly, lz);
     cam.updateProjectionMatrix();
 
@@ -407,6 +450,19 @@ export const s4 = {
     stars.material.uniforms.uTime.value = t;
     clouds.userData.update(t);
     fireflies.update((i, a, b, c, d, col) => {
+      // 约 35% 粒子化作环绕末影龙轨迹飘散的紫红龙息余烬！
+      if (i < 75) {
+        const lag = ((i / 75) * 0.22);
+        const pt = DRAGON_CURVE.getPoint(Math.max(0, sD - lag));
+        col.set(i % 2 === 0 ? '#f0abfc' : '#c084fc');
+        const tw = 0.55 + 0.45 * Math.sin(t * 7 + i);
+        return [
+          pt.x + (a - 0.5) * 5.2,
+          pt.y + (b - 0.5) * 3.8 + Math.sin(t * 3 + i) * 0.5,
+          pt.z + (c - 0.5) * 5.2,
+          col.r * tw * 1.2, col.g * tw * 1.2, col.b * tw * 1.2, 0.65 + d * 1.1,
+        ];
+      }
       const ang = a * TAU + t * 0.14, r = 5 + c * 28;
       col.set(a > 0.62 ? '#ffd25a' : a > 0.35 ? '#7dd3fc' : '#e879f9');
       const tw = 0.38 + 0.62 * Math.sin(t * 4.5 + i);
@@ -417,55 +473,77 @@ export const s4 = {
   fx(t, u) {
     const bt = u / BP + 56;
     const sh = decay((bt - EV.shatter) * BP, 10);
-    const cl = decay((bt - EV.clash) * BP, 7);
+    const cl = decay((bt - EV.clash) * BP, 6.5);
+    const warn = bt < EV.shatter ? 0.16 * Math.sin(t * 28) * 0.5 + 0.08 : 0;
     return {
-      mb: cl > 0.15 ? 6 : 3,
-      ca: 0.22 + sh * 0.68 + cl * 1.2,
-      zoom: sh * 0.12 + cl * 0.22,
-      flash: sh * 0.10 + cl * 0.18,
-      flashCol: new THREE.Color('#e0f4ff'),
-      vig: 0.24,
-      exposure: 1.18 + cl * 0.10,
-      sat: 1.16,
-      warmth: -0.12,
-      bloom: 0.34,
-      letter: 0.36,
+      mb: cl > 0.14 ? 6 : 3,
+      ca: 0.20 + sh * 0.85 + cl * 1.45,
+      zoom: sh * 0.14 + cl * 0.26,
+      flash: sh * 0.14 + cl * 0.22,
+      glitch: warn > 0 && bt > 57.15 ? 0.25 : 0,
+      flashCol: new THREE.Color('#e2f6ff'),
+      vig: 0.28,
+      exposure: 1.04 + cl * 0.14,
+      sat: 1.15,
+      warmth: -0.18,
+      bloom: 0.36,
+      streak: 0.14 + sh * 0.30 + cl * 0.44,
+      letter: 0.38,
     };
   },
 
   draw(ctx, t, u) {
     const bt = u / BP + 56;
 
-    // 1. 极简 1 行红框破题（56.0–57.5 拍）：0.3s 一眼扫清 → 57.5 拍物理劈碎成玻璃渣！
+    // 1. 强反差红警破题（56.0–57.5 拍）→ 57.5 拍被亮青剑气一刀斜劈粉碎！
     if (bt >= 56.0 && bt < EV.shatter) {
-      const enter = expoOut(sat((bt - 56.0) / 0.30));
-      drawLightVeil(ctx, enter, { accent: PAL.red, dim: 0.36, y: CY });
+      const enter = expoOut(sat((bt - 56.0) / 0.28));
+      drawLightVeil(ctx, enter, { accent: PAL.red, dim: 0.40, y: CY });
       ctx.save();
       ctx.globalAlpha = enter;
       ctx.translate(CX, CY);
-      const sc = lerp(1.14, 1.0, backOut(sat((bt - 56.0) / 0.34), 1.4));
+      const sc = lerp(1.14, 1.0, backOut(sat((bt - 56.0) / 0.32), 1.4));
       ctx.scale(sc, sc);
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.6)'; ctx.shadowBlur = 32; ctx.shadowOffsetY = 12;
-      rr(ctx, -560, -86, 1120, 172, 26);
-      ctx.fillStyle = 'rgba(30, 8, 16, 0.90)'; ctx.fill();
+      ctx.shadowColor = 'rgba(255, 50, 80, 0.38)'; ctx.shadowBlur = 42; ctx.shadowOffsetY = 10;
+      rr(ctx, -600, -88, 1200, 176, 22);
+      ctx.fillStyle = 'rgba(26, 6, 14, 0.90)'; ctx.fill();
       ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-      ctx.strokeStyle = PAL.red; ctx.lineWidth = 4.5; ctx.stroke();
-      cinemaTitle(ctx, '只看截图，不算验证！', 0, 4, { size: 100, color: '#ffffff', ls: 4, shadowAlpha: 0.45 });
+      // 警示顶部红条 + 细框
+      ctx.strokeStyle = PAL.red; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.fillStyle = PAL.red;
+      rr(ctx, -560, -88, 1120, 6, 3); ctx.fill();
+      cinemaTitle(ctx, '⚠  只看截图，不算验证！', 0, 4, { size: 94, color: '#ffffff', accent: PAL.red, ls: 4, shadowAlpha: 0.48 });
       ctx.restore();
-    } else if (bt >= EV.shatter && bt <= EV.shatter + 0.90) {
-      const sp = sat((bt - EV.shatter) / 0.85);
+    } else if (bt >= EV.shatter && bt <= EV.shatter + 0.95) {
+      const sp = sat((bt - EV.shatter) / 0.88);
+      // 劈碎瞬间的亮青斜向剑痕光带！
+      if (sp < 0.35) {
+        const slA = 1 - sp / 0.35;
+        ctx.save();
+        ctx.globalAlpha = slA;
+        ctx.translate(CX, CY);
+        ctx.rotate(-0.32);
+        const sg = ctx.createLinearGradient(-820, 0, 820, 0);
+        sg.addColorStop(0, 'rgba(96,230,255,0)');
+        sg.addColorStop(0.5, '#ffffff');
+        sg.addColorStop(1, 'rgba(96,230,255,0)');
+        ctx.shadowColor = '#60e6ff'; ctx.shadowBlur = 34;
+        ctx.fillStyle = sg;
+        ctx.fillRect(-820, -10 * slA, 1640, 20 * slA);
+        ctx.restore();
+      }
       const aShard = 1 - sp;
       if (aShard > 0.02) {
         SHARDS.forEach((s) => {
           const x = CX + s.ox + s.dx * eout(sp, 2);
-          const y = CY + s.oy + s.dy * eout(sp, 2) + sp * sp * 220;
+          const y = CY + s.oy + s.dy * eout(sp, 2) + sp * sp * 240;
           ctx.save();
-          ctx.globalAlpha = aShard * 0.92;
+          ctx.globalAlpha = aShard * 0.94;
           ctx.translate(x, y);
           ctx.rotate(s.rot * sp);
-          ctx.fillStyle = 'rgba(255, 82, 102, 0.45)';
-          ctx.strokeStyle = 'rgba(255, 226, 230, 0.92)';
-          ctx.lineWidth = 2.2;
+          ctx.fillStyle = s.hot ? 'rgba(96, 230, 255, 0.55)' : 'rgba(255, 72, 96, 0.52)';
+          ctx.strokeStyle = s.hot ? '#ffffff' : 'rgba(255, 226, 230, 0.92)';
+          ctx.lineWidth = 2.0;
           ctx.beginPath();
           ctx.moveTo(-s.w * 0.5, -s.h * 0.4);
           ctx.lineTo(s.w * 0.5, -s.h * 0.2);
@@ -478,49 +556,47 @@ export const s4 = {
       }
     }
 
-    // 2. 劈碎后 1 行绿字居中破题 (57.6..59.0拍) → 丝滑归位左上角全程陪伴龙战！
-    const { dockE } = kineticAnchor(ctx, bt, {
+    // 2. 劈碎后左上角无框翠绿电影排版（中央 100% 爽看月夜剑龙大战！）
+    editorialLockup(ctx, bt, {
       from: EV.s4TitleFrom,
-      dockAt: EV.s4TitleDock,
-      dockDur: 0.56,
       to: EV.s4TitleTo,
       title: '进真游戏 · 实机跑测',
+      subtitle: '内置 Observer V2 · 全自动实机断言',
       accent: PAL.green,
-      titleColor: PAL.ink,
-      dim: 0.32,
-      baseSize: 106,
-      dockScale: 0.46,
+      position: 'top-left',
+      titleSize: 60,
+      subSize: 28,
     });
 
-    // 3. 右上角三项清晰中文实测状态胶囊（随归位优雅浮现，每过一步实时点亮绿色 ✓！）
-    if (bt >= EV.s4TitleDock + 0.2 && bt <= EV.s4TitleTo) {
-      const aIn = expoOut(sat((bt - (EV.s4TitleDock + 0.2)) / 0.45));
+    // 3. 右上角三项实时实测状态胶囊（真编译 → 真进服 → 实机验测，每步清脆点亮翠绿 ✓！）
+    if (bt >= EV.s4TitleFrom + 0.15 && bt <= EV.s4TitleTo) {
+      const aIn = expoOut(sat((bt - (EV.s4TitleFrom + 0.15)) / 0.38));
       const aOut = sat((EV.s4TitleTo - bt) / 0.28);
       const a = Math.min(aIn, aOut);
       if (a > 0.01) {
-        const fs = 36;
-        const ph = 64;
-        const padX = 24;
+        const fs = 34;
+        const ph = 60;
+        const padX = 22;
         const gap = 14;
         const items = CHECK_LABELS.map((lbl, idx) => {
           const done = bt >= EV.checks[idx];
           const str = done ? `✓ ${lbl}` : `○ ${lbl}`;
           const w = measure(ctx, str, { size: fs, font: FONT.sans, weight: 900, ls: 1 }) + padX * 2;
-          return { str, w, done, pop: done ? backOut(sat((bt - EV.checks[idx]) / 0.30), 1.6) : 1 };
+          return { str, w, done, pop: done ? lerp(0.84, 1.0, backOut(sat((bt - EV.checks[idx]) / 0.28), 1.8)) : 1 };
         });
         const totalW = items.reduce((acc, it) => acc + it.w, 0) + gap * (items.length - 1);
-        let curX = 1920 - 62 - totalW;
+        let curX = 1920 - 68 - totalW;
         items.forEach((it) => {
           const cx = curX + it.w / 2;
           ctx.save();
           ctx.globalAlpha = a;
-          ctx.translate(cx, 96);
+          ctx.translate(cx, 114);
           ctx.scale(it.pop, it.pop);
           rr(ctx, -it.w / 2, -ph / 2, it.w, ph, 14);
-          ctx.fillStyle = it.done ? 'rgba(6, 30, 20, 0.86)' : 'rgba(7, 13, 28, 0.72)';
+          ctx.fillStyle = it.done ? 'rgba(6, 34, 22, 0.84)' : 'rgba(6, 12, 26, 0.62)';
           ctx.fill();
-          ctx.lineWidth = 2.4;
-          ctx.strokeStyle = it.done ? PAL.green : rgba('#94a3b8', 0.45);
+          ctx.lineWidth = it.done ? 2.2 : 1.4;
+          ctx.strokeStyle = it.done ? PAL.green : rgba('#94a3b8', 0.36);
           ctx.stroke();
           text(ctx, it.str, 0, 2, {
             size: fs, font: FONT.sans, weight: 900, color: it.done ? PAL.green : '#cbd5e1', align: 'center', base: 'middle', ls: 1,
@@ -531,14 +607,38 @@ export const s4 = {
       }
     }
 
-    // 4. 剑龙对撞后（68.6–71.8 拍）：下方通透落位绿色胜利印章，不遮挡月下决战余韵！
+    // 3.5 正上方纯正 MC 末影龙紫色 Boss 血条（居中留白带，零遮挡左右标题与状态灯！68.0 拍对撞瞬间怒掉一截血量+白红闪震！）
+    if (bt >= 58.6 && bt <= EV.s4TitleTo) {
+      const baIn = expoOut(sat((bt - 58.6) / 0.38));
+      const baOut = sat((EV.s4TitleTo - bt) / 0.28);
+      const bossA = Math.min(baIn, baOut);
+      const clashAge = (bt - EV.clash) * BP;
+      const hit = clashAge >= 0;
+      const ratio = hit ? 0.42 : 1.0;
+      const trailRatio = hit ? lerp(1.0, 0.42, eout(sat((clashAge - 0.14) / 0.65), 2.2)) : 1.0;
+      const hurtFlash = hit ? decay(clashAge, 6.5) : 0;
+      const shAmp = hit ? decay(clashAge, 11.0) * 9.0 : 0;
+      const dmgPop = hit ? sat(clashAge / 1.35) : 0;
+      mcBossBar(ctx, '末影龙  ·  实机 BOSS', ratio, trailRatio, {
+        cx: 960,
+        y: 124 + (1 - baIn) * -14,
+        w: 410,
+        alpha: bossA,
+        hurtFlash,
+        shakeX: shake(t, 31) * shAmp,
+        shakeY: shake(t, 32) * shAmp * 0.6,
+        dmgPop,
+      });
+    }
+
+    // 4. 剑龙对撞后（68.6–71.8 拍）：底部通透落位翠绿 PASS 印章！
     if (bt >= EV.passFrom && bt <= EV.s4TitleTo) {
       const p = sat((bt - EV.passFrom) / 0.34);
       const out = sat((EV.s4TitleTo - bt) / 0.28);
       bigBadge(ctx, 960, 932 + (1 - expoOut(p)) * 28, '✓ 实机验证 PASS · 功能全部达标', {
-        size: 52, padX: 48, h: 96, borderColor: PAL.green,
-        fillColor: 'rgba(6, 26, 18, 0.90)', textColor: PAL.green,
-        alpha: Math.min(sat(p * 2.5), out), scale: backOut(p, 1.5), radius: 22,
+        size: 50, padX: 46, h: 90, borderColor: PAL.green,
+        fillColor: 'rgba(5, 28, 18, 0.88)', textColor: PAL.green,
+        alpha: Math.min(sat(p * 2.5), out), scale: backOut(p, 1.5), radius: 20,
       });
     }
   },

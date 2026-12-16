@@ -593,43 +593,61 @@ export function buildFireworkCreeper() {
 }
 
 
-// ── MC 1.21+ 顶流神器：风弹星辉重锤 v12（厚重 Heavy Core + 紫金符文槽 + 旋风棒 + 双层旋转 3D 风爆环） ──
+// ── MC 1.21+ 顶流神器：风弹星辉重锤 v16（独立可膨胀 headGroup + 紫金附魔流光外壳 + 双层旋风环，零穿模支持 5× 巨锤演出！） ──
 export function buildWindMace() {
   const g = new THREE.Group();
   const steelTex = mcTexture('hammer_steel');
   const coreMat = new THREE.MeshStandardMaterial({
-    map: steelTex, color: '#2b344d', roughness: 0.30, metalness: 0.68,
-    emissive: '#4c1d95', emissiveMap: steelTex, emissiveIntensity: 0.32,
+    map: steelTex, color: '#2b344d', roughness: 0.28, metalness: 0.70,
+    emissive: '#4c1d95', emissiveMap: steelTex, emissiveIntensity: 0.34,
   });
   const trimGold = new THREE.MeshStandardMaterial({
-    color: '#ffd25a', roughness: 0.24, metalness: 0.62,
+    color: '#ffd25a', roughness: 0.22, metalness: 0.68,
     emissive: '#f59e0b', emissiveIntensity: 0.38,
   });
   const breezeRod = new THREE.MeshStandardMaterial({
-    color: '#93c5fd', roughness: 0.32, metalness: 0.28,
-    emissive: '#38bdf8', emissiveIntensity: 0.58,
+    color: '#93c5fd', roughness: 0.30, metalness: 0.30,
+    emissive: '#38bdf8', emissiveIntensity: 0.60,
   });
   const cap = new THREE.MeshStandardMaterial({
     color: '#f5faff', roughness: 0.16, metalness: 0.25,
     emissive: '#8b5cf6', emissiveIntensity: 2.0,
   });
 
-  const add = (geo, mat, x, y, z = 0) => {
-    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+  const addTo = (parent, geo, mat, x, y, z = 0) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
   };
+
+  // 独立锤头组（枢轴位于 y=19.5，可在空中独立弹性暴涨至 4-5 倍而不穿插史蒂夫手掌与头部！）
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 19.5, 0);
+  g.add(headGroup);
+
   // Heavy Core 八角重锤主体
-  add(new THREE.BoxGeometry(10.6, 9.4, 9.4), coreMat, 0, 19.5);
-  add(new THREE.BoxGeometry(8.8, 10.4, 8.8), coreMat, 0, 19.5);
+  addTo(headGroup, new THREE.BoxGeometry(10.6, 9.4, 9.4), coreMat, 0, 0);
+  addTo(headGroup, new THREE.BoxGeometry(8.8, 10.4, 8.8), coreMat, 0, 0);
   // 紫金装甲棱框
-  add(new THREE.BoxGeometry(11.2, 1.35, 10.0), trimGold, 0, 23.5);
-  add(new THREE.BoxGeometry(11.2, 1.35, 10.0), trimGold, 0, 15.5);
-  add(new THREE.BoxGeometry(1.35, 9.8, 10.0), trimGold, -4.9, 19.5);
-  add(new THREE.BoxGeometry(1.35, 9.8, 10.0), trimGold, 4.9, 19.5);
+  addTo(headGroup, new THREE.BoxGeometry(11.2, 1.35, 10.0), trimGold, 0, 4.0);
+  addTo(headGroup, new THREE.BoxGeometry(11.2, 1.35, 10.0), trimGold, 0, -4.0);
+  addTo(headGroup, new THREE.BoxGeometry(1.35, 9.8, 10.0), trimGold, -4.9, 0);
+  addTo(headGroup, new THREE.BoxGeometry(1.35, 9.8, 10.0), trimGold, 4.9, 0);
   // 发光撞击端面
-  add(new THREE.BoxGeometry(0.9, 7.6, 7.6), cap, -5.75, 19.5);
-  add(new THREE.BoxGeometry(0.9, 7.6, 7.6), cap, 5.75, 19.5);
+  addTo(headGroup, new THREE.BoxGeometry(0.9, 7.6, 7.6), cap, -5.75, 0);
+  addTo(headGroup, new THREE.BoxGeometry(0.9, 7.6, 7.6), cap, 5.75, 0);
+
+  // MC 标志性紫色附魔流光外壳（平时隐藏，附魔暴涨时亮起滚动紫色符文高光！）
+  const enchantTex = mcTexture('portal_swirl').clone();
+  enchantTex.wrapS = enchantTex.wrapT = THREE.RepeatWrapping;
+  enchantTex.needsUpdate = true;
+  const enchantMat = new THREE.MeshBasicMaterial({
+    map: enchantTex, color: '#e879f9', transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  });
+  const enchantShell = new THREE.Mesh(new THREE.BoxGeometry(11.7, 10.9, 10.5), enchantMat);
+  headGroup.add(enchantShell);
+
   // 旋风棒握柄 + 螺旋金箍
-  add(new THREE.BoxGeometry(2.3, 15.6, 2.3), breezeRod, 0, 7.8);
+  addTo(g, new THREE.BoxGeometry(2.3, 15.6, 2.3), breezeRod, 0, 7.8);
   for (let i = 0; i < 3; i++) {
     const ring = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.85, 3.6), trimGold);
     ring.position.set(0, 4.2 + i * 3.6, 0);
@@ -637,18 +655,18 @@ export function buildWindMace() {
     ring.castShadow = true;
     g.add(ring);
   }
-  add(new THREE.BoxGeometry(3.3, 3.0, 3.3), coreMat, 0, 1.5);
+  addTo(g, new THREE.BoxGeometry(3.3, 3.0, 3.3), coreMat, 0, 1.5);
 
   // 可动态旋转的 3D 旋风风环
   const vMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const vortexA = new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.28, 8, 32), vMat);
-  vortexA.position.set(0, 19.5, 0); vortexA.rotation.x = Math.PI * 0.42;
-  g.add(vortexA);
+  vortexA.position.set(0, 0, 0); vortexA.rotation.x = Math.PI * 0.42;
+  headGroup.add(vortexA);
   const vortexB = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.22, 8, 28), vMat);
   vortexB.position.set(0, 11.5, 0); vortexB.rotation.x = Math.PI * 0.5;
   g.add(vortexB);
 
-  g.userData = { cap, coreMat, breezeRod, vortexA, vortexB };
+  g.userData = { cap, coreMat, trimGold, breezeRod, vortexA, vortexB, vMat, headGroup, enchantShell, enchantMat, enchantTex };
   return g;
 }
 

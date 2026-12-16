@@ -1,4 +1,4 @@
-// 渲染引擎 v12：three.js HDR 场景 + PCFSoft 软阴影 + 物理感冷暖分离 ACES 调色 + 独立顶层 2D 合成。
+// 渲染引擎 v16：three.js HDR 场景 + PMREM 物理环境光 + 电影变形宽银幕水平眩光 (Anamorphic Streak) + 胶片级 ACES 调色 + 顶层锐利 2D 合成。
 // 每一帧完全由帧号决定（无跨帧状态），支持任意分段并行渲染。
 
 import * as THREE from 'three';
@@ -6,13 +6,13 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { FPS, B, TOTAL_FRAMES } from './timeline.js';
 
 export const W = 1920, H = 1080;
-const SHUTTER = 0.55; // 电影 198° 快门开角
+const SHUTTER = 0.52; // 电影 187° 快门开角
 const BLOOM_LEVELS = 6;
 
 const VS = /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const mk = (fs, uniforms, extra = {}) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, ...extra });
 
-// 仅对 3D HDR 高光做泛光，彻底禁止 2D UI 文字混入泛光（避免糊屏发光字！）
+// 仅对 3D HDR 高光做泛光，彻底禁止 2D UI 文字混入泛光
 const FS_PREFILTER = /* glsl */ `
 uniform sampler2D tScene; uniform vec2 uTexel;
 uniform float uThr; uniform float uKnee;
@@ -53,10 +53,23 @@ void main(){
 }`;
 
 const FS_ACCUM = /* glsl */ `
-uniform sampler2D tScene; uniform sampler2D tBloom;
-uniform float uWeight; uniform float uBloom; varying vec2 vUv;
+uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tStreak;
+uniform float uWeight; uniform float uBloom; uniform float uStreak;
+varying vec2 vUv;
 void main(){
   vec3 c = texture2D(tScene, vUv).rgb + texture2D(tBloom, vUv).rgb * uBloom;
+  if (uStreak > 0.001) {
+    // 克制的电影级变形宽银幕水平拉丝眩光（仅在高能强光源/暴击/信标处轻拂！）
+    vec3 st = vec3(0.0);
+    for (int k = -4; k <= 4; k++) {
+      float fk = float(k);
+      float w = exp(-abs(fk) * 0.42);
+      st += texture2D(tStreak, vec2(clamp(vUv.x + fk * 0.022, 0.002, 0.998), vUv.y)).rgb * w;
+    }
+    st /= 4.8;
+    // 赋予电影冷青/金暖柔光倾向
+    c += st * vec3(0.86, 0.96, 1.15) * uStreak;
+  }
   gl_FragColor = vec4(c * uWeight, 1.0);
 }`;
 
@@ -77,10 +90,10 @@ void main(){
   float gsplit = 0.0;
   if (uGlitch > 0.001) {
     float tq = floor(uTime * 30.0);
-    float band = floor(uv.y * 24.0);
+    float band = floor(uv.y * 28.0);
     float n = h21(vec2(band, tq));
-    if (n < uGlitch * 0.45) {
-      float sh = (h21(vec2(band + 3.1, tq)) - 0.5) * 0.18 * uGlitch;
+    if (n < uGlitch * 0.48) {
+      float sh = (h21(vec2(band + 3.1, tq)) - 0.5) * 0.16 * uGlitch;
       uv.x += sh; gsplit = abs(sh) * 2.5 + uGlitch * 0.003;
     }
   }
@@ -92,7 +105,7 @@ void main(){
     float j = h21(gl_FragCoord.xy + uTime * 61.0);
     for (int i = 0; i < 12; i++) {
       float f = (float(i) + j) / 12.0;
-      vec2 p = 0.5 + c * (1.0 - uZoom * 0.22 * f);
+      vec2 p = 0.5 + c * (1.0 - uZoom * 0.24 * f);
       acc += vec3(S(p + off).r, S(p).g, S(p - off).b);
     }
     col = acc / 12.0;
@@ -104,35 +117,35 @@ void main(){
   col *= uExposure;
   col = aces(col);
 
-  // 胶片级冷暖高光/阴影微分离（Warm highlights / Cool shadows）
+  // 电影级冷暖高光/深邃冷阴影微分离（Warm creamy highlights / Deep sapphire shadows）
   float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  vec3 warmHi = vec3(1.0 + 0.08 * uWarmth, 1.0 + 0.02 * uWarmth, 1.0 - 0.07 * uWarmth);
-  vec3 coolSh = vec3(1.0 - 0.05 * uWarmth, 1.0, 1.0 + 0.07 * uWarmth);
-  col *= mix(coolSh, warmHi, smoothstep(0.15, 0.85, lum));
+  vec3 warmHi = vec3(1.0 + 0.06 * uWarmth, 1.0 + 0.015 * uWarmth, 1.0 - 0.06 * uWarmth);
+  vec3 coolSh = vec3(1.0 - 0.055 * uWarmth, 1.0 - 0.01 * uWarmth, 1.0 + 0.085 * uWarmth);
+  col *= mix(coolSh, warmHi, smoothstep(0.14, 0.86, lum));
 
-  // 饱和度 + 色调 + 对比度
+  // 柔顺胶片 S-Curve 对比微调 + 饱和度控制
   float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(vec3(l2), col, uSat);
-  col = mix(col, vec3(l2) * uTint * 1.5, uTintAmt);
+  col = mix(col, vec3(l2) * uTint * 1.45, uTintAmt);
   col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
 
-  // 柔和暗角（日光镜头 uVig 调低，避免四角发黑脏污）
-  float v = length(c * vec2(1.0, 0.86));
-  col *= 1.0 - uVig * smoothstep(0.32, 0.96, v);
+  // 柔顺暗角（边缘自然收光）
+  float v = length(c * vec2(1.0, 0.85));
+  col *= 1.0 - uVig * smoothstep(0.34, 0.98, v);
 
   // 线性 → sRGB 显示空间
   col = pow(max(col, 0.0), vec3(1.0 / 2.2));
   col = mix(col, pow(uFlashCol, vec3(1.0 / 2.2)), uFlash);
   col += (h21(gl_FragCoord.xy + fract(uTime) * 913.0) - 0.5) * uGrain;
 
-  // 极克制电影宽银幕黑边（可选）
+  // 可选电影宽银幕黑边（用于高潮 BOSS 战压迫感）
   if (uLetter > 0.001) {
-    float bar = uLetter * 0.072;
-    float m = smoothstep(bar, bar + 0.002, vUv.y) * smoothstep(bar, bar + 0.002, 1.0 - vUv.y);
+    float bar = uLetter * 0.068;
+    float m = smoothstep(bar, bar + 0.0025, vUv.y) * smoothstep(bar, bar + 0.0025, 1.0 - vUv.y);
     col *= m;
   }
 
-  // 2D 标题层独立顶层合成（100% 锐利、零色散/模糊/暗角污染）
+  // 2D 电影文字与图形层独立顶层合成（100% 锐利、零色散/模糊污染）
   vec4 ov = texture2D(tOv, vUv);
   col = mix(col, ov.rgb, ov.a);
   col *= uFade;
@@ -141,10 +154,10 @@ void main(){
 
 export const FX_DEFAULT = {
   mb: 4,
-  ca: 0.25, zoom: 0, flash: 0, glitch: 0, grain: 0.022, vig: 0.22,
-  exposure: 1.08, sat: 1.10, contrast: 1.04, warmth: 0.4,
+  ca: 0.20, zoom: 0, flash: 0, glitch: 0, grain: 0.018, vig: 0.20,
+  exposure: 1.06, sat: 1.08, contrast: 1.05, warmth: 0.32,
   fade: 1, letter: 0, tint: new THREE.Color('#86b9fe'), tintAmt: 0, flashCol: new THREE.Color('#fff9eb'),
-  bloom: 0.28, thr: 1.15,
+  bloom: 0.26, thr: 1.12, streak: 0.08,
 };
 
 export class Engine {
@@ -166,7 +179,7 @@ export class Engine {
     const hf = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
     const urlMaxMb = typeof location !== 'undefined' ? +(new URLSearchParams(location.search).get('maxMb') || 0) : 0;
     this.maxMb = urlMaxMb;
-    this.rtScene = new THREE.WebGLRenderTarget(W, H, { ...hf, depthBuffer: true, samples: urlMaxMb > 0 ? 4 : 4 });
+    this.rtScene = new THREE.WebGLRenderTarget(W, H, { ...hf, depthBuffer: true, samples: 4 });
     this.rtAccum = new THREE.WebGLRenderTarget(W, H, hf);
     this.down = []; this.up = [];
     let w = W / 2, h = H / 2;
@@ -181,15 +194,19 @@ export class Engine {
     this.ovTex.minFilter = this.ovTex.magFilter = THREE.LinearFilter;
     this.ovTex.generateMipmaps = false;
 
-    this.mPre = mk(FS_PREFILTER, { tScene: { value: this.rtScene.texture }, uTexel: { value: new THREE.Vector2(1 / W, 1 / H) }, uThr: { value: 1.15 }, uKnee: { value: 0.35 } });
+    this.mPre = mk(FS_PREFILTER, { tScene: { value: this.rtScene.texture }, uTexel: { value: new THREE.Vector2(1 / W, 1 / H) }, uThr: { value: 1.12 }, uKnee: { value: 0.35 } });
     this.mDown = mk(FS_DOWN, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
     this.mUp = mk(FS_UP, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uMix: { value: 0.58 } });
-    this.mAcc = mk(FS_ACCUM, { tScene: { value: this.rtScene.texture }, tBloom: { value: this.up[0].texture }, uWeight: { value: 1 }, uBloom: { value: 0.28 } },
-      { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
+    this.mAcc = mk(FS_ACCUM, {
+      tScene: { value: this.rtScene.texture },
+      tBloom: { value: this.up[0].texture },
+      tStreak: { value: this.down[2].texture },
+      uWeight: { value: 1 }, uBloom: { value: 0.26 }, uStreak: { value: 0.08 },
+    }, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
     this.mGrade = mk(FS_GRADE, {
       tSrc: { value: this.rtAccum.texture }, tOv: { value: this.ovTex }, uRes: { value: new THREE.Vector2(W, H) }, uTime: { value: 0 },
-      uCa: { value: 0.25 }, uZoom: { value: 0 }, uFlash: { value: 0 }, uGlitch: { value: 0 }, uGrain: { value: 0.022 }, uVig: { value: 0.22 },
-      uExposure: { value: 1.08 }, uSat: { value: 1.10 }, uContrast: { value: 1.04 }, uWarmth: { value: 0.4 },
+      uCa: { value: 0.20 }, uZoom: { value: 0 }, uFlash: { value: 0 }, uGlitch: { value: 0 }, uGrain: { value: 0.018 }, uVig: { value: 0.20 },
+      uExposure: { value: 1.06 }, uSat: { value: 1.08 }, uContrast: { value: 1.05 }, uWarmth: { value: 0.32 },
       uFade: { value: 1 }, uLetter: { value: 0 }, uTint: { value: new THREE.Color('#86b9fe') }, uTintAmt: { value: 0 }, uFlashCol: { value: new THREE.Color('#fff9eb') },
     });
     this.quad = new FullScreenQuad(this.mPre);
@@ -271,6 +288,7 @@ export class Engine {
       this._bloom(fx);
       this.mAcc.uniforms.uWeight.value = 1 / N;
       this.mAcc.uniforms.uBloom.value = fx.bloom;
+      this.mAcc.uniforms.uStreak.value = fx.streak ?? 0.08;
       this._pass(this.mAcc, this.rtAccum);
     }
 
