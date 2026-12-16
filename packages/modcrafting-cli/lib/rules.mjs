@@ -12,20 +12,17 @@ export const RULES_END = '<!-- modcrafting:end -->'
 /** Byte-order mark is preserved when present and never added to files that lack one. */
 const BOM = String.fromCharCode(0xfeff)
 
-export const RULES_BODY = `# ModCrafting Fabric
+export const RULES_BODY = `# ModCrafting
 
-当用户要求制作、复刻、还原、修改、构建或验证 Minecraft 模组或整合包时：
+当用户要求制作、复刻、还原、修改、构建或验证 Minecraft 模组、整合包或建筑结构时：
 
-- 目标矩阵覆盖 10 个 Minecraft 里程碑 × Fabric / NeoForge / Forge（1.20.1–26.3）；默认发布与验证目标是 \`fabric@1.21.4\`。
-- 新制作需求先读 \`modcrafting-plan\`：先打开工作台，再逐条把用户需求翻译成 MC 能实现的机制（优先计分板/属性/战利品表/数据包/命令，能不用 Java 就不用），并判断能否直接使用、改配置、桥接或改造现成模组。用户逐条确认前不写代码、不建工程、不装模组。
-- 不要先用通用 brainstorming/规划技能；如果已经加载，改用 \`modcrafting-plan\`。
-- 检索现成模组用英文规范能力名；\`targetId\` 是 \`modcrafting_pack_discover\` 的顶层字段。0 候选先换检索词重试，不要直接判定“只能自研”。
-- 建筑、地图、场景、结构用 \`minecraft_build_studio\`，不要用 setblock/fill 硬搭；从零新建用 \`size\` 开空白工位。
-- 随后读取 \`modcrafting-start\`，按其中的沟通与 session 约定执行。单模组走 \`fabric-mod-development\`；整合包走 \`modcrafting_pack_discover\`、\`modcrafting_pack_workspace\`、\`modcrafting_pack_baseline\`、\`modcrafting_bridge_scaffold\`、\`modcrafting_transform\`。
-- MCP 工具由 \`modcrafting-fabric\` 服务提供；构建、游戏准备与测试以真实工具结果为准。
-- 游戏内自动测试仅 \`fabric@1.21.4\` 有内置 Observer；其他目标构建后需人工验收，不能声称已实机验证。
-- 不把截图、桥接成功或构建成功当作玩法验收；报告需区分通过、失败与暂时无法验证。
-- 详细技能：\`modcrafting-plan\`、\`fabric-mod-development\`、\`fabric-game-validation\`。`
+- **默认工作台已随 MCP 自动开启**：先调用 \`mod_session\` 创建会话，再调用 \`mod_workbench\` 打开/聚焦浏览器可视化工作室（空目录、模组、整合包均支持，自动 SSE 实时同步）。
+- **按复杂度自适应路由**：简单模组改动直接进 \`fabric-mod-development\`；复杂多系统模组、复刻还原或整合包先读 \`modcrafting-plan\`（不要先走通用 brainstorming），确认方案后再大范围动工。
+- **Code-First + 查真签名**：新建 Fabric 1.21.4 工程默认采用 Mojmap（\`loom.officialMojangMappings()\`，支持 \`mappings: "yarn"\` 与 NeoForge 1.21.4）；写 Java 代码前优先用 \`mod_api_lookup\` 查询工程本地真实 classpath 类签名与源码，绝不盲猜 API。
+- **原生资产双向协同**：用 \`mod_texture\`、\`mod_model\`、\`mod_data\` 直接读写原生 MC 贴图/3D 模型/配方/语言；若响应附带 \`_workbench.pendingUserActions\`，优先响应用户在浏览器里的修改与批注。
+- **极速编译与严格三态验收**：先 \`mod_validate\` 再 \`mod_build\`（优先 \`compileJava\`/\`classes\` 并按结构化 \`diagnostics\` 修复）；实机验证走 \`fabric-game-validation\`（\`mc_client\` / \`mc_observe\` / \`mc_test\`），区分 PASS / FAIL / INCONCLUSIVE，绝不把构建或截图当作功能通过。
+- **扩展能力**：整合包（\`modpack_workspace\` / \`modpack_quest\` / \`modpack_transform\`）与建筑工作室（\`mc_build_workspace\` / \`mc_build_studio\`，空白工位传对象 \`size: { x, y, z }\`）通过 \`--toolsets=all\` 按需启用。
+- 详细技能：\`modcrafting-start\`、\`modcrafting-plan\`、\`fabric-mod-development\`、\`fabric-game-validation\`。`
 
 export function renderRulesBlock(body = RULES_BODY, eol = '\n') {
   const normalized = body.replace(/\r\n/g, '\n').trimEnd()

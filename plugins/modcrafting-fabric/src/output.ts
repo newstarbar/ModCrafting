@@ -1,10 +1,7 @@
 /**
  * Tool metadata + result shaping for the MCP surface.
- *
- * Every registered tool must appear in TOOLS: annotations tell the host whether a call is
- * read-only, idempotent or touches the outside world, and hosts use that for auto-approval,
- * parallel scheduling and permission prompts. A missing entry is a programming error, not a
- * silent default, so `metaFor` throws.
+ * Every registered tool must appear in TOOLS so hosts receive accurate annotations
+ * (readOnlyHint, destructiveHint, idempotentHint, openWorldHint).
  */
 import { uiMetaFor } from './mcp-app/ui-resources.ts'
 
@@ -17,6 +14,30 @@ export type ToolAnnotations = {
 type Hint = readonly [title: string, readOnly: boolean, destructive: boolean, idempotent: boolean, openWorld: boolean]
 
 const TOOLS: Record<string, Hint> = {
+  // --- Consolidated Core Modding Surface (14 tools) ---
+  mod_session: ['Mod session', false, false, false, false],
+  mod_workbench: ['Visual workbench', false, false, false, false],
+  mod_environment: ['Environment & toolchain', false, false, false, true],
+  mod_project: ['Project scaffold & index', false, false, false, false],
+  mod_api_lookup: ['API symbols & docs', true, false, true, false],
+  mod_validate: ['Validate mod project', true, false, true, false],
+  mod_build: ['Build & diagnostics', false, false, false, true],
+  mod_texture: ['Native texture studio', false, false, false, false],
+  mod_model: ['3D models & blockstates', false, false, false, false],
+  mod_data: ['Recipes & lang data', false, false, false, false],
+  mc_client: ['Minecraft client & hotswap', false, false, false, true],
+  mc_control: ['Game control & input', false, true, false, true],
+  mc_observe: ['Observe game state', true, false, true, false],
+  mc_test: ['Deterministic game tests', false, true, false, true],
+
+  // --- Opt-in Extension Toolsets (pack: 3, build: 2) ---
+  modpack_workspace: ['Modpack workspace', false, false, false, true],
+  modpack_quest: ['FTB Quests workspace', false, false, false, false],
+  modpack_transform: ['Bridge & pack transform', false, true, false, false],
+  mc_build_workspace: ['Offline BuildSpec compiler', false, false, false, false],
+  mc_build_studio: ['In-game void build studio', false, true, false, false],
+
+  // --- Optional --legacy-tools Compatibility Aliases ---
   modcrafting_session: ['Task session', false, false, false, false],
   modcrafting_test_profile: ['Test profile', false, false, false, false],
   minecraft_test_template: ['Game test template', true, false, true, false],
@@ -84,8 +105,15 @@ function digest(value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return value.length > 400 ? `${value.slice(0, 400)}…(+${value.length - 400})` : value
   if (Array.isArray(value)) return value.length > 8 ? [...value.slice(0, 8).map((item) => digest(item, depth + 1)), `…+${value.length - 8}`] : value.map((item) => digest(item, depth + 1))
   if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
     const output: Record<string, unknown> = {}
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) output[key] = KEEP_VERBATIM.has(key) ? item : digest(item, depth + 1)
+    // Emit critical keys (ok, code, sessionId, browserUrl, verdict) first so outer TEXT_LIMIT slicing never clips them.
+    for (const [key, item] of entries) {
+      if (KEEP_VERBATIM.has(key)) output[key] = item
+    }
+    for (const [key, item] of entries) {
+      if (!KEEP_VERBATIM.has(key)) output[key] = digest(item, depth + 1)
+    }
     return output
   }
   return value

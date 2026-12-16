@@ -11,6 +11,24 @@ type EventTarget = {
  * sessionId, so the runtime maps that path back to the active task session.
  */
 const AGENT_WRITES: Record<string, readonly string[] | true> = {
+  // Consolidated v1.0 tools
+  mod_session: ['create', 'update', 'end', 'ack_feedback'],
+  mod_environment: ['toolchain_write', 'toolchain_clear', 'storage_write', 'storage_migrate', 'storage_clean', 'prepare_assets'],
+  mod_project: ['scaffold'],
+  mod_validate: true,
+  mod_build: ['start', 'stop'],
+  mod_texture: ['save', 'import', 'bind'],
+  mod_model: ['save_model'],
+  mod_data: ['recipe_save', 'recipe_migrate', 'lang_save'],
+  mc_client: ['run', 'stop', 'profile_write', 'reload_assets', 'hotswap'],
+  mc_control: ['takeover_take', 'takeover_release', 'command', 'input'],
+  mc_test: ['start', 'batch'],
+  modpack_workspace: ['create', 'save', 'add_entries', 'add_candidate', 'remove_entries', 'set_enabled', 'write_lock', 'solve', 'export', 'baseline_write'],
+  modpack_quest: ['save'],
+  modpack_transform: ['bridge_scaffold', 'apply', 'rollback'],
+  mc_build_workspace: ['generate', 'save'],
+  mc_build_studio: ['open', 'commit', 'apply', 'undo', 'clear'],
+  // Legacy tools
   modcrafting_session: ['create', 'update', 'end', 'ack_feedback'],
   modcrafting_test_profile: ['write'],
   fabric_project_scaffold: true,
@@ -39,6 +57,22 @@ const AGENT_WRITES: Record<string, readonly string[] | true> = {
   minecraft_control: ['take', 'release']
 }
 const AGENT_LABELS: Record<string, string> = {
+  mod_session: 'Agent 更新了任务会话',
+  mod_environment: 'Agent 更新了环境/工具链',
+  mod_project: 'Agent 创建了 Code-First 模组工程',
+  mod_validate: 'Agent 执行了工程静态体检',
+  mod_build: 'Agent 操作了工程构建',
+  mod_texture: 'Agent 更新了原生贴图',
+  mod_model: 'Agent 保存了 3D 模型',
+  mod_data: 'Agent 更新了配方/语言数据',
+  mc_client: 'Agent 操作了 Minecraft 客户端',
+  mc_control: 'Agent 控制了游戏状态',
+  mc_test: 'Agent 启动了游戏测试',
+  modpack_workspace: 'Agent 更新了整合包',
+  modpack_quest: 'Agent 更新了任务书',
+  modpack_transform: 'Agent 执行了桥接/改造',
+  mc_build_workspace: 'Agent 更新了离线建筑方案',
+  mc_build_studio: 'Agent 操作了游戏内建筑工作室',
   modcrafting_session: 'Agent 更新了任务会话',
   modcrafting_test_profile: 'Agent 保存了游戏设置',
   fabric_project_scaffold: 'Agent 创建了模组工程脚手架',

@@ -4,6 +4,10 @@ import path from 'node:path'
 
 /** Tools that require an explicit task session. Missing ids are filled from current-session.json. */
 export const NEEDS_SESSION = new Set([
+  // Consolidated v1.0 surface
+  'mod_build', 'mc_client', 'mc_control', 'mc_observe', 'mc_test', 'mc_build_studio',
+  // Legacy compatibility surface
+  'modcrafting_test_profile',
   'fabric_build_start', 'fabric_job_status', 'minecraft_log_read', 'fabric_job_stop',
   'minecraft_run_client', 'minecraft_runtime_status', 'minecraft_stop_client', 'minecraft_snapshot',
   'minecraft_entity_query', 'minecraft_widgets', 'minecraft_entity_nbt', 'minecraft_screenshot',
@@ -16,6 +20,10 @@ export const NEEDS_SESSION = new Set([
  * the host permission dialog, so it must say what will happen, not name internal codes.
  */
 export const HIGH_RISK = {
+  mc_control: '将向当前游戏世界执行原版命令或控制输入，可能改变或破坏方块与实体。',
+  mc_test: '将在测试世界预留区域执行测试动作并清理方块；请确认目标世界正确。',
+  mc_build_studio: '将在测试世界中放置或清除建筑结构，并可能把你传送过去。',
+  modpack_transform: '将对整合包条目生成桥接或 L1-L4 改造产物，请确认目标与许可证合规。',
   fabric_job_stop: '将立即终止本次构建或测试任务；已生成的文件和报告会保留，但结果可能不完整。',
   minecraft_stop_client: '将关闭本任务的 Minecraft 客户端；未保存的游戏内状态会丢失。',
   minecraft_test_start: '将在测试世界的预留区域执行动作并清理方块；请确认目标世界正确。',
@@ -24,7 +32,8 @@ export const HIGH_RISK = {
   minecraft_build_studio: '将在测试世界中放置或清除建筑结构，并可能把你传送过去。',
   fabric_project_scaffold: '将在目标空目录写入新的 Gradle 工程与 Wrapper。',
   modcrafting_prepare_assets: '将联网下载 Minecraft / Fabric 知识资料到工程或数据目录。',
-  minecraft_run_client: '将启动 Minecraft 客户端（独立游戏目录），首次启动可能下载依赖。'
+  minecraft_run_client: '将启动 Minecraft 客户端（独立游戏目录），首次启动可能下载依赖。',
+  modcrafting_transform: '将对整合包条目执行改造，请确认目标与许可证合规。'
 }
 
 export const isUuid = (value) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)

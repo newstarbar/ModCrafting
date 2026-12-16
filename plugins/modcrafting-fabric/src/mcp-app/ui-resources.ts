@@ -8,6 +8,19 @@ export type UiPreset = 'session' | 'project' | 'media' | 'workbench'
 
 /** Tools whose structuredContent renders well as an inline card, and which card they use. */
 export const UI_TOOLS: Record<string, UiPreset> = {
+  // Consolidated v1.0 surface
+  mod_session: 'session',
+  mod_build: 'session',
+  mc_client: 'session',
+  mc_test: 'session',
+  mod_environment: 'project',
+  mod_project: 'project',
+  mod_validate: 'project',
+  mod_texture: 'media',
+  mc_observe: 'media',
+  mc_build_workspace: 'media',
+  mod_workbench: 'workbench',
+  // Legacy compatibility surface
   modcrafting_session: 'session',
   fabric_job_status: 'session',
   minecraft_runtime_status: 'session',
