@@ -89,7 +89,7 @@ export function WorkbenchShell({ active, context, header, banners, onNavigate, c
             onClick={() => onNavigate(id)}
           >
             <span className="nav-icon" aria-hidden><PanelIcon id={id} size="sm" /></span>
-            <span>{entryMeta.label}</span>
+            <span className="nav-label">{entryMeta.label}</span>
             {context.recommended.includes(id) && <i title="Agent 当前推荐" />}
           </button>)}
         </section>)}

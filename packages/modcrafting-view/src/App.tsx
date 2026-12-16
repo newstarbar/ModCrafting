@@ -82,6 +82,8 @@ export function App() {
     try { return localStorage.getItem('modcrafting-theme') === 'light' ? 'light' : 'dark' } catch { return 'dark' }
   })
   const [followAgent, setFollowAgent] = useState(() => sessionStorage.getItem(`modcrafting-follow:${currentSession()}`) !== 'false')
+  const followAgentRef = useRef(followAgent)
+  followAgentRef.current = followAgent
   const [activeModule, setActiveModule] = useState<PanelId>(() => (isPanelId(initialView) ? initialView : 'overview'))
   const lastOpenedPath = useRef('')
   const prevSessionId = useRef(sessionId)
@@ -115,7 +117,7 @@ export function App() {
         setRuntime(value)
         setConnection('工作台已连接')
         const session = value.sessions?.find(row => row.sessionId === sessionId)
-        if (followAgent && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) setActiveModule(session.recommendedModules[0])
+        if (followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) setActiveModule(session.recommendedModules[0])
         setInstanceId(current => current && value.instances.some(row => row.instanceId === current) ? current : value.instances.at(-1)?.instanceId || '')
       } catch (cause) {
         if (active) setConnection(`连接中断：${String(cause)}`)
@@ -133,7 +135,7 @@ export function App() {
           const exists = list.some((row) => row.sessionId === updated.sessionId)
           return { ...prev, sessions: exists ? list.map((row) => row.sessionId === updated.sessionId ? updated : row) : [updated, ...list] }
         })
-        if (updated.sessionId === sessionId && followAgent && updated.recommendedModules[0] && isPanelId(updated.recommendedModules[0])) {
+        if (updated.sessionId === sessionId && followAgentRef.current && updated.recommendedModules[0] && isPanelId(updated.recommendedModules[0])) {
           setActiveModule(updated.recommendedModules[0])
         }
       },
@@ -178,7 +180,7 @@ export function App() {
     })
     const fallbackTimer = setInterval(() => { void syncState() }, 15_000)
     return () => { active = false; unsubscribe(); clearInterval(fallbackTimer) }
-  }, [sessionId, followAgent])
+  }, [sessionId])
 
   // Only reset UI state when switching to a DIFFERENT session; preserve #view deep-link on initial mount.
   useEffect(() => {

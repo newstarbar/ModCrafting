@@ -95,7 +95,7 @@ export function VisualTestsPanel({
                 <span>场景 ID</span>
                 <input value={parsed.value.id} onChange={(e) => updateSpecField((s) => ({ ...s, id: e.target.value }))} />
               </label>
-              <label className="row" style={{ marginTop: 8 }}>
+              <label className="check" style={{ marginTop: 8 }}>
                 <input type="checkbox" checked={Boolean(parsed.value.visualOnly)} onChange={(e) => updateSpecField((s) => ({ ...s, visualOnly: e.target.checked }))} />
                 <span>仅人工视觉截图确认 (visualOnly)</span>
               </label>

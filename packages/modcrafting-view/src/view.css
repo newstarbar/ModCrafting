@@ -175,6 +175,9 @@
 .sse-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;border:1px solid var(--border);background:var(--surface-elevated);white-space:nowrap}
 .sse-dot{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
 .workbench-sidebar .nav-icon{display:inline-flex;align-items:center;justify-content:center;width:18px;flex-shrink:0}
+.workbench-sidebar .nav-group>button>.nav-label{width:auto;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;font-size:13px}
+.spec-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}
+@media(max-width:1050px){.spec-summary-grid{grid-template-columns:1fr}}
 .context-panel-title{display:flex!important;align-items:center;gap:6px}
 .context-feedback-form{display:grid;gap:7px;margin-top:8px}
 .context-feedback-form textarea{min-height:54px;padding:7px 9px;font-size:12px;font-family:var(--font-sans)}
