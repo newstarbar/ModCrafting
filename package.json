@@ -38,6 +38,7 @@
     "widget:typecheck": "tsc --noEmit --module esnext --moduleResolution bundler --target es2023 --lib es2023,dom --allowImportingTsExtensions --skipLibCheck plugins/modcrafting-fabric/src/mcp-app/widget-entry.ts",
     "plugin:test": "node scripts/plugin/test.mjs",
     "bench:fabric": "node --experimental-strip-types scripts/bench/run-fabric-bench.ts",
+    "bench:authoring": "node --experimental-strip-types scripts/bench/mod-authoring-bench.ts",
     "bench:fabric:live": "node --experimental-strip-types scripts/bench/run-fabric-bench-live.ts",
     "bench:build": "node scripts/bench/build.mjs",
     "plugin:validate": "node scripts/plugin/validate.mjs",

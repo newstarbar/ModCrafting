@@ -42,6 +42,8 @@ export type GameInstance = {
   targetId?: string
   /** Launched with `--quickPlaySingleplayer`, so the client skips title/world select. */
   quickPlay?: boolean
+  /** Loopback-only JDWP socket port attached to the running Minecraft JVM for Java HotSwap. */
+  jdwpPort?: number
 }
 export type UserFeedbackKind = 'asset_edited' | 'plan_approved' | 'plan_comment' | 'issue_pin' | 'config_changed'
 export type UserFeedbackItem = {
@@ -145,7 +147,7 @@ export type GameRuntimeStatus = GameInstance & {
 }
 export type CoreCapabilities = {
   contractVersion: 1; supportedAssertions: readonly string[]; unsupportedAssertions: readonly string[]
-  entityQuery: { radius: 32; limit: 64; tagFilters: false }
+  entityQuery: { radius: 32; limit: 64; tagFilters: boolean }
   toolchain: { source: 'system'; automaticDownload: false; scaffoldIncludesWrapper: boolean }
 }
 export type CoreEnvironmentStatus = EnvironmentStatus & { contractVersion: 1; paths: RuntimePaths; assets: LocalAssetStatus[]; capabilities: CoreCapabilities }

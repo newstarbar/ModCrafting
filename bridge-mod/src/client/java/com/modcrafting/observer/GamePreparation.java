@@ -8,6 +8,7 @@ import net.minecraft.client.gui.screen.ConfirmScreen;
 import net.minecraft.client.gui.screen.MessageScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.screen.world.BackupPromptScreen;
 import net.minecraft.client.gui.screen.world.CreateWorldScreen;
 import net.minecraft.client.gui.screen.world.WorldCreator;
 import net.minecraft.client.gui.widget.ButtonWidget;
@@ -29,8 +30,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /** Drives first-run dismissal and the native Minecraft test-world creation/load flow. */
 public final class GamePreparation {
@@ -49,8 +52,42 @@ public final class GamePreparation {
     private static boolean loadingWorld;
     private static boolean ready;
     private static boolean failed;
+    private static Screen lastConfirmedScreen;
+    private static final Set<String> EXPERIMENTAL_TITLE_KEYS = Set.of(
+            "selectWorld.backupQuestion.experimental",
+            "selectWorld.backupWarning.experimental",
+            "selectWorld.backupQuestion.customized",
+            "selectWorld.backupWarning.customized",
+            "selectWorld.warning.experimental.title",
+            "selectWorld.experimental.title",
+            "selectWorld.experimental.details",
+            "selectWorld.versionQuestion"
+    );
+    private static final Set<String> PROCEED_BUTTON_KEYS = Set.of(
+            "gui.proceed",
+            "gui.continue",
+            "gui.yes",
+            "selectWorld.experimental.confirm",
+            "selectWorld.backupSkip",
+            "selectWorld.backupJoinSkipButton",
+            "selectWorld.backupJoinConfirmButton",
+            "selectWorld.versionJoinButton"
+    );
 
     private GamePreparation() {}
+
+    /**
+     * Allows automatic bypass of experimental-world dialogs strictly when AI control is active
+     * (never during manual takeover) and either test preparation is in progress or the run
+     * directory already owns a session-marked ModCrafting Test World (covering --quickPlaySingleplayer).
+     */
+    public static boolean isAutoAcceptAllowed(MinecraftClient client) {
+        if (InputGuard.isManual()) return false;
+        if (sessionId != null && !ready && !failed) return true;
+        if (client == null || client.runDirectory == null) return false;
+        Path owner = client.runDirectory.toPath().resolve("saves").resolve(TEST_WORLD).resolve(OWNER_FILE);
+        return Files.isRegularFile(owner);
+    }
 
     public static Map<String, Object> begin(Map<String, Object> request) {
         String requestedSession = string(request.get("sessionId"));
@@ -160,38 +197,61 @@ public final class GamePreparation {
             openOrCreate(client, screen);
             return;
         }
-        if (screen instanceof ConfirmScreen confirm) {
-            if (acceptExperimentalWarning(confirm)) return;
-            fail("游戏停在无法识别的确认界面：" + simpleName + " · " + (confirm.getTitle() == null ? "" : confirm.getTitle().getString()), "保留当前画面和任务日志；确认是否有额外的首次启动提示或模组弹窗。");
+        if (screen instanceof ConfirmScreen || screen instanceof BackupPromptScreen) {
+            if (acceptExperimentalWarning(screen)) return;
+            fail("游戏停在无法识别的确认界面：" + simpleName + " · " + (screen.getTitle() == null ? "" : screen.getTitle().getString()), "保留当前画面和任务日志；确认是否有额外的首次启动提示或模组弹窗。");
             return;
         }
+        lastConfirmedScreen = null;
         if (screen != null) fail("游戏停在无法识别的界面：" + simpleName, "保留当前画面和任务日志；确认是否有额外的首次启动提示或模组弹窗。");
     }
 
     /**
-     * A custom dimension data pack marks the session-owned test world as experimental.
-     * Only the experimental/backup warning may be accepted automatically; other confirmations stay blocked.
+     * Layer-2 fallback: if any mod or vanilla path opens a ConfirmScreen or BackupPromptScreen
+     * for experimental/customized world settings on our dedicated test world, match by
+     * language-independent TranslatableTextContent keys (not localized text substrings) and
+     * click the proceed/skip button at most once per screen instance.
      */
-    private static boolean acceptExperimentalWarning(ConfirmScreen screen) {
-        String title = screen.getTitle() == null ? "" : screen.getTitle().getString().toLowerCase(java.util.Locale.ROOT);
-        if (!title.contains("experimental") && !title.contains("实验")) return false;
+    private static boolean acceptExperimentalWarning(Screen screen) {
+        if (screen == lastConfirmedScreen) return true;
+        String titleKey = translationKey(screen.getTitle());
+        String titleText = screen.getTitle() == null ? "" : screen.getTitle().getString().toLowerCase(Locale.ROOT);
+        boolean isExperimentalDialog = EXPERIMENTAL_TITLE_KEYS.contains(titleKey)
+                || titleKey.contains("experimental")
+                || titleKey.contains("backupQuestion")
+                || titleText.contains("experimental")
+                || titleText.contains("实验");
+        // BackupPromptScreen opened during active test-world load is always the world-load backup gate.
+        if (!isExperimentalDialog && !(screen instanceof BackupPromptScreen && loadingWorld)) return false;
+
         ButtonWidget fallback = null;
         for (var child : screen.children()) {
             if (!(child instanceof ButtonWidget button) || !button.active || !button.visible) continue;
-            if (fallback == null) fallback = button;
-            var message = button.getMessage();
-            String key = message != null && message.getContent() instanceof TranslatableTextContent text ? text.getKey() : "";
-            if ("gui.proceed".equals(key) || "gui.continue".equals(key) || "selectWorld.experimental.confirm".equals(key)) {
+            String key = translationKey(button.getMessage());
+            // Prefer "skip backup / proceed / continue" over "create backup" to keep test startup fast and deterministic.
+            if (PROCEED_BUTTON_KEYS.contains(key)) {
+                lastConfirmedScreen = screen;
+                phase = "entering_world";
                 button.onClick(button.getX() + button.getWidth() / 2.0, button.getY() + button.getHeight() / 2.0);
                 return true;
             }
+            if (fallback == null && !"gui.cancel".equals(key) && !"gui.back".equals(key) && !"gui.no".equals(key)) {
+                fallback = button;
+            }
         }
-        // ConfirmScreen adds its affirmative button first; only reached for the guarded experimental title.
         if (fallback != null) {
+            lastConfirmedScreen = screen;
+            phase = "entering_world";
             fallback.onClick(fallback.getX() + fallback.getWidth() / 2.0, fallback.getY() + fallback.getHeight() / 2.0);
             return true;
         }
         return false;
+    }
+
+    private static String translationKey(net.minecraft.text.Text text) {
+        if (text == null) return "";
+        if (text.getContent() instanceof TranslatableTextContent translatable) return translatable.getKey();
+        return "";
     }
 
     public static boolean isTestWorld(MinecraftServer server) {
@@ -336,6 +396,7 @@ public final class GamePreparation {
     private static void reset() {
         phase = "idle"; blockedReason = null; recoveryAction = null; onboardingAttempts = 0; createScreenTicks = 0;
         openingCreateScreen = false; loadingWorld = false; ready = false; failed = false;
+        lastConfirmedScreen = null;
         mapProfile = Map.of();
     }
 

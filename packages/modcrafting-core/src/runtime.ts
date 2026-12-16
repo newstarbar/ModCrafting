@@ -13,6 +13,7 @@ import { adoptStudioStructure, assertBuildId, prepareStudioInbox, readStudioDisc
 import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, RealtimeEvent, SessionEvent, SessionEventSource, UserFeedbackItem, UserFeedbackKind, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { parseBuildDiagnostics } from './api-intel/diagnostics-parser.ts'
 import { detectProjectMapping } from './project-index.ts'
+import { collectCompiledClasses, hotswapViaJdwp, pickLoopbackPort, writeJdwpInitScript } from './hotswap.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
 import { loadWorkspace, memberAbsPath, pathKey, samePath } from './workspace.ts'
@@ -52,8 +53,8 @@ function summarizeBatch(results: Array<Record<string, unknown>>, skipped: string
 }
 export const CORE_CAPABILITIES: CoreCapabilities = {
   contractVersion: 1, supportedAssertions: SUPPORTED_GAME_ASSERTIONS,
-  unsupportedAssertions: ['hud_text', 'command_result', 'entity_exists:tag', 'trace_source'],
-  entityQuery: { radius: 32, limit: 64, tagFilters: false },
+  unsupportedAssertions: [],
+  entityQuery: { radius: 32, limit: 64, tagFilters: true },
   toolchain: { source: 'system', automaticDownload: false, scaffoldIncludesWrapper: false }
 }
 
@@ -735,17 +736,28 @@ export class FabricRuntime {
     const quickPlay = existsSync(path.join(gameDir, 'saves', GAME_TEST_WORLD, 'level.dat'))
     const quickPlayArg = quickPlay ? ` --quickPlaySingleplayer \"${GAME_TEST_WORLD}\"` : ''
     const gameArgs = `--args=--gameDir \"${gameDir.replace(/\\/g, '/')}\" --width=${profile.window.width} --height=${profile.window.height}${quickPlayArg}`
+    const instanceId = `instance_${Date.now().toString(36)}_${++this.sequence}`
+    const instance: GameInstance = { instanceId, sessionId, projectPath: root, gameDirectory: gameDir, jobId: '', profile: profile as unknown as Record<string, unknown>, targetId: target.id, ...(quickPlay ? { quickPlay: true } : {}) }
     const jobId = this.jobs.start('minecraft', async (job) => {
       try {
-        const child = await this.toolchainProvider.startGradle(root, 'runClient', { onLog: (_, line) => job.output.push(line) }, [gameArgs])
+        const extraGradleArgs = [gameArgs]
+        if (existsSync(path.join(root, 'build.gradle')) && process.env.MODCRAFTING_DISABLE_JDWP !== '1') {
+          try {
+            const jdwpPort = await pickLoopbackPort()
+            const initScript = writeJdwpInitScript(gameDir, jdwpPort)
+            instance.jdwpPort = jdwpPort
+            extraGradleArgs.unshift('-I', initScript.replaceAll('\\', '/'))
+            job.output.push(`[modcrafting] JDWP HotSwap 监听 127.0.0.1:${jdwpPort}`)
+          } catch { /* non-fatal: runClient continues without JDWP */ }
+        }
+        const child = await this.toolchainProvider.startGradle(root, 'runClient', { onLog: (_, line) => job.output.push(line) }, extraGradleArgs)
         job.setChild(child); const code = await waitForChild(child)
         if (job.cancelled()) return { exitCode: code, code: 'CANCELLED' }
         if (code !== 0) throw new CoreError('CLIENT_FAILED', `Minecraft runClient exited ${code}`)
         return { exitCode: code }
       } finally { releaseGameLease() }
     }, sessionId)
-    const instanceId = `instance_${Date.now().toString(36)}_${++this.sequence}`
-    const instance: GameInstance = { instanceId, sessionId, projectPath: root, gameDirectory: gameDir, jobId, profile: profile as unknown as Record<string, unknown>, targetId: target.id, ...(quickPlay ? { quickPlay: true } : {}) }
+    instance.jobId = jobId
     this.instances.set(instanceId, instance)
     this.preparationState.set(instanceId, { phase: 'starting_client' })
     this.sessions.update(sessionId, { phase: '正在准备测试游戏', currentModule: 'game', recommendedModules: ['game', 'tests'] })
@@ -1042,6 +1054,72 @@ export class FabricRuntime {
     if (!result.ok) return result
     return { ...result, data: { ...result.data, elapsedMs: Date.now() - startedAt } }
   }
+
+  /**
+   * Incrementally compile modified Java classes and push them into the running
+   * Minecraft JVM over loopback JDWP without restarting the game. Falls back
+   * cleanly with `HOTSWAP_SCHEMA_CHANGED` (`restartRequired: true`) when class
+   * structure/fields/Mixins changed.
+   */
+  async hotswapClient(id?: string, requestedSessionId?: string): Promise<Record<string, unknown>> {
+    const sessionId = this.sessionId(requestedSessionId)
+    const current = this.instance(id, sessionId)
+    const gameJob = this.jobs.status(current.jobId, sessionId)
+    if (!('status' in gameJob) || gameJob.status !== 'running') {
+      throw new CoreError('INSTANCE_UNAVAILABLE', 'Minecraft 实例未在运行，无法执行 JDWP 热替换。')
+    }
+    if (!current.jdwpPort) {
+      return {
+        ok: false,
+        code: 'HOTSWAP_UNAVAILABLE',
+        restartRequired: true,
+        error: '当前运行实例未启用 JDWP 端口；请停止并重新启动 Minecraft 客户端后即可使用热替换。'
+      }
+    }
+    const env = await this.toolchainProvider.status(current.projectPath)
+    if (!env.java.ok || !env.java.path) {
+      throw new CoreError('ENVIRONMENT_UNAVAILABLE', env.java.error || '未找到系统 JDK，无法执行 JDWP 热替换。')
+    }
+    const compileStarted = Date.now() - 1000
+    const compileOutput: string[] = []
+    const child = await this.toolchainProvider.startGradle(current.projectPath, 'classes', { onLog: (_, line) => compileOutput.push(line) })
+    const exitCode = await waitForChild(child)
+    if (exitCode !== 0) {
+      const mapping = detectProjectMapping(current.projectPath)
+      const parsed = parseBuildDiagnostics(compileOutput, { mapping, projectRoot: current.projectPath })
+      return {
+        ok: false,
+        code: 'BUILD_FAILED',
+        restartRequired: false,
+        diagnostics: parsed.diagnostics,
+        errorCount: parsed.errorCount,
+        warningCount: parsed.warningCount,
+        diagnosticSummary: parsed.summary,
+        outputTail: compileOutput.slice(-40),
+        error: `热替换前的增量编译失败（exit ${exitCode}），请先根据 diagnostics 修复编译错误。`
+      }
+    }
+    const classes = collectCompiledClasses(current.projectPath, compileStarted)
+    const swapped = await hotswapViaJdwp({
+      javaHome: env.java.path,
+      jdwpPort: current.jdwpPort,
+      classes,
+      cacheDir: path.join(this.paths.dataRoot, 'hotswap')
+    })
+    let assetsReloaded = false
+    if (swapped.ok) {
+      try {
+        const reloadRes = await this.reloadAssets(current.instanceId, sessionId)
+        assetsReloaded = reloadRes.ok
+      } catch { /* world may not be test_ready yet; Java HotSwap itself still succeeded */ }
+    }
+    return {
+      ...swapped,
+      instanceId: current.instanceId,
+      jdwpPort: current.jdwpPort,
+      assetsReloaded
+    }
+  }
   async screenshot(id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', '/v1/screenshot') }
   private async action(current: GameInstance, action: GameAction) {
     if (action.type === 'wait') { await new Promise((resolve) => setTimeout(resolve, action.ms)); return { ok: true, data: {} } }
@@ -1261,16 +1339,16 @@ export class FabricRuntime {
   private startHeadlessBatch(specs: GameTestSpec[], sessionId: string, projectPath: string) {
     const root = resolveProjectPath(projectPath)
     const target = this.projectTarget(root)
-    this.assertRuntimeSupported(target)
-    if (target.loader !== 'fabric' || target.minecraft !== FABRIC_TARGET.minecraft) {
-      throw new CoreError('CAPABILITY_UNAVAILABLE', `无头测试目前只支持 fabric@${FABRIC_TARGET.minecraft}；当前目标是 ${target.id}。请启动游戏后用 mode="live"，或改用受支持的目标。`)
+    if ((target.loader !== 'fabric' && target.loader !== 'neoforge') || target.minecraft !== FABRIC_TARGET.minecraft) {
+      throw new CoreError('CAPABILITY_UNAVAILABLE', `无头测试目前支持 fabric@${FABRIC_TARGET.minecraft} 与 neoforge@${FABRIC_TARGET.minecraft}；当前目标是 ${target.id}。`)
     }
     const ineligible = specs.flatMap((spec) => headlessIneligibility(spec).map((reason) => `${spec.id}: ${reason}`))
     if (ineligible.length) {
       throw new CoreError('CAPABILITY_UNAVAILABLE', `这个批量测试包含需要实时游戏画面或客户端输入的用例，不能用无头测试：${ineligible.join('；')}。请先启动 Minecraft，再用 mode="live" 运行。`)
     }
     this.bindProjectPath(sessionId, root)
-    try { ensureHeadlessHarness(root) }
+    let harnessTask = 'runGameTest'
+    try { harnessTask = ensureHeadlessHarness(root).task }
     catch (cause) {
       if (cause instanceof HeadlessError) throw new CoreError(cause.code, cause.message)
       throw cause
@@ -1283,7 +1361,7 @@ export class FabricRuntime {
     const reportPath = headlessReportPath(root), minecraftVersion = target.minecraft
     const jobId = this.jobs.start('game_test', async (job) => {
       try {
-        const child = await this.toolchainProvider.startGradle(root, 'runGameTest', { onLog: (_, line) => job.output.push(line) })
+        const child = await this.toolchainProvider.startGradle(root, harnessTask, { onLog: (_, line) => job.output.push(line) })
         job.setChild(child)
         const exitCode = await waitForChild(child)
         if (job.cancelled()) return { ok: false, code: 'CANCELLED', mode: 'headless', exitCode }
@@ -1340,16 +1418,16 @@ export class FabricRuntime {
   private startHeadlessTest(spec: GameTestSpec, sessionId: string, projectPath: string) {
     const root = resolveProjectPath(projectPath)
     const target = this.projectTarget(root)
-    this.assertRuntimeSupported(target)
-    if (target.loader !== 'fabric' || target.minecraft !== FABRIC_TARGET.minecraft) {
-      throw new CoreError('CAPABILITY_UNAVAILABLE', `无头测试目前只支持 fabric@${FABRIC_TARGET.minecraft}；当前目标是 ${target.id}。请启动游戏后用 mode="live"，或改用受支持的目标。`)
+    if ((target.loader !== 'fabric' && target.loader !== 'neoforge') || target.minecraft !== FABRIC_TARGET.minecraft) {
+      throw new CoreError('CAPABILITY_UNAVAILABLE', `无头测试目前支持 fabric@${FABRIC_TARGET.minecraft} 与 neoforge@${FABRIC_TARGET.minecraft}；当前目标是 ${target.id}。`)
     }
     const ineligible = headlessIneligibility(spec)
     if (ineligible.length) {
       throw new CoreError('CAPABILITY_UNAVAILABLE', `这个测试需要实时游戏画面或客户端输入，不能用无头测试：${ineligible.join('；')}。请先启动 Minecraft，再用 mode="live" 运行。`)
     }
     this.bindProjectPath(sessionId, root)
-    try { ensureHeadlessHarness(root) }
+    let harnessTask = 'runGameTest'
+    try { harnessTask = ensureHeadlessHarness(root).task }
     catch (cause) {
       if (cause instanceof HeadlessError) throw new CoreError(cause.code, cause.message)
       throw cause
@@ -1362,7 +1440,7 @@ export class FabricRuntime {
     const reportPath = headlessReportPath(root), minecraftVersion = target.minecraft
     const jobId = this.jobs.start('game_test', async (job) => {
       try {
-        const child = await this.toolchainProvider.startGradle(root, 'runGameTest', { onLog: (_, line) => job.output.push(line) })
+        const child = await this.toolchainProvider.startGradle(root, harnessTask, { onLog: (_, line) => job.output.push(line) })
         job.setChild(child)
         const exitCode = await waitForChild(child)
         if (job.cancelled()) return { ok: false, code: 'CANCELLED', mode: 'headless', exitCode }
@@ -1574,7 +1652,8 @@ export class FabricRuntime {
   private async prepareInstance(instance: GameInstance, profile: TestProfile, job: { output: string[]; cancelled: () => boolean }) {
     const sessionId = instance.sessionId!, deadline = Date.now() + 300_000
     if (instance.quickPlay) job.output.push('游戏准备：已有测试世界，使用 Quick Play 直接进入')
-    let requested = false, lastPhase = ''
+    let requested = false, lastPhase = '', transientBridgeFailures = 0
+    const MAX_TRANSIENT_BRIDGE_FAILURES = 5
     const fail = (phase: string, reason: string, screen?: Record<string, unknown>, recoveryAction?: string): never => {
       const detail = { phase, blockedReason: reason, screen, recoveryAction }
       this.preparationState.set(instance.instanceId, { phase: 'failed', blockedReason: reason, screen })
@@ -1588,7 +1667,14 @@ export class FabricRuntime {
       const discovery = readBridgeDiscovery(instance.gameDirectory)
       if (!discovery) { this.setPreparationPhase(instance, 'waiting_bridge', job.output); await delay(1000); continue }
       const capabilities = await bridgeRequest(discovery, 'GET', '/v2/capabilities')
-      if (!capabilities.ok || capabilities.data.protocolVersion !== 2) fail('waiting_bridge', '游戏测试组件没有通过 V2 握手。', undefined, '更新完整插件包后重新启动这个会话。')
+      if (!capabilities.ok) {
+        if (capabilities.status === 0 && ++transientBridgeFailures <= MAX_TRANSIENT_BRIDGE_FAILURES) {
+          await delay(1200); continue
+        }
+        fail('waiting_bridge', '游戏测试组件没有通过 V2 握手。', undefined, '更新完整插件包后重新启动这个会话。')
+      }
+      if (capabilities.data.protocolVersion !== 2) fail('waiting_bridge', '游戏测试组件没有通过 V2 握手。', undefined, '更新完整插件包后重新启动这个会话。')
+      transientBridgeFailures = 0
       if (!requested) {
         // Activate the in-game guard before the world is prepared: the window
         // must never accept human input or capture the cursor while tests run.
@@ -1601,7 +1687,15 @@ export class FabricRuntime {
         requested = true
       }
       const response = await bridgeRequest(discovery, 'GET', '/v2/test-preparation')
-      if (!response.ok) fail('prepare_world', response.error || '无法读取游戏准备状态。', undefined, '检查 Observer V2 连接。')
+      if (!response.ok) {
+        // World creation / integrated server bootstrap can briefly stall the client thread past 8s.
+        if (response.status === 0 && ++transientBridgeFailures <= MAX_TRANSIENT_BRIDGE_FAILURES) {
+          job.output.push(`游戏准备：等待主线程响应（第 ${transientBridgeFailures}/${MAX_TRANSIENT_BRIDGE_FAILURES} 次重试）`)
+          await delay(1500); continue
+        }
+        fail('prepare_world', response.error || '无法读取游戏准备状态。', undefined, '检查 Observer V2 连接。')
+      }
+      transientBridgeFailures = 0
       const phase = String(response.data.phase || 'unknown_screen')
       const screen = response.data.screen && typeof response.data.screen === 'object' ? response.data.screen as Record<string, unknown> : undefined
       const reason = typeof response.data.blockedReason === 'string' ? response.data.blockedReason : undefined

@@ -37,12 +37,13 @@ test('Headless eligibility keeps client-only evidence on the live lane', () => {
   assert.deepEqual(headlessIneligibility({ ...base, assertions: [{ type: 'entity_exists', entityType: 'minecraft:pig', tag: 'probe' }] }), [])
 })
 
-test('MCP evidence precheck allows server tags only on the headless lane', () => {
+test('MCP evidence precheck enforces lane options for server tags and client HUD traces', () => {
   const tagged: GameTestSpec = { ...base, assertions: [{ type: 'entity_exists', entityType: 'minecraft:pig', tag: 'probe' }] }
-  assert.match(unsupportedGameTestEvidence(tagged).join('；'), /tag/)
+  assert.match(unsupportedGameTestEvidence(tagged, { allowServerTags: false }).join('；'), /tag/)
   assert.deepEqual(unsupportedGameTestEvidence(tagged, { allowServerTags: true }), [])
   const hud: GameTestSpec = { ...base, assertions: [{ type: 'hud_text', text: 'hello' }] }
-  assert.match(unsupportedGameTestEvidence(hud, { allowServerTags: true }).join('；'), /hud_text/)
+  assert.match(unsupportedGameTestEvidence(hud, { allowLiveTraces: false }).join('；'), /hud_text/)
+  assert.deepEqual(unsupportedGameTestEvidence(hud, { allowLiveTraces: true }), [])
 })
 
 test('Headless plan keeps executable steps and block coordinates only', () => {

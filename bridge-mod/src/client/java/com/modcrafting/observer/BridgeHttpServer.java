@@ -15,6 +15,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -78,7 +79,13 @@ public final class BridgeHttpServer {
         payload.put("token", token);
         payload.put("modVersion", ModCraftingObserverClient.MOD_VERSION);
         payload.put("apiVersions", List.of(1, 2));
-        Files.writeString(file, GSON.toJson(payload), StandardCharsets.UTF_8);
+        Path tmp = file.resolveSibling(file.getFileName().toString() + ".tmp");
+        Files.writeString(tmp, GSON.toJson(payload), StandardCharsets.UTF_8);
+        try {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException ignored) {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     private static Path discoveryPath() {

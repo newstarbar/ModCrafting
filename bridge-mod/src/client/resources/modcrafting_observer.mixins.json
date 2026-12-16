@@ -9,7 +9,8 @@
     "MinecraftClientMixin",
     "DrawContextMixin",
     "EntityRenderDispatcherMixin",
-    "LivingEntityMixin"
+    "LivingEntityMixin",
+    "IntegratedServerLoaderMixin"
   ],
   "injectors": {
     "defaultRequire": 1

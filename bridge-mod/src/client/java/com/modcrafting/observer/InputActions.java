@@ -321,21 +321,51 @@ public final class InputActions {
         if (key == null) {
             return error("BAD_REQUEST", "无法解析按键: " + keyName);
         }
+        MinecraftClient client = MinecraftClient.getInstance();
+        Screen screen = client != null ? client.currentScreen : null;
+        boolean guiHandled = false;
         if ("key_up".equals(action)) {
             KeyBinding.setKeyPressed(key, false);
+            if (screen != null && key.getCategory() == InputUtil.Type.KEYSYM) {
+                guiHandled = screen.keyReleased(key.getCode(), 0, 0);
+            }
         } else if ("key_down".equals(action)) {
             KeyBinding.setKeyPressed(key, true);
             KeyBinding.onKeyPressed(key);
+            if (screen != null && key.getCategory() == InputUtil.Type.KEYSYM) {
+                guiHandled = screen.keyPressed(key.getCode(), 0, 0);
+            }
         } else {
             int duration = intVal(body.get("durationMs"), 80);
             KeyBinding.setKeyPressed(key, true);
             KeyBinding.onKeyPressed(key);
-            scheduleRelease(key, Math.max(16, Math.min(duration, 2000)));
+            if (screen != null && key.getCategory() == InputUtil.Type.KEYSYM) {
+                guiHandled = screen.keyPressed(key.getCode(), 0, 0);
+                final int keyCode = key.getCode();
+                RELEASE_SCHEDULER.schedule(() -> {
+                    MinecraftClient c = MinecraftClient.getInstance();
+                    if (c != null) {
+                        c.execute(() -> {
+                            KeyBinding.setKeyPressed(key, false);
+                            if (c.currentScreen != null) {
+                                c.currentScreen.keyReleased(keyCode, 0, 0);
+                            }
+                        });
+                    }
+                }, Math.max(16, Math.min(duration, 2000)), TimeUnit.MILLISECONDS);
+            } else {
+                scheduleRelease(key, Math.max(16, Math.min(duration, 2000)));
+            }
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("action", action);
         out.put("key", keyName);
+        if (screen != null) {
+            out.put("gui", true);
+            out.put("handled", guiHandled);
+            out.put("screenAfter", client.currentScreen != null ? client.currentScreen.getClass().getSimpleName() : null);
+        }
         return out;
     }
 

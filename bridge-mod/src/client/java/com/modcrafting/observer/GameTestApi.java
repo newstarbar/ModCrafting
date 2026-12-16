@@ -1,5 +1,6 @@
 package com.modcrafting.observer;
 
+import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.attribute.EntityAttributes;
@@ -8,15 +9,20 @@ import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.state.property.Property;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -38,7 +44,7 @@ public final class GameTestApi {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("protocolVersion", 2);
-        out.put("capabilityRevision", 6);
+        out.put("capabilityRevision", 7);
         out.put("reload", true);
         out.put("observerSessionId", ModCraftingObserverClient.OBSERVER_SESSION_ID);
         out.put("commandExecution", client != null && client.getServer() != null);
@@ -46,10 +52,14 @@ public final class GameTestApi {
         out.put("snapshotFields", Map.of(
                 "player", List.of("uuid", "name", "x", "y", "z", "width", "height", "eyeHeight", "health", "food", "hunger", "saturation", "selectedSlot", "inventory", "dimension", "attackDamage", "attackSpeed", "armor", "armorToughness", "knockbackResistance"),
                 "serverPlayer", List.of("uuid", "name", "x", "y", "z", "width", "height", "eyeHeight", "health", "hunger", "saturation", "selectedSlot", "inventory", "dimension", "worldTick", "attributeSource", "attackDamage", "attackSpeed", "armor", "armorToughness", "knockbackResistance", "activeEffects"),
-                "blocks", List.of("x", "y", "z", "blockId", "hardness", "blastResistance", "luminance"),
+                "blocks", List.of("x", "y", "z", "blockId", "hardness", "blastResistance", "luminance", "properties", "blockEntity"),
                 "screen", List.of("ok", "inWorld", "className", "simpleName", "title", "kind", "pausesGame", "scaledWidth", "scaledHeight", "windowWidth", "windowHeight", "widgets", "containerSlots", "containerHandlerType", "containerSyncId", "cursorStack")
         ));
         out.put("queryKinds", List.of("registry", "block", "entities", "recipe"));
+        out.put("entityQuery", Map.of(
+                "tagFilters", client != null && client.getServer() != null,
+                "source", client != null && client.getServer() != null ? "integrated_server" : "client"
+        ));
         out.put("containerAutomation", Map.of(
                 "containerSlots", true,
                 "slotClick", true,
@@ -146,6 +156,9 @@ public final class GameTestApi {
         Map<String, Object> widgetState = GameQueries.widgets();
         out.put("widgets", widgetState.getOrDefault("widgets", List.of()));
 
+        MinecraftServer server = client.getServer();
+        ServerWorld serverWorld = server != null ? server.getWorld(client.world.getRegistryKey()) : null;
+
         List<Map<String, Object>> blocks = new ArrayList<>();
         Object rawBlocks = body == null ? null : body.get("blocks");
         if (rawBlocks instanceof List<?> list) {
@@ -155,22 +168,46 @@ public final class GameTestApi {
                 int y = number(map.get("y"));
                 int z = number(map.get("z"));
                 BlockPos pos = new BlockPos(x, y, z);
+                var state = serverWorld != null ? serverWorld.getBlockState(pos) : client.world.getBlockState(pos);
                 Map<String, Object> block = new LinkedHashMap<>();
                 block.put("x", x);
                 block.put("y", y);
                 block.put("z", z);
-                block.put("blockId", Registries.BLOCK.getId(client.world.getBlockState(pos).getBlock()).toString());
-                var state = client.world.getBlockState(pos);
+                block.put("blockId", Registries.BLOCK.getId(state.getBlock()).toString());
                 block.put("hardness", state.getHardness(client.world, pos));
                 block.put("blastResistance", state.getBlock().getBlastResistance());
                 block.put("luminance", state.getLuminance());
+                Map<String, String> properties = new LinkedHashMap<>();
+                for (Map.Entry<Property<?>, Comparable<?>> propEntry : state.getEntries().entrySet()) {
+                    properties.put(propEntry.getKey().getName(), String.valueOf(propEntry.getValue()));
+                }
+                block.put("properties", properties);
+                BlockEntity be = serverWorld != null ? serverWorld.getBlockEntity(pos) : client.world.getBlockEntity(pos);
+                if (be != null) {
+                    Map<String, Object> beInfo = new LinkedHashMap<>();
+                    Identifier beTypeId = Registries.BLOCK_ENTITY_TYPE.getId(be.getType());
+                    beInfo.put("type", beTypeId != null ? beTypeId.toString() : be.getClass().getSimpleName());
+                    try {
+                        var registryLookup = server != null ? server.getRegistryManager() : client.world.getRegistryManager();
+                        String nbtText = be.createNbt(registryLookup).toString();
+                        beInfo.put("nbt", nbtText.length() > 2048 ? nbtText.substring(0, 2048) + "..." : nbtText);
+                    } catch (Exception ignored) {
+                        beInfo.put("nbt", null);
+                    }
+                    block.put("blockEntity", beInfo);
+                } else {
+                    block.put("blockEntity", null);
+                }
                 blocks.add(block);
             }
         }
         out.put("blocks", blocks);
         double radius = body != null && body.get("entityRadius") != null ? Math.max(1, Math.min(64, doubleValue(body.get("entityRadius")))) : 32;
         Map<String, Object> nearby = GameQueries.nearby(radius);
-        out.put("entities", nearby.getOrDefault("entities", List.of()));
+        Object rawEntities = nearby.getOrDefault("entities", List.of());
+        List<Map<String, Object>> enrichedEntities = enrichEntitiesWithServerTags(rawEntities, serverWorld);
+        out.put("entities", enrichedEntities);
+        out.put("entityTagSource", serverWorld != null ? "integrated_server" : "client");
         boolean includeTraces = body == null || !Boolean.FALSE.equals(body.get("includeTraces"));
         int traceLimit = body != null && body.get("traceLimit") != null ? Math.max(0, Math.min(512, number(body.get("traceLimit")))) : 0;
         out.put("hudTrace", traceSlice(ObservationTrace.hudSnapshot(), includeTraces, traceLimit));
@@ -178,7 +215,7 @@ public final class GameTestApi {
         out.put("combatTrace", traceSlice(ObservationTrace.combatSnapshot(), includeTraces, traceLimit));
         out.put("tracesIncluded", includeTraces);
         out.put("observerSessionId", ModCraftingObserverClient.OBSERVER_SESSION_ID);
-        out.put("capabilityRevision", 6);
+        out.put("capabilityRevision", 7);
         out.put("traceCursors", Map.of(
                 "hudTrace", maxSequence(ObservationTrace.hudSnapshot()),
                 "renderTrace", maxSequence(ObservationTrace.renderSnapshot()),
@@ -186,7 +223,6 @@ public final class GameTestApi {
         ));
         boolean includeRecipes = body == null || !Boolean.FALSE.equals(body.get("includeRecipes"));
         List<String> recipes = new ArrayList<>();
-        MinecraftServer server = client.getServer();
         if (server != null) {
             for (RecipeEntry<?> entry : server.getRecipeManager().values()) recipes.add(entry.id().toString());
             out.put("recipeQuerySupported", true);
@@ -196,6 +232,34 @@ public final class GameTestApi {
         out.put("recipeCount", recipes.size());
         if (includeRecipes) out.put("recipes", recipes);
         return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> enrichEntitiesWithServerTags(Object rawEntities, ServerWorld serverWorld) {
+        if (!(rawEntities instanceof List<?> list)) return List.of();
+        List<Map<String, Object>> result = new ArrayList<>(list.size());
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> rawMap)) continue;
+            Map<String, Object> copy = new LinkedHashMap<>((Map<String, Object>) rawMap);
+            if (serverWorld != null && copy.get("uuid") instanceof String uuidStr) {
+                try {
+                    Entity serverEntity = serverWorld.getEntity(UUID.fromString(uuidStr));
+                    if (serverEntity != null) {
+                        Set<String> merged = new LinkedHashSet<>();
+                        Object existing = copy.get("tags");
+                        if (existing instanceof List<?> existingTags) {
+                            for (Object t : existingTags) if (t != null) merged.add(String.valueOf(t));
+                        }
+                        merged.addAll(serverEntity.getCommandTags());
+                        copy.put("tags", new ArrayList<>(merged));
+                    }
+                } catch (Exception ignored) {
+                    // Best-effort server tag sync; fall back to client tags.
+                }
+            }
+            result.add(copy);
+        }
+        return result;
     }
 
     private static List<Map<String, Object>> traceSlice(List<Map<String, Object>> values, boolean include, int limit) {

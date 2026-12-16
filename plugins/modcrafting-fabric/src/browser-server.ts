@@ -529,14 +529,9 @@ export async function startBrowserView(
         case 'native_lang_read': value = readNativeLang(resolveProjectPath(action.projectPath)); break
         case 'native_lang_save': value = saveNativeLang({ projectPath: resolveProjectPath(action.projectPath), zh_cn: action.zh_cn, en_us: action.en_us, expectedRevisions: action.expectedRevisions }); break
         case 'reload_assets': value = await runtime.reloadAssets(action.instanceId, sessionId); break
-        case 'hotswap': {
-          if (typeof (runtime as unknown as { hotswapClient?: (instanceId?: string, sessionId?: string) => Promise<Record<string, unknown>> }).hotswapClient === 'function') {
-            value = await (runtime as unknown as { hotswapClient: (instanceId?: string, sessionId?: string) => Promise<Record<string, unknown>> }).hotswapClient(action.instanceId, sessionId)
-          } else {
-            value = { ok: false, code: 'HOTSWAP_UNAVAILABLE', error: 'JDWP 热替换引擎尚未就绪，请重启客户端加载 Java 变更。', restartRequired: true }
-          }
+        case 'hotswap':
+          value = await runtime.hotswapClient(action.instanceId, sessionId)
           break
-        }
         case 'validate': {
           const root = resolveProjectPath(action.projectPath)
           value = validateFabricProject(root); break

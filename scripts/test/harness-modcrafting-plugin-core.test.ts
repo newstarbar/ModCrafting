@@ -201,14 +201,14 @@ test('Windows Gradle wrapper launcher runs a fixture batch through cmd without a
     const current = await run()
     assert.equal(current.code, 0)
     assert.match(current.output, /FIXTURE_TASK=build/)
-    // Gradle 8+ gets the configuration cache, while --no-daemon keeps the
-    // launcher's process-tree ownership over runClient.
-    assert.match(current.output, /FIXTURE_ARGS=build --no-daemon --configuration-cache --configuration-cache-problems=warn/)
+    // Gradle 8+ gets the configuration cache and a controlled idle-timeout daemon
+    // for build tasks, while run* tasks keep --no-daemon for process-tree ownership.
+    assert.match(current.output, /FIXTURE_ARGS=build --daemon -Dorg\.gradle\.daemon\.idletimeout=300000 --configuration-cache --configuration-cache-problems=warn/)
 
     await fs.writeFile(wrapper, (await fs.readFile(wrapper, 'utf8')).replace(/gradle-\d+\.\d+[^/]*/, 'gradle-7.6.4'))
     const older = await run()
     assert.equal(older.code, 0)
-    assert.match(older.output, /FIXTURE_ARGS=build --no-daemon/)
+    assert.match(older.output, /FIXTURE_ARGS=build --daemon -Dorg\.gradle\.daemon\.idletimeout=300000/)
     assert.doesNotMatch(older.output, /configuration-cache/)
     await assert.rejects(new FixtureProvider().startGradle(project.path, 'build&echo'), /Unsafe/)
   } finally { await fs.rm(root, { recursive: true, force: true }) }

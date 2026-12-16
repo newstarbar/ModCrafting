@@ -1,7 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { inspectFabricProject } from './node.ts'
-import { decodePng } from './texture-png.ts'
 
 export type DetectedMapping = 'mojmap' | 'yarn' | 'unknown'
 export type RegistrationKind = 'item' | 'block' | 'block_entity' | 'entity' | 'screen' | 'creative_tab' | 'effect' | 'enchantment'
@@ -117,14 +116,27 @@ function textureCategoryOf(relativeUnderTextures: string): TextureCategory {
   return 'other'
 }
 
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 function readPngDimensions(file: string): { width?: number; height?: number } {
+  let fd: number | undefined
   try {
     const stat = statSync(file)
-    if (stat.size > 4 * 1024 * 1024) return {}
-    const decoded = decodePng(readFileSync(file))
-    return { width: decoded.width, height: decoded.height }
+    if (stat.size < 24 || stat.size > 16 * 1024 * 1024) return {}
+    const header = Buffer.allocUnsafe(24)
+    fd = openSync(file, 'r')
+    const bytesRead = readSync(fd, header, 0, 24, 0)
+    if (bytesRead < 24 || !header.subarray(0, 8).equals(PNG_SIG)) return {}
+    if (header.toString('ascii', 12, 16) !== 'IHDR') return {}
+    const width = header.readUInt32BE(16)
+    const height = header.readUInt32BE(20)
+    return width > 0 && height > 0 ? { width, height } : {}
   } catch {
     return {}
+  } finally {
+    if (fd !== undefined) {
+      try { closeSync(fd) } catch { /* ignore */ }
+    }
   }
 }
 

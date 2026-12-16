@@ -16,11 +16,13 @@ import { FABRIC_TARGET, type GameTestSpec } from './domain.ts'
 import { acceptanceVerdict, createAcceptanceReport, type AcceptanceReport } from './acceptance.ts'
 import { evaluateGameAssertion, SUPPORTED_GAME_ASSERTIONS, type GameTestCode } from './game-test.ts'
 import { inspectFabricProject } from './node.ts'
+import { detectProjectMapping } from './project-index.ts'
 
 export const HEADLESS_DIR = 'build/modcrafting/headless'
 export const HEADLESS_PLAN_FILE = `${HEADLESS_DIR}/plan.json`
 export const HEADLESS_REPORT_FILE = `${HEADLESS_DIR}/report.json`
 export const HEADLESS_JAVA_FILE = 'src/gametest/java/com/modcrafting/gametest/ModCraftingGameTest.java'
+export const HEADLESS_NEOFORGE_JAVA_FILE = 'src/main/java/com/modcrafting/gametest/ModCraftingGameTest.java'
 export const HEADLESS_MOD_FILE = 'src/gametest/resources/fabric.mod.json'
 const MARKER_BEGIN = '// modcrafting:headless-gametest:begin'
 const MARKER_END = '// modcrafting:headless-gametest:end'
@@ -85,24 +87,40 @@ export function headlessHarnessModId(modId: string): string {
  * Add the GameTest source set and the fixed plan/report properties to a project.
  * Fixed paths keep Gradle's configuration cache reusable across runs; the plan
  * content is the only thing that changes.
+ *
+ * Supports:
+ * - fabric@1.21.4 (auto-detects Yarn vs Mojmap and emits matching Java imports)
+ * - neoforge@1.21.4 (Mojmap, executes via `runGameTestServer`)
  */
-export function ensureHeadlessHarness(projectPath: string): { changed: boolean; modId: string } {
+export function ensureHeadlessHarness(projectPath: string): { changed: boolean; modId: string; task: 'runGameTest' | 'runGameTestServer'; mapping: 'mojmap' | 'yarn' } {
   const root = path.resolve(projectPath)
   const project = inspectFabricProject(root)
-  if (!project.valid || project.loader !== 'fabric' || !project.modId) {
-    throw new HeadlessError('CAPABILITY_UNAVAILABLE', `无头测试需要有效的 Fabric 工程（fabric.mod.json + gradlew.bat）：${project.errors.join('; ') || '缺少平台元数据'}`)
+  if (!project.valid || (project.loader !== 'fabric' && project.loader !== 'neoforge') || !project.modId) {
+    throw new HeadlessError('CAPABILITY_UNAVAILABLE', `无头测试需要有效的 Fabric 或 NeoForge 工程（元数据 + gradlew.bat）：${project.errors.join('; ') || '缺少平台元数据'}`)
   }
   if (project.minecraftVersion !== FABRIC_TARGET.minecraft) {
-    throw new HeadlessError('CAPABILITY_UNAVAILABLE', `无头测试目前只支持 fabric@${FABRIC_TARGET.minecraft}；当前工程是 ${project.minecraftVersion || '未声明版本'}。请改用运行中的游戏做实时测试。`)
+    throw new HeadlessError('CAPABILITY_UNAVAILABLE', `无头测试目前只支持 fabric@${FABRIC_TARGET.minecraft} 与 neoforge@${FABRIC_TARGET.minecraft}；当前工程是 ${project.loader}@${project.minecraftVersion || '未声明版本'}。`)
   }
   const buildFile = path.join(root, 'build.gradle')
   if (!existsSync(buildFile)) throw new HeadlessError('PROJECT_UNAVAILABLE', '工程缺少 build.gradle，无法加入无头测试入口。')
   const current = readFileSync(buildFile, 'utf8')
+
+  if (project.loader === 'neoforge') {
+    const javaFile = path.join(root, HEADLESS_NEOFORGE_JAVA_FILE)
+    if (existsSync(javaFile) && !readFileSync(javaFile, 'utf8').includes(GENERATED_MARKER)) {
+      throw new HeadlessError('HEADLESS_HARNESS_CONFLICT', `${HEADLESS_NEOFORGE_JAVA_FILE} 已存在且不是 ModCrafting 生成的测试类，未覆盖。`)
+    }
+    const block = neoforgeHarnessBuildBlock(project.modId)
+    const next = replaceMarkedBlock(current, block)
+    let changed = false
+    if (next !== current) { writeFileSync(buildFile, next, 'utf8'); changed = true }
+    changed = writeIfChanged(javaFile, neoforgeJavaHarness(project.modId)) || changed
+    return { changed, modId: project.modId, task: 'runGameTestServer', mapping: 'mojmap' }
+  }
+
   if (current.includes('configureTests') && !current.includes(MARKER_BEGIN)) {
     throw new HeadlessError('HEADLESS_HARNESS_CONFLICT', 'build.gradle 已有 configureTests 配置。请手动合并无头测试配置，或移除现有 GameTest 配置后重试。')
   }
-  // Check every user-owned file before writing anything, so a conflict never
-  // leaves a half-installed harness behind.
   const javaFile = path.join(root, HEADLESS_JAVA_FILE)
   if (existsSync(javaFile) && !readFileSync(javaFile, 'utf8').includes(GENERATED_MARKER)) {
     throw new HeadlessError('HEADLESS_HARNESS_CONFLICT', `${HEADLESS_JAVA_FILE} 已存在且不是 ModCrafting 生成的测试类，未覆盖。`)
@@ -114,14 +132,15 @@ export function ensureHeadlessHarness(projectPath: string): { changed: boolean; 
       throw new HeadlessError('HEADLESS_HARNESS_CONFLICT', `${HEADLESS_MOD_FILE} 已存在且不是 ModCrafting 生成的无头测试模块（id=${String(existing?.id ?? '无法解析')}），未覆盖。`)
     }
   }
+  const mapping = detectProjectMapping(root) === 'mojmap' ? 'mojmap' : 'yarn'
   const modId = headlessHarnessModId(project.modId)
   const block = harnessBuildBlock(modId)
   const next = replaceMarkedBlock(current, block)
   let changed = false
   if (next !== current) { writeFileSync(buildFile, next, 'utf8'); changed = true }
-  changed = writeIfChanged(javaFile, JAVA_HARNESS) || changed
+  changed = writeIfChanged(javaFile, mapping === 'mojmap' ? JAVA_HARNESS_MOJMAP : JAVA_HARNESS) || changed
   changed = writeIfChanged(modFile, `${JSON.stringify({ schemaVersion: 1, id: HARNESS_MOD_ID, version: '1.0.0', name: 'ModCrafting Headless Game Tests', environment: '*', entrypoints: { 'fabric-gametest': ['com.modcrafting.gametest.ModCraftingGameTest'] } }, null, 2)}\n`) || changed
-  return { changed, modId }
+  return { changed, modId, task: 'runGameTest', mapping }
 }
 
 export function writeHeadlessPlan(projectPath: string, spec: GameTestSpec): string {
@@ -289,6 +308,19 @@ function replaceMarkedBlock(content: string, block: string): string {
   }
   const trimmed = content.replace(/\s*$/, '')
   return `${trimmed}${trimmed ? '\n\n' : ''}${block}\n`
+}
+
+function neoforgeHarnessBuildBlock(modId: string): string {
+  return `${MARKER_BEGIN}
+// Generated by ModCrafting for NeoForge 1.21.4 headless GameTest execution.
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    if (it.hasProperty('systemProperties')) {
+        it.systemProperty 'neoforge.enabledGameTestNamespaces', '${modId}'
+        it.systemProperty 'modcrafting.gametest.plan', file('${HEADLESS_PLAN_FILE}').absolutePath
+        it.systemProperty 'modcrafting.gametest.report', file('${HEADLESS_REPORT_FILE}').absolutePath
+    }
+}
+${MARKER_END}`
 }
 
 function harnessBuildBlock(modId: string): string {
@@ -808,3 +840,469 @@ public final class ModCraftingGameTest {
     }
 }
 `
+
+
+function mojmapHarnessBody(loader: 'fabric' | 'neoforge', modId?: string): string {
+  const headerImports = loader === 'fabric'
+    ? `import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.minecraft.gametest.framework.GameTest;`
+    : `import net.minecraft.gametest.framework.GameTest;
+import net.neoforged.neoforge.gametest.GameTestHolder;`
+  const classAnn = loader === 'neoforge' ? `@GameTestHolder("${modId || 'modcrafting'}")\n` : ''
+  const methodAnn = loader === 'fabric'
+    ? `@GameTest(template = FabricGameTest.EMPTY_STRUCTURE, batch = "modcrafting", timeoutTicks = 24000)`
+    : `@GameTest(templateNamespace = "minecraft", template = "empty", batch = "modcrafting", timeoutTicks = 24000)`
+  return `${GENERATED_MARKER}
+package com.modcrafting.gametest;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+${headerImports}
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.scores.PlayerTeam;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+${classAnn}public final class ModCraftingGameTest {
+    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final String PLAN = System.getProperty("modcrafting.gametest.plan", "");
+    private static final String REPORT = System.getProperty("modcrafting.gametest.report", "");
+    private static final double ENTITY_RADIUS = 32.0;
+
+    ${methodAnn}
+    public static void runPlan(GameTestHelper helper) {
+        new Harness(helper).start();
+    }
+
+    private static final class Harness {
+        private final GameTestHelper helper;
+        private final List<Map<String, Object>> testReports = new ArrayList<>();
+        private final long startedAt = System.currentTimeMillis();
+        private JsonObject plan;
+        private JsonArray tests;
+        private boolean batch;
+        private int testIndex;
+        private JsonObject test;
+        private Map<String, Object> report;
+        private List<Map<String, Object>> actionLog;
+        private ServerPlayer player;
+        private int snapshotSequence;
+        private Map<String, Object> cleanup;
+        private String failureCode;
+        private String failure;
+        private boolean cleanupFailed;
+        private long testStartedAt;
+
+        Harness(GameTestHelper helper) { this.helper = helper; }
+
+        void start() {
+            try {
+                if (PLAN.isBlank() || REPORT.isBlank()) throw new IllegalStateException("missing modcrafting.gametest system properties");
+                plan = GSON.fromJson(Files.readString(Path.of(PLAN), StandardCharsets.UTF_8), JsonObject.class);
+                if (plan == null) throw new IllegalStateException("empty headless plan");
+                tests = plan.has("tests") && plan.get("tests").isJsonArray() ? plan.getAsJsonArray("tests") : null;
+                batch = tests != null;
+                if (batch && tests.size() == 0) throw new IllegalStateException("empty headless test batch");
+                player = helper.makeMockServerPlayerInLevel();
+                player.setGameMode(GameType.CREATIVE);
+                runTest(0);
+            } catch (Throwable error) {
+                writeFatal(error);
+            }
+        }
+
+        private void runTest(int index) {
+            if (index >= testCount()) {
+                writeReport(true);
+                helper.succeed();
+                return;
+            }
+            testIndex = index;
+            report = new LinkedHashMap<>();
+            actionLog = new ArrayList<>();
+            cleanup = new LinkedHashMap<>();
+            failureCode = null;
+            failure = null;
+            cleanupFailed = false;
+            testStartedAt = System.currentTimeMillis();
+            try {
+                test = batch ? tests.get(index).getAsJsonObject() : plan;
+                report.put("id", string(test, "id", "test_" + index));
+                report.put("ok", true);
+                report.put("worldName", String.valueOf(helper.getLevel().getServer().getWorldData().getLevelName()));
+                report.put("worldId", helper.getLevel().dimension().location().toString());
+                report.put("playerUuid", player.getStringUUID());
+                report.put("initial", snapshot());
+            } catch (Throwable error) {
+                if (test == null) test = new JsonObject();
+                fail("HARNESS_FAILED", error);
+                finishTest();
+                return;
+            }
+            resetRegion(() -> runPhase("setup", test.getAsJsonArray("setup"), () -> {
+                report.put("before", snapshot());
+                runPhase("actions", test.getAsJsonArray("actions"), () -> {
+                    report.put("after", snapshot());
+                    runCleanup();
+                });
+            }));
+        }
+
+        private int testCount() { return batch ? tests.size() : 1; }
+
+        private void resetRegion(Runnable next) {
+            String[] commands = {
+                    "gamerule doDaylightCycle false",
+                    "gamerule doWeatherCycle false",
+                    "gamerule doMobSpawning false",
+                    "time set 1000",
+                    "weather clear",
+                    "execute if entity @e[type=!player] run kill @e[type=!player]",
+                    "fill -16 96 -16 16 112 16 minecraft:air",
+                    "clear @s",
+                    "gamemode creative @s",
+                    "tp @s 0.5 101 0.5 0 -60"
+            };
+            for (String command : commands) {
+                if (!execute(command, "reset", true)) {
+                    fail("HARNESS_FAILED", new IllegalStateException("reset command failed: " + command));
+                    finishTest();
+                    return;
+                }
+            }
+            helper.runAfterDelay(2, next);
+        }
+
+        private void runPhase(String phase, JsonArray steps, Runnable next) { runStep(phase, steps, 0, next); }
+
+        private void runStep(String phase, JsonArray steps, int index, Runnable next) {
+            if (failureCode != null || steps == null || index >= steps.size()) {
+                helper.runAfterDelay(1, next);
+                return;
+            }
+            JsonObject step = steps.get(index).getAsJsonObject();
+            String type = string(step, "type", "");
+            long delay = 1;
+            if ("wait".equals(type)) {
+                int ms = step.has("ms") ? step.get("ms").getAsInt() : 0;
+                delay = Math.max(1, (ms + 49) / 50);
+            } else if ("command".equals(type)) {
+                String command = string(step, "command", "");
+                if (!execute(command, phase, false)) {
+                    fail("ACTION_FAILED", new IllegalStateException("command failed in " + phase + ": " + command));
+                    helper.runAfterDelay(1, this::runCleanup);
+                    return;
+                }
+            } else {
+                fail("ACTION_FAILED", new IllegalStateException("unsupported action type " + type + " in " + phase));
+                helper.runAfterDelay(1, this::runCleanup);
+                return;
+            }
+            int nextIndex = index + 1;
+            helper.runAfterDelay(delay, () -> runStep(phase, steps, nextIndex, next));
+        }
+
+        private void runCleanup() {
+            JsonArray steps = test.getAsJsonArray("cleanup");
+            cleanup.put("attempted", true);
+            cleanup.put("completed", 0);
+            cleanup.put("failed", false);
+            cleanupStep(steps, 0, 0);
+        }
+
+        private void cleanupStep(JsonArray steps, int index, int completed) {
+            if (steps == null || index >= steps.size()) {
+                cleanup.put("completed", completed);
+                cleanup.put("failed", cleanupFailed);
+                report.put("cleanup", cleanup);
+                finishTest();
+                return;
+            }
+            JsonObject step = steps.get(index).getAsJsonObject();
+            String type = string(step, "type", "");
+            int completedSoFar = completed;
+            if ("wait".equals(type)) {
+                int ms = step.has("ms") ? step.get("ms").getAsInt() : 0;
+                helper.runAfterDelay(Math.max(1, (ms + 49) / 50), () -> cleanupStep(steps, index + 1, completedSoFar));
+                return;
+            }
+            if (!"command".equals(type) || !execute(string(step, "command", ""), "cleanup", true)) cleanupFailed = true;
+            else completed++;
+            int nextCompleted = completed;
+            helper.runAfterDelay(1, () -> cleanupStep(steps, index + 1, nextCompleted));
+        }
+
+        private boolean execute(String command, String phase, boolean allowEmpty) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("phase", phase);
+            row.put("type", "command");
+            row.put("command", command);
+            try {
+                String normalized = command == null ? "" : command.trim();
+                if (normalized.startsWith("/")) normalized = normalized.substring(1);
+                if (normalized.isEmpty()) throw new IllegalArgumentException("empty command");
+                CommandSourceStack source = player.createCommandSourceStack().withPermission(4).withSuppressedOutput();
+                int result = helper.getLevel().getServer().getCommands().getDispatcher().execute(normalized, source);
+                row.put("ok", true);
+                row.put("result", result);
+                actionLog.add(row);
+                return true;
+            } catch (Throwable error) {
+                String detail = message(error);
+                boolean empty = allowEmpty && detail != null && (detail.contains("No blocks were filled") || detail.contains("No entity was found") || detail.contains("No items were found"));
+                row.put("ok", empty);
+                if (empty) row.put("result", 0);
+                else row.put("error", detail);
+                actionLog.add(row);
+                return empty;
+            }
+        }
+
+        private Map<String, Object> snapshot() {
+            Map<String, Object> value = new LinkedHashMap<>();
+            value.put("ok", true);
+            value.put("requestId", "headless_" + (++snapshotSequence) + "_" + System.nanoTime());
+            value.put("observedAt", System.currentTimeMillis());
+            value.put("worldName", String.valueOf(helper.getLevel().getServer().getWorldData().getLevelName()));
+            value.put("worldId", helper.getLevel().dimension().location().toString());
+            value.put("entityTagSource", "integrated_server");
+            Map<String, Object> playerRow = playerSnapshot();
+            Map<String, Object> serverRow = new LinkedHashMap<>(playerRow);
+            serverRow.put("worldTick", helper.getLevel().getGameTime());
+            serverRow.put("attributeSource", "test-mock-player");
+            value.put("player", playerRow);
+            value.put("serverPlayer", serverRow);
+            value.put("inventory", inventory());
+            value.put("blocks", blockSnapshots());
+            value.put("entities", entitySnapshots());
+            return value;
+        }
+
+        private Map<String, Object> playerSnapshot() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("name", player.getName().getString());
+            out.put("uuid", player.getStringUUID());
+            out.put("x", round(player.getX()));
+            out.put("y", round(player.getY()));
+            out.put("z", round(player.getZ()));
+            out.put("health", player.getHealth());
+            out.put("maxHealth", player.getMaxHealth());
+            out.put("entityType", BuiltInRegistries.ENTITY_TYPE.getKey(player.getType()).toString());
+            out.put("movementSpeed", attribute(player, Attributes.MOVEMENT_SPEED));
+            out.put("attackDamage", attribute(player, Attributes.ATTACK_DAMAGE));
+            out.put("armor", attribute(player, Attributes.ARMOR));
+            out.put("scoreboardTags", new ArrayList<>(player.getTags()));
+            PlayerTeam team = player.getTeam();
+            if (team != null) out.put("team", team.getName());
+            out.put("food", player.getFoodData().getFoodLevel());
+            out.put("hunger", player.getFoodData().getFoodLevel());
+            out.put("saturation", player.getFoodData().getSaturationLevel());
+            out.put("dimension", helper.getLevel().dimension().location().toString());
+            out.put("selectedSlot", player.getInventory().selected);
+            out.put("mainHand", stackSummary(player.getMainHandItem()));
+            out.put("offHand", stackSummary(player.getOffhandItem()));
+            out.put("inventory", inventory());
+            return out;
+        }
+
+        private Map<String, Object> inventory() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("selectedSlot", player.getInventory().selected);
+            out.put("main", slotList(9, 36));
+            out.put("hotbar", slotList(0, 9));
+            out.put("armor", slotList(36, 40));
+            out.put("offhand", List.of(stackSummary(player.getInventory().getItem(40))));
+            return out;
+        }
+
+        private List<Map<String, Object>> slotList(int from, int to) {
+            List<Map<String, Object>> list = new ArrayList<>();
+            for (int slot = from; slot < to; slot++) {
+                ItemStack stack = player.getInventory().getItem(slot);
+                if (stack.isEmpty()) continue;
+                Map<String, Object> row = stackSummary(stack);
+                row.put("slot", slot);
+                list.add(row);
+            }
+            return list;
+        }
+
+        private List<Map<String, Object>> blockSnapshots() {
+            List<Map<String, Object>> blocks = new ArrayList<>();
+            JsonArray requested = test.getAsJsonArray("blocks");
+            if (requested == null) return blocks;
+            for (JsonElement element : requested) {
+                if (!element.isJsonObject()) continue;
+                JsonObject entry = element.getAsJsonObject();
+                int x = intValue(entry, "x"), y = intValue(entry, "y"), z = intValue(entry, "z");
+                BlockPos pos = new BlockPos(x, y, z);
+                BlockState state = helper.getLevel().getBlockState(pos);
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("x", x);
+                row.put("y", y);
+                row.put("z", z);
+                row.put("blockId", BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString());
+                row.put("hardness", state.getDestroySpeed(helper.getLevel(), pos));
+                row.put("blastResistance", state.getBlock().getExplosionResistance());
+                row.put("luminance", state.getLightEmission());
+                blocks.add(row);
+            }
+            return blocks;
+        }
+
+        private List<Map<String, Object>> entitySnapshots() {
+            List<Map<String, Object>> rows = new ArrayList<>();
+            AABB box = player.getBoundingBox().inflate(ENTITY_RADIUS);
+            for (Entity entity : helper.getLevel().getEntities(player, box)) {
+                if (player.distanceToSqr(entity) > ENTITY_RADIUS * ENTITY_RADIUS) continue;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("type", BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());
+                row.put("name", entity.getName().getString());
+                row.put("uuid", entity.getStringUUID());
+                row.put("tags", new ArrayList<>(entity.getTags()));
+                PlayerTeam team = entity.getTeam();
+                if (team != null) row.put("team", team.getName());
+                row.put("x", round(entity.getX()));
+                row.put("y", round(entity.getY()));
+                row.put("z", round(entity.getZ()));
+                row.put("distance", round(Math.sqrt(player.distanceToSqr(entity))));
+                if (entity instanceof LivingEntity living) {
+                    row.put("health", living.getHealth());
+                    row.put("maxHealth", living.getMaxHealth());
+                    row.put("movementSpeed", attribute(living, Attributes.MOVEMENT_SPEED));
+                    row.put("attackDamage", attribute(living, Attributes.ATTACK_DAMAGE));
+                }
+                rows.add(row);
+                if (rows.size() >= 64) break;
+            }
+            return rows;
+        }
+
+        private Map<String, Object> stackSummary(ItemStack stack) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            if (stack == null || stack.isEmpty()) { out.put("empty", true); return out; }
+            out.put("empty", false);
+            out.put("id", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+            out.put("count", stack.getCount());
+            out.put("name", stack.getHoverName().getString());
+            out.put("damage", stack.getDamageValue());
+            out.put("maxDamage", stack.getMaxDamage());
+            out.put("maxCount", stack.getMaxStackSize());
+            out.put("componentFingerprint", stack.getComponents().toString());
+            return out;
+        }
+
+        private Object attribute(LivingEntity entity, Holder<Attribute> attribute) {
+            try { return round(entity.getAttributeValue(attribute)); }
+            catch (Exception ignored) { return null; }
+        }
+
+        private void fail(String code, Throwable error) {
+            failureCode = code;
+            failure = message(error);
+            report.put("ok", false);
+            report.put("code", code);
+            report.put("error", failure);
+        }
+
+        private void finishTest() {
+            report.putIfAbsent("id", "test_" + testIndex);
+            report.put("ok", failureCode == null && !cleanupFailed);
+            report.put("code", cleanupFailed ? "CLEANUP_FAILED" : failureCode != null ? failureCode : "OK");
+            if (failure != null) report.put("error", failure);
+            report.put("actions", actionLog);
+            if (!report.containsKey("cleanup")) {
+                cleanup.put("attempted", false); cleanup.put("completed", 0); cleanup.put("failed", false);
+                cleanup.put("reason", "Harness stopped before cleanup");
+                report.put("cleanup", cleanup);
+            }
+            report.put("elapsedMs", System.currentTimeMillis() - testStartedAt);
+            testReports.add(report);
+            writeReport(false);
+            helper.runAfterDelay(1, () -> runTest(testIndex + 1));
+        }
+
+        private void writeReport(boolean complete) {
+            if (!batch) {
+                writeReportFile(testReports.isEmpty() ? new LinkedHashMap<>() : testReports.get(0));
+                return;
+            }
+            Map<String, Object> root = new LinkedHashMap<>();
+            boolean allOk = complete && testReports.size() == testCount();
+            for (Map<String, Object> row : testReports) if (!Boolean.TRUE.equals(row.get("ok"))) allOk = false;
+            root.put("ok", allOk);
+            root.put("code", allOk ? "OK" : "TESTS_INCOMPLETE");
+            root.put("tests", testReports);
+            root.put("complete", complete);
+            root.put("elapsedMs", System.currentTimeMillis() - startedAt);
+            writeReportFile(root);
+        }
+
+        private void writeFatal(Throwable error) {
+            Map<String, Object> root = new LinkedHashMap<>();
+            root.put("ok", false);
+            root.put("code", "HARNESS_FAILED");
+            root.put("error", message(error));
+            if (batch) { root.put("tests", testReports); root.put("complete", false); }
+            root.put("elapsedMs", System.currentTimeMillis() - startedAt);
+            writeReportFile(root);
+            helper.succeed();
+        }
+
+        private void writeReportFile(Map<String, Object> value) {
+            try {
+                Path target = Path.of(REPORT);
+                if (target.getParent() != null) Files.createDirectories(target.getParent());
+                Files.writeString(target, GSON.toJson(value), StandardCharsets.UTF_8);
+            } catch (Throwable error) {
+                throw new RuntimeException("headless report write failed", error);
+            }
+        }
+    }
+
+    private static String string(JsonObject object, String key, String fallback) {
+        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : fallback;
+    }
+
+    private static int intValue(JsonObject object, String key) {
+        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsInt() : 0;
+    }
+
+    private static double round(double value) {
+        return Math.round(value * 1000.0) / 1000.0;
+    }
+
+    private static String message(Throwable error) {
+        Throwable cause = error.getCause() == null ? error : error.getCause();
+        return cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+    }
+}
+`
+}
+
+const JAVA_HARNESS_MOJMAP = mojmapHarnessBody('fabric')
+const neoforgeJavaHarness = (modId: string) => mojmapHarnessBody('neoforge', modId)

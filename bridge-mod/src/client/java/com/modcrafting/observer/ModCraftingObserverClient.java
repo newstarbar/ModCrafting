@@ -10,7 +10,7 @@ import java.util.UUID;
 
 public class ModCraftingObserverClient implements ClientModInitializer {
     public static final String MOD_ID = "modcrafting_observer";
-    public static final String MOD_VERSION = "1.0.0";
+    public static final String MOD_VERSION = "2.0.0";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
     /** A fresh ID for every Minecraft JVM/client lifecycle. Never persisted across restarts. */
     public static final String OBSERVER_SESSION_ID = UUID.randomUUID().toString();

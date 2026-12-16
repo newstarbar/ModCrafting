@@ -456,8 +456,15 @@ export class SystemToolchainProvider {
     // The configuration cache removes most of the repeat configuration cost on
     // every edit → build → runClient cycle. `problems=warn` keeps third-party
     // plugins that are not cache-compatible buildable instead of failing them.
+    // Use a controlled idle-timeout Gradle daemon for compile/build tasks to
+    // cut 15-40s cold restarts down to ~2s, while keeping `--no-daemon` on
+    // long-running `run*` tasks so `stopJob` retains clean process-tree control.
     const cached = supportsConfigurationCache(project.path) ? ['--configuration-cache', '--configuration-cache-problems=warn'] : []
-    const args = [task, '--no-daemon', ...cached, ...extraArgs]
+    const isProcessOwnedRunTask = /^run[A-Z]/.test(task) || task.endsWith(':runClient') || task.endsWith(':runServer')
+    const daemonArgs = (process.env.MODCRAFTING_NO_DAEMON === '1' || isProcessOwnedRunTask)
+      ? ['--no-daemon']
+      : ['--daemon', '-Dorg.gradle.daemon.idletimeout=300000']
+    const args = [task, ...daemonArgs, ...cached, ...extraArgs]
     const child = spawn(process.platform === 'win32' ? 'cmd.exe' : project.wrapperPath, process.platform === 'win32' ? ['/d', '/v:off', '/s', '/c', '.\\gradlew.bat', ...args] : args, { cwd: project.path, windowsHide: true, shell: false, env: { ...process.env, JAVA_HOME: status.java.path, JAVA_TOOL_OPTIONS: process.env.JAVA_TOOL_OPTIONS || '', ...(storage ? { GRADLE_USER_HOME: storage.gradleUserHome, TEMP: storage.temporaryDirectory, TMP: storage.temporaryDirectory } : {}) } })
     child.stdout.on('data', (value) => events?.onLog?.('gradle', String(value)))
     child.stderr.on('data', (value) => events?.onLog?.('gradle', String(value)))

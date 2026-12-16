@@ -582,10 +582,7 @@ export function registerCoreTools(ctx: ToolContext): void {
         case 'reload_assets':
           return result(await runtime.reloadAssets(request.instanceId, request.sessionId))
         case 'hotswap':
-          if (typeof (runtime as unknown as { hotswapClient?: (instanceId?: string, sessionId?: string) => Promise<Record<string, unknown>> }).hotswapClient === 'function') {
-            return result(await (runtime as unknown as { hotswapClient: (instanceId?: string, sessionId?: string) => Promise<Record<string, unknown>> }).hotswapClient(request.instanceId, request.sessionId))
-          }
-          return error('JDWP 热替换引擎尚未激活；请重启客户端加载 Java 变更，或升级到支持热替换的运行环境。', { code: 'HOTSWAP_UNAVAILABLE', restartRequired: true })
+          return result(await runtime.hotswapClient(request.instanceId, request.sessionId))
       }
     } catch (cause) { return failure(cause) }
   })
