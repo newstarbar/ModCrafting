@@ -60,7 +60,7 @@ test('every advertised skill exists and the plan skill carries the anti-intercep
     assert.match(text, /description:/)
   }
   const plan = await readFile(path.join(root, 'plugins/modcrafting-fabric/skills/modcrafting-plan/SKILL.md'), 'utf8')
-  for (const trigger of ['整合包', '复刻', '还原', 'brainstorming', '用户确认方案前']) assert.match(plan, new RegExp(trigger))
+  for (const trigger of ['整合包', '复刻', '还原', 'brainstorming', '用户批准规划前']) assert.match(plan, new RegExp(trigger))
   const start = await readFile(path.join(root, 'plugins/modcrafting-fabric/skills/modcrafting-start/SKILL.md'), 'utf8')
   assert.match(start, /modcrafting-plan/)
   assert.match(start, /整合包/)
@@ -77,8 +77,6 @@ test('plan skill keeps the two-file, source-reviewed, base-pack contract', async
     '需求 × 源码证据',
     '底座包',
     '垂直切片',
-    '边做边想',
-    '迭代',
     '内容冻结',
     '决策日志',
     '用户版',
@@ -88,10 +86,14 @@ test('plan skill keeps the two-file, source-reviewed, base-pack contract', async
     '前置依赖',
     '客户端/服务端',
     '许可证',
-    '交表前自检',
-    '玩家能玩到什么'
+    '交表前确认',
+    '玩家实际能玩到',
+    '用户批准规划前',
+    '客户端渲染',
+    '批准规划',
+    'resolve_comment'
   ]) assert.match(plan, new RegExp(required), `plan skill must keep: ${required}`)
-  assert.match(plan, /不写“待定/)
+  assert.match(plan, /拒绝空话与“待定”占位/)
   assert.doesNotMatch(plan, /固定 8 段/)
   assert.doesNotMatch(plan, /方案阶段就把整包规划完整/)
   assert.doesNotMatch(plan, /方案确认前必须填满/)
