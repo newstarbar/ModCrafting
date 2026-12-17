@@ -66,6 +66,7 @@ const qoderZip = path.join(outputDirectory, `ModCrafting-Qoder-Plugin-${tag}.zip
 const hostsZip = path.join(outputDirectory, `ModCrafting-Multi-Host-${tag}.zip`)
 const mcpZip = path.join(outputDirectory, `ModCrafting-MCP-${tag}.zip`)
 const skillsZip = path.join(outputDirectory, `ModCrafting-Skills-${tag}.zip`)
+const textureZip = path.join(outputDirectory, `ModCrafting-Texture-${tag}.zip`)
 let offline
 let agentPacksZip
 try {
@@ -92,6 +93,9 @@ try {
   await writeFile(path.join(skillsStage, 'index.json'), `${JSON.stringify({ name: 'modcrafting-fabric', version: bundleManifest.version, skills: index }, null, 2)}\n`)
   await cp(path.join(bundleDirectory, 'LICENSE'), path.join(skillsStage, 'LICENSE'))
   zipDirectory(skillsStage, skillsZip)
+  const textureStage = path.join(stagingRoot, 'texture')
+  execFileSync(process.execPath, [path.join(root, 'scripts/plugin/build-texture.mjs'), `--out-dir=${textureStage}`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
+  zipDirectory(textureStage, textureZip)
   offline = await packageOffline({ tag, output: path.join(stagingRoot, 'offline') })
   await cp(offline.file, path.join(outputDirectory, offline.filename), { errorOnExist: true, force: false })
 } finally {
@@ -114,6 +118,7 @@ const releaseInfo = {
     mcp: path.basename(mcpZip),
     skills: path.basename(skillsZip),
     agentPacks: path.basename(agentPacksZip),
+    texture: path.basename(textureZip),
     offline: path.basename(path.join(outputDirectory, offline.filename))
   },
   validation: {
@@ -124,7 +129,7 @@ const releaseInfo = {
 }
 const infoFile = path.join(outputDirectory, `ModCrafting-Release-Info-${tag}.json`)
 await writeFile(infoFile, `${JSON.stringify(releaseInfo, null, 2)}\n`, { flag: 'wx' })
-const assets = [qoderZip, hostsZip, mcpZip, skillsZip, agentPacksZip, path.join(outputDirectory, offline.filename), infoFile]
+const assets = [qoderZip, hostsZip, mcpZip, skillsZip, agentPacksZip, textureZip, path.join(outputDirectory, offline.filename), infoFile]
 const sums = (await Promise.all(assets.map(async file => `${sha256(await readFile(file))}  ${path.basename(file)}`))).join('\n') + '\n'
 const checksums = path.join(outputDirectory, `ModCrafting-SHA256SUMS-${tag}.txt`)
 await writeFile(checksums, sums, { flag: 'wx' })
@@ -148,6 +153,7 @@ const assetRows = [
   [agentPacksZip, 'Gemini CLI / Kiro / Cline / Zed 等 —— 内含各宿主的安装包'],
   [mcpZip, '只要 MCP —— 自包含 bundle'],
   [skillsZip, '只要技能 —— 三份 SKILL.md'],
+  [textureZip, '只要贴图工作台 —— 独立插件 modcrafting-texture，只编辑贴图'],
   [checksums, '想核对文件没下坏 —— 一般用不上'],
   [infoFile, '构建信息：commit、target、Observer 指纹']
 ]
@@ -183,5 +189,5 @@ const notes = customNotes ?? (`# ModCrafting ${tag}\n\n` +
   '```\n')
 await writeFile(notesFile, notes, { flag: 'wx' })
 
-const result = { ok: true, tag, version: packageJson.version, prerelease, directory: outputDirectory, qoderZip, hostsZip, mcpZip, skillsZip, agentPacksZip, offlineZip: path.join(outputDirectory, offline.filename), infoFile, checksums, notesFile }
+const result = { ok: true, tag, version: packageJson.version, prerelease, directory: outputDirectory, qoderZip, hostsZip, mcpZip, skillsZip, agentPacksZip, textureZip, offlineZip: path.join(outputDirectory, offline.filename), infoFile, checksums, notesFile }
 console.log(JSON.stringify(result))

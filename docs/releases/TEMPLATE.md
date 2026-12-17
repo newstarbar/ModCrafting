@@ -38,6 +38,7 @@ npx -y github:newstarbar/ModCrafting#vX.Y.Z install --auto --json
 | **WorkBuddy / CodeBuddy** | [`ModCrafting-Multi-Host-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Multi-Host-vX.Y.Z.zip)（— MB） |
 | **Gemini CLI / Kiro / Cline / Zed 等** | [`ModCrafting-Agent-Packs-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Agent-Packs-vX.Y.Z.zip)（— MB）—— 内含各宿主的安装包 |
 | **只要 MCP / 只要技能** | [`ModCrafting-MCP-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-MCP-vX.Y.Z.zip)（— MB）/ [`ModCrafting-Skills-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Skills-vX.Y.Z.zip)（— KB） |
+| **只要贴图工作台** | [`ModCrafting-Texture-vX.Y.Z.zip`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Texture-vX.Y.Z.zip)（— MB）—— 独立插件 `modcrafting-texture`，只编辑贴图 |
 | **想核对文件没下坏** | [`ModCrafting-SHA256SUMS-vX.Y.Z.txt`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-SHA256SUMS-vX.Y.Z.txt) —— 一般用不上 |
 
 构建信息（commit、target、Observer 指纹）在 [`ModCrafting-Release-Info-vX.Y.Z.json`](https://github.com/newstarbar/ModCrafting/releases/download/vX.Y.Z/ModCrafting-Release-Info-vX.Y.Z.json)。

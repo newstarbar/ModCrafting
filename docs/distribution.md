@@ -55,6 +55,7 @@ release:package   → 8 个 Release 资产（含 SHA256SUMS 与 Release-Info）
 | `ModCrafting-Qoder-Plugin-<tag>.zip` | Qoder 扩展面板导入 |
 | `ModCrafting-Multi-Host-<tag>.zip` | Codex / Claude Code / Qoder CLI / WorkBuddy 插件目录 |
 | `ModCrafting-Agent-Packs-<tag>.zip` | 11 个宿主的原生包/starter pack、安装说明与 `pack.json` |
+| `ModCrafting-Texture-<tag>.zip` | 独立贴图工作台插件 `modcrafting-texture`（只编辑贴图，可与完整版分开安装） |
 | `ModCrafting-MCP-<tag>.zip` | 仅 MCP bundle（安装器联网下载的就是它） |
 | `ModCrafting-Skills-<tag>.zip` | 仅技能包 |
 | `ModCrafting-Offline-<tag>.zip` | QQ 群离线包（CLI + bundle + 启动脚本 + PROMPT.md） |

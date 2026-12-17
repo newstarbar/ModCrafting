@@ -8,8 +8,8 @@
  * --clobber and re-assert title/notes/Latest/prerelease, then read the remote
  * back and fail if it does not match.
  *
- * Input is the directory produced by `release:package`: exactly eight assets
- * (seven products + the SHA256SUMS file) plus `release-notes.md`.
+ * Input is the directory produced by `release:package`: exactly nine assets
+ * (eight products + the SHA256SUMS file) plus `release-notes.md`.
  */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -25,6 +25,7 @@ const ASSET_PREFIXES = [
   'ModCrafting-MCP-',
   'ModCrafting-Skills-',
   'ModCrafting-Agent-Packs-',
+  'ModCrafting-Texture-',
   'ModCrafting-Offline-',
   'ModCrafting-Release-Info-',
   'ModCrafting-SHA256SUMS-'
@@ -181,7 +182,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   })
   if (values.help) {
     console.log('Usage: release:upload --directory ABSOLUTE [--tag vX.Y.Z] [--repo owner/name] [--latest|--no-latest] [--prerelease|--no-prerelease] [--dry-run]')
-    console.log('Creates the GitHub Release when missing, otherwise uploads with --clobber and re-asserts Latest/prerelease. Validates all eight assets against SHA256SUMS first.')
+    console.log('Creates the GitHub Release when missing, otherwise uploads with --clobber and re-asserts Latest/prerelease. Validates all nine assets against SHA256SUMS first.')
     process.exit(EXIT.OK)
   }
   try {
