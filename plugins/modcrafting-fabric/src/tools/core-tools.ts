@@ -7,11 +7,11 @@ import {
   scanModProject, searchFabricDocs, searchWiki, projectRuntimePaths, validateFabricProject,
   recipeWorkspace, recipeRequestSchema, gameTestSpecSchema, gameTestTemplate,
   unsupportedGameTestEvidence, MAX_BATCH_TESTS,
-  textureWorkspace, textureRequestSchema, testProfileSchema,
+  testProfileSchema,
   type GameFeatureType, type ProjectWrapper, type RuntimePaths,
   voxelWorkspace, voxelRequestSchema, resolveTarget, targetSummary, matrix, getRegistry,
   summarize, capabilitiesFor, panelIdSchema, workspaceKinds,
-  listNativeTextures, readNativeTexture, saveNativeTexture, listNativeSounds,
+  listNativeSounds,
   listNativeModels, resolveNativeModel, saveNativeModelJson, readBlockstateJson,
   readNativeLang, saveNativeLang, searchClasspathSymbols, inspectClasspathClass,
   readPlanWorkspace, savePlanDocument, updatePlanMeta
@@ -19,6 +19,7 @@ import {
 import type { BrowserViewHandle } from '../browser-server.ts'
 import { openWorkbench } from '../workbench.ts'
 import { error, imageResult, metaFor, result } from '../output.ts'
+import { executeTextureTool, textureToolDescription, textureToolInputSchema } from '../texture-tool.ts'
 import type { BundledObserver } from '../../../../packages/modcrafting-core/src/runtime.ts'
 
 export type ToolRegistrar = (name: string, meta: unknown, handler: (request: any, extra: any) => Promise<any>) => void
@@ -489,64 +490,12 @@ export function registerCoreTools(ctx: ToolContext): void {
   // 8. mod_texture
   registerTool('mod_texture', {
     ...metaFor('mod_texture'),
-    description: 'Unified native texture studio for item, block, entity, gui, and particle PNGs (`list`, `read`, `save` directly under assets/<modid>/textures/ with zero Java lockouts), plus AI texture prompt/import/pixelize pipeline (`prompt`, `import`, `preview`).',
-    inputSchema: z.object({
-      action: z.enum(['list', 'read', 'save', 'prompt', 'import', 'preview']),
-      projectPath: z.string().min(1),
-      texturePath: z.string().optional(),
-      textureId: z.string().optional(),
-      width: z.number().int().min(1).max(512).optional(),
-      height: z.number().int().min(1).max(512).optional(),
-      pixelsBase64: z.string().optional(),
-      pngBase64: z.string().optional(),
-      expectedRevision: z.string().nullable().optional(),
-      description: z.string().optional(),
-      itemId: z.string().optional(),
-      size: z.union([z.literal(16), z.literal(32), z.literal(64)]).optional(),
-      sourcePath: z.string().optional(),
-      sourceBase64: z.string().optional(),
-      options: z.record(z.string(), z.unknown()).optional()
-    })
+    description: textureToolDescription,
+    inputSchema: textureToolInputSchema
   }, async (request) => {
     try {
-      const root = resolveProjectPath(request.projectPath)
-      if (request.action === 'list') return result(listNativeTextures(root))
-      if (request.action === 'read') {
-        const key = request.texturePath || request.textureId
-        if (!key) throw new CoreError('INVALID_ARGUMENT', 'read 需要 texturePath（例如 item/ruby_sword 或 block/runestone）。')
-        const value = readNativeTexture(root, key)
-        return 'image' in value ? imageResult(value, value.image) : result(value)
-      }
-      if (request.action === 'save') {
-        const key = request.texturePath || request.textureId
-        if (!key) throw new CoreError('INVALID_ARGUMENT', 'save 需要 texturePath。')
-        const value = saveNativeTexture({
-          projectPath: root,
-          texturePath: key,
-          width: request.width ?? 16,
-          height: request.height ?? 16,
-          pixelsBase64: request.pixelsBase64,
-          pngBase64: request.pngBase64,
-          expectedRevision: request.expectedRevision
-        })
-        return imageResult(value, value.image)
-      }
-      const parsed = textureRequestSchema.parse({
-        action: request.action,
-        projectPath: root,
-        ...(request.textureId ? { textureId: request.textureId } : {}),
-        ...(request.description ? { description: request.description } : {}),
-        ...(request.itemId ? { itemId: request.itemId } : {}),
-        ...(request.size ? { size: request.size } : {}),
-        ...(request.sourcePath ? { sourcePath: request.sourcePath } : {}),
-        ...(request.sourceBase64 ? { sourceBase64: request.sourceBase64 } : {}),
-        ...(request.pixelsBase64 ? { pixelsBase64: request.pixelsBase64 } : {}),
-        ...(request.width ? { width: request.width } : {}),
-        ...(request.height ? { height: request.height } : {}),
-        ...(request.options ? { options: request.options } : {})
-      })
-      const value = textureWorkspace(runtime.paths, parsed)
-      return imageResult(value, value.image)
+      const outcome = executeTextureTool(runtime.paths, request)
+      return outcome.image ? imageResult(outcome.value, outcome.image) : result(outcome.value)
     } catch (cause) { return failure(cause) }
   })
 

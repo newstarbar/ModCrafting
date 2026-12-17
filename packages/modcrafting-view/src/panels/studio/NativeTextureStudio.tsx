@@ -58,7 +58,9 @@ export function NativeTextureStudio({
   disabled,
   projectRevision,
   initialSubTab,
-  initialAssetId
+  initialAssetId,
+  audio = true,
+  contentBinding = true
 }: {
   projectPath: string
   modId: string
@@ -66,9 +68,13 @@ export function NativeTextureStudio({
   projectRevision?: string
   initialSubTab?: string
   initialAssetId?: string
+  /** Audio is a separate capability; focused texture editions hide this tab. */
+  audio?: boolean
+  /** Binding to item definitions requires the content module. */
+  contentBinding?: boolean
 }) {
   const [mode, setMode] = useState<'native' | 'audio' | 'ai'>(() =>
-    initialSubTab === 'audio' ? 'audio' : initialSubTab === 'ai' ? 'ai' : 'native'
+    initialSubTab === 'audio' && audio ? 'audio' : initialSubTab === 'ai' ? 'ai' : 'native'
   )
   const [textures, setTextures] = useState<NativeTextureEntry[]>([])
   const [sounds, setSounds] = useState<NativeSoundEntry[]>([])
@@ -103,8 +109,9 @@ export function NativeTextureStudio({
   const snapshotBeforeStroke = useRef<Uint8ClampedArray | null>(null)
 
   useEffect(() => {
-    if (initialSubTab === 'audio' || initialSubTab === 'ai' || initialSubTab === 'native') setMode(initialSubTab)
-  }, [initialSubTab])
+    const next = initialSubTab === 'audio' && !audio ? 'native' : initialSubTab
+    if (next === 'audio' || next === 'ai' || next === 'native') setMode(next)
+  }, [initialSubTab, audio])
 
   useEffect(() => {
     if (!dirty) return
@@ -118,10 +125,12 @@ export function NativeTextureStudio({
     try {
       const [texRes, soundRes] = await Promise.all([
         action<{ textures: NativeTextureEntry[] }>({ operation: 'native_textures', projectPath }),
-        action<{ sounds: NativeSoundEntry[] }>({ operation: 'native_sounds', projectPath }).catch(() => ({ sounds: [] }))
+        audio
+          ? action<{ sounds: NativeSoundEntry[] }>({ operation: 'native_sounds', projectPath }).catch(() => ({ sounds: [] }))
+          : Promise.resolve({ sounds: [] })
       ])
       setTextures(texRes.textures)
-      setSounds(soundRes.sounds ?? [])
+      setSounds(audio ? (soundRes.sounds ?? []) : [])
       const wanted = pick || initialAssetId || selected
       const match = texRes.textures.find((t) => t.name === wanted)
       const next = match?.name || texRes.textures[0]?.name || ''
@@ -149,7 +158,7 @@ export function NativeTextureStudio({
     } catch (e) { setError(String(e)) }
   }
 
-  useEffect(() => { void refreshList(initialAssetId) }, [projectPath, projectRevision, initialAssetId])
+  useEffect(() => { void refreshList(initialAssetId) }, [projectPath, projectRevision, initialAssetId, audio])
 
   // Fast offscreen-canvas blit rendering (60fps even for 256×256 / 512×512 PNGs).
   useEffect(() => {
@@ -192,7 +201,7 @@ export function NativeTextureStudio({
       pctx.clearRect(0, 0, width, height)
       pctx.drawImage(off, 0, 0)
     }
-  }, [pixels, width, height, zoom, showGrid])
+  }, [mode, pixels, width, height, zoom, showGrid])
 
   // Keyboard shortcuts when editing native textures
   useEffect(() => {
@@ -427,17 +436,19 @@ export function NativeTextureStudio({
         <button type="button" className={mode === 'native' ? 'active' : ''} onClick={() => setMode('native')}>
           <IconPalette size="sm" />全域原生贴图 ({textures.length})
         </button>
-        <button type="button" className={mode === 'audio' ? 'active' : ''} onClick={() => setMode('audio')}>
-          <IconVolume size="sm" />音频试听台 ({sounds.length})
-        </button>
+        {audio && (
+          <button type="button" className={mode === 'audio' ? 'active' : ''} onClick={() => setMode('audio')}>
+            <IconVolume size="sm" />音频试听台 ({sounds.length})
+          </button>
+        )}
         <button type="button" className={mode === 'ai' ? 'active' : ''} onClick={() => setMode('ai')}>
           <IconSparkles size="sm" />AI 图生像素流水线
         </button>
       </div>
 
       {mode === 'ai' ? (
-        <TextureStudio projectPath={projectPath} modId={modId} revision={projectRevision} />
-      ) : mode === 'audio' ? (
+        <TextureStudio projectPath={projectPath} modId={modId} revision={projectRevision} allowBinding={contentBinding} disabled={disabled} />
+      ) : mode === 'audio' && audio ? (
         <section className="studio-card">
           <div className="studio-card-head">
             <div>

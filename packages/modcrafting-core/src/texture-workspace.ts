@@ -7,8 +7,6 @@ import {
   validHex, type RGBAImage, type TextureAnalysis, type TextureOptions, type TextureSize
 } from './texture-core.ts'
 import { decodePng, decodeRgbaBase64, encodePng, encodeRgbaBase64, isPng, MAX_TEXTURE_SOURCE_BYTES, pngDataUrl } from './texture-png.ts'
-import { contentWorkspace, contentRequestSchema } from './content-workspace.ts'
-import type { ContentObject } from './content-model.ts'
 import { inspectFabricProject } from './node.ts'
 import { gateFabricProject } from './version/project-gate.ts'
 import { CoreError } from './runtime.ts'
@@ -37,14 +35,23 @@ const optionsSchema = z.object({
 }).strict()
 
 const projectPathField = z.string().min(1)
+const texturePromptRequest = z.object({ action: z.literal('prompt'), projectPath: projectPathField, itemId: z.string().min(1).max(200).optional(), description: z.string().trim().min(1).max(500), size: sizeSchema.optional(), background: z.enum(['magenta', 'white', 'transparent', 'auto']).optional(), palette: z.array(hex).max(16).optional(), style: z.enum(['vanilla', 'detailed']).optional() }).strict()
+const textureImportRequest = z.object({ action: z.literal('import'), projectPath: projectPathField, textureId: z.string().min(1).max(200), sourcePath: z.string().min(1).optional(), sourceBase64: z.string().min(1).optional(), sourceToken: z.string().min(1).optional(), options: optionsSchema.optional(), prompt: z.string().max(4000).optional() }).strict()
+const texturePreviewRequest = z.object({ action: z.literal('preview'), projectPath: projectPathField, textureId: z.string().min(1).max(200), candidateId: z.string().uuid().optional(), pixelsBase64: z.string().min(1).optional(), width: z.number().int().min(1).max(256).optional(), height: z.number().int().min(1).max(256).optional(), options: optionsSchema.optional(), analyzeOnly: z.boolean().optional() }).strict()
+const textureListRequest = z.object({ action: z.literal('list'), projectPath: projectPathField, textureId: z.string().min(1).max(200).optional() }).strict()
+const textureReadRequest = z.object({ action: z.literal('read'), projectPath: projectPathField, textureId: z.string().min(1).max(200) }).strict()
+const textureSaveRequest = z.object({ action: z.literal('save'), projectPath: projectPathField, textureId: z.string().min(1).max(200), candidateId: z.string().uuid().optional(), pixelsBase64: z.string().min(1).optional(), width: z.number().int().min(1).max(256).optional(), height: z.number().int().min(1).max(256).optional(), options: optionsSchema.optional(), expectedRevision: revisionSchema.nullable(), previewRevision: revisionSchema }).strict()
+
+/** Texture editing requests that do not require the content module. */
+export const textureEditRequestSchema = z.discriminatedUnion('action', [
+  texturePromptRequest, textureImportRequest, texturePreviewRequest, textureListRequest, textureReadRequest, textureSaveRequest
+])
+
+/** Binding a saved texture to an authored content object; owned by the content integration. */
+export const textureBindRequestSchema = z.object({ action: z.literal('bind'), projectPath: projectPathField, contentId: z.string().min(1).max(200), textureId: z.string().min(1).max(200), expectedRevision: revisionSchema.nullable() }).strict()
+
 export const textureRequestSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('prompt'), projectPath: projectPathField, itemId: z.string().min(1).max(200).optional(), description: z.string().trim().min(1).max(500), size: sizeSchema.optional(), background: z.enum(['magenta', 'white', 'transparent', 'auto']).optional(), palette: z.array(hex).max(16).optional(), style: z.enum(['vanilla', 'detailed']).optional() }).strict(),
-  z.object({ action: z.literal('import'), projectPath: projectPathField, textureId: z.string().min(1).max(200), sourcePath: z.string().min(1).optional(), sourceBase64: z.string().min(1).optional(), sourceToken: z.string().min(1).optional(), options: optionsSchema.optional(), prompt: z.string().max(4000).optional() }).strict(),
-  z.object({ action: z.literal('preview'), projectPath: projectPathField, textureId: z.string().min(1).max(200), candidateId: z.string().uuid().optional(), pixelsBase64: z.string().min(1).optional(), width: z.number().int().min(1).max(256).optional(), height: z.number().int().min(1).max(256).optional(), options: optionsSchema.optional(), analyzeOnly: z.boolean().optional() }).strict(),
-  z.object({ action: z.literal('list'), projectPath: projectPathField, textureId: z.string().min(1).max(200).optional() }).strict(),
-  z.object({ action: z.literal('read'), projectPath: projectPathField, textureId: z.string().min(1).max(200) }).strict(),
-  z.object({ action: z.literal('save'), projectPath: projectPathField, textureId: z.string().min(1).max(200), candidateId: z.string().uuid().optional(), pixelsBase64: z.string().min(1).optional(), width: z.number().int().min(1).max(256).optional(), height: z.number().int().min(1).max(256).optional(), options: optionsSchema.optional(), expectedRevision: revisionSchema.nullable(), previewRevision: revisionSchema }).strict(),
-  z.object({ action: z.literal('bind'), projectPath: projectPathField, contentId: z.string().min(1).max(200), textureId: z.string().min(1).max(200), expectedRevision: revisionSchema.nullable() }).strict()
+  texturePromptRequest, textureImportRequest, texturePreviewRequest, textureListRequest, textureReadRequest, textureSaveRequest, textureBindRequestSchema
 ])
 export type TextureRequest = z.input<typeof textureRequestSchema>
 type ParsedTextureRequest = z.output<typeof textureRequestSchema>
@@ -244,6 +251,15 @@ function textureList(root: string, modId: string) {
   return textures.sort((a, b) => String(a.name).localeCompare(String(b.name)))
 }
 
+/** Resolve a saved texture's project file for the optional content binding integration. */
+export function textureBindingTarget(rawProject: string, textureId: string): { root: string; file: string; revision: string } {
+  const { root, modId } = projectOf(rawProject)
+  const target = textureTarget(textureId, modId)
+  const current = projectRevision(root, target.file)
+  if (!current.bytes || !current.revision) fail('TEXTURE_NOT_FOUND', '请先保存贴图 PNG，再绑定到内容对象。')
+  return { root, file: target.file, revision: current.revision }
+}
+
 export function textureWorkspace(paths: RuntimePaths, raw: TextureRequest, context: TextureWorkspaceContext = {}): Record<string, unknown> {
   const request = textureRequestSchema.parse(raw)
   const { root, modId } = projectOf(request.projectPath)
@@ -357,20 +373,7 @@ export function textureWorkspace(paths: RuntimePaths, raw: TextureRequest, conte
     } finally { try { unlinkSync(lock) } catch { /* Another writer must not inherit this lock. */ } }
   }
 
-  if (request.action === 'bind') {
-    const current = projectRevision(root, target.file)
-    if (!current.bytes) fail('TEXTURE_NOT_FOUND', '请先保存贴图 PNG，再绑定到内容对象。')
-    const read = contentWorkspace(paths, contentRequestSchema.parse({ action: 'read', projectPath: request.projectPath, id: request.contentId })) as { document?: { editable: boolean; revision: string; value?: ContentObject; reason?: string } }
-    const document = read.document
-    if (!document?.value) fail('CONTENT_NOT_FOUND', '没有找到要绑定的内容对象。')
-    if (!document.editable) fail('CONTENT_READ_ONLY', document.reason || '内容对象不可安全编辑。')
-    if (request.expectedRevision !== null && request.expectedRevision !== document.revision) fail('CONTENT_CONFLICT', '内容对象已改变；请重新读取后再绑定。')
-    const value = { ...document.value, texture: request.textureId }
-    const preview = contentWorkspace(paths, contentRequestSchema.parse({ action: 'preview', projectPath: request.projectPath, value, expectedRevision: document.revision })) as { previewRevision?: string }
-    if (!preview.previewRevision) fail('CONTENT_CONFLICT', '内容预览未返回 revision，未写入。')
-    const saved = contentWorkspace(paths, contentRequestSchema.parse({ action: 'save', projectPath: request.projectPath, value, expectedRevision: document.revision, previewRevision: preview.previewRevision })) as { document?: unknown }
-    return { ok: true, contentId: request.contentId, textureId: request.textureId, document: saved.document }
-  }
+  if (request.action === 'bind') return fail('TEXTURE_BIND_UNAVAILABLE', '当前组合不包含内容模块，不能把贴图绑定到物品或方块。')
 
   return fail('INVALID_ARGUMENT', '未知的贴图操作。')
 }

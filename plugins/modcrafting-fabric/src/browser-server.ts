@@ -7,7 +7,7 @@ import { z } from 'zod'
 import {
   FabricRuntime, CoreError, inspectFabricProject, resolveProjectPath, validateFabricProject,
   recipeWorkspace, recipeRequestSchema, contentWorkspace, contentRequestSchema,
-  textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema,
+  textureWorkspace, textureRequestSchema, guiTextureWorkspace, guiTextureRequestSchema, bindTextureToContent,
   isPng, gateFabricProject, questWorkspace, questRequestSchema, readQuestBook,
   discoverPack, packDiscoverRequestSchema, packBaseline, packBaselineRequestSchema,
   packWorkspaceAction, packActionRequestSchema, bridgeScaffold, bridgeScaffoldRequestSchema,
@@ -666,7 +666,9 @@ export async function startBrowserView(
           const targetGate = gateFabricProject(project)
           if (!targetGate.ok) throw new CoreError('PROJECT_UNAVAILABLE', targetGate.message)
           runtime.updateSession(sessionId, { projectPath: project.path })
-          value = textureWorkspace(runtime.paths, action.request, { uploadRoot: path.join(runtime.paths.dataRoot, 'texture-uploads', sessionId) }); break
+          value = action.request.action === 'bind'
+            ? bindTextureToContent(runtime.paths, action.request)
+            : textureWorkspace(runtime.paths, action.request, { uploadRoot: path.join(runtime.paths.dataRoot, 'texture-uploads', sessionId) }); break
         }
         case 'recipe': {
           const project = inspectFabricProject(resolveProjectPath(action.request.projectPath))

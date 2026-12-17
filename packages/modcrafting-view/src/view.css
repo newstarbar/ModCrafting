@@ -482,3 +482,13 @@ select{line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsi
 /* Offline read-only artifact viewer banner */
 .viewer-banner{border-color:#7a6a3a;background:#2f2a1b;color:#f0d98c}
 [data-theme="light"] .viewer-banner{background:#fef9e7;border-color:#e6d28a;color:#6b5310}
+
+/* Standalone texture workbench. */
+.texture-only-shell{min-height:100vh;display:flex;flex-direction:column;background:var(--bg-primary)}
+.texture-only-header{flex-wrap:wrap;gap:14px;padding:14px 24px}
+.texture-only-form{display:flex;gap:6px;margin:0;align-items:center}
+.texture-only-form input{width:340px;margin:0}
+.texture-only-form button{margin:0}
+.texture-only-message{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 24px 0}
+.texture-only-main{flex:1;width:100%;max-width:1600px;margin:0 auto;padding:18px 24px 32px}
+.texture-only-empty{max-width:680px;margin:48px auto}

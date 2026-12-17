@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import {
-  contentWorkspace, createRuntimePaths, encodePng, ensureRuntimePaths, newContentObject, textureWorkspace,
+  bindTextureToContent, contentWorkspace, createRuntimePaths, encodePng, ensureRuntimePaths, newContentObject, textureWorkspace,
   type ContentObject, type TextureRequest
 } from '../../packages/modcrafting-core/src/index.ts'
 import type { RGBAImage } from '../../packages/modcrafting-core/src/texture-core.ts'
@@ -77,11 +77,12 @@ test('Import stores a candidate, save writes PNG with revisions and bind updates
   const value = newContentObject('item', 'texture_test'); value.id = 'texture_test:test_item'; value.displayName = '测试物品'
   const savedContent = f.saveContent(value)
   assert.equal(savedContent.document.editable, true)
-  const bound = f.call({ action: 'bind', contentId: value.id, textureId, expectedRevision: savedContent.document.revision }) as { document: { value: ContentObject } }
+  assert.throws(() => f.call({ action: 'bind', contentId: value.id, textureId, expectedRevision: savedContent.document.revision }), (error: { code?: string }) => error.code === 'TEXTURE_BIND_UNAVAILABLE')
+  const bound = bindTextureToContent(f.paths, { action: 'bind', projectPath: f.project, contentId: value.id, textureId, expectedRevision: savedContent.document.revision }) as { document: { value: ContentObject } }
   assert.equal(bound.document.value.texture, textureId)
   const model = JSON.parse(readFileSync(path.join(f.project, 'src/main/resources/assets/texture_test/models/item/test_item.json'), 'utf8'))
   assert.equal(model.textures.layer0, textureId)
-  assert.throws(() => f.call({ action: 'bind', contentId: value.id, textureId, expectedRevision: savedContent.document.revision }), (error: { code?: string }) => error.code === 'CONTENT_CONFLICT')
+  assert.throws(() => bindTextureToContent(f.paths, { action: 'bind', projectPath: f.project, contentId: value.id, textureId, expectedRevision: savedContent.document.revision }), (error: { code?: string }) => error.code === 'CONTENT_CONFLICT')
 })
 
 test('Texture workspace rejects traversal, non-PNG sources, missing upload context and empty saves', () => {
