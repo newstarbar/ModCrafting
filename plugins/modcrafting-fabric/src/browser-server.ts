@@ -23,7 +23,7 @@ import { encodePng, pngDataUrl } from '../../../packages/modcrafting-core/src/te
 import { visualAssets } from '../../../packages/modcrafting-core/src/visual-assets.ts'
 import { discoveryReaderFor } from './registry-reader.ts'
 import { ProjectWatcher } from './project-watcher.ts'
-import { gameTestTemplate, gameTestSpecSchema, testProfileSchema, type GameFeatureType } from '../../../packages/modcrafting-core/src/domain.ts'
+import { DEFAULT_TEST_PROFILE, gameTestTemplate, gameTestSpecSchema, testProfileSchema, type GameFeatureType } from '../../../packages/modcrafting-core/src/domain.ts'
 
 const projectPath = z.string().min(1), instanceId = z.string().min(1)
 const feedbackKindSchema = z.enum(['asset_edited', 'plan_approved', 'plan_comment', 'issue_pin', 'config_changed'])
@@ -102,6 +102,19 @@ const actionSchema = z.discriminatedUnion('operation', [
 ])
 export type BrowserAction = z.input<typeof actionSchema>
 export type BrowserAssets = { html: string; js: string; css: string }
+
+/**
+ * Actions the read-only offline viewer may answer from persisted session data.
+ * Everything else is rejected with VIEWER_READONLY so an offline viewer never
+ * mutates project files, starts jobs, or records collaboration events.
+ */
+const VIEWER_READONLY_ACTIONS = new Set<string>([
+  'select_session', 'profile_read', 'template', 'project', 'scan', 'validate', 'plan_read',
+  'native_textures', 'native_texture_read', 'native_sounds', 'native_models', 'native_model_read',
+  'native_blockstate_read', 'native_lang_read', 'feedback_list', 'reports_catalog', 'report_file',
+  'environment', 'builds', 'build_replay'
+])
+const VIEWER_READONLY_ERROR = '实时工作台已结束，当前为离线回看模式，只能查看运行产物。'
 export interface BrowserViewHandle {
   url: string
   origin: string
@@ -109,6 +122,8 @@ export interface BrowserViewHandle {
   hasActiveClient: (sessionId?: string) => boolean
   notifyNavigate: (sessionId: string, view: string, projectPath?: string) => boolean
   close: () => Promise<void>
+  /** Resolves after the HTTP server has been closed (including viewer idle shutdown). */
+  closed: Promise<void>
 }
 
 /**
@@ -321,9 +336,12 @@ export async function startBrowserView(
   runtime: FabricRuntime,
   assets: BrowserAssets,
   port = 0,
-  options: { embed?: boolean; bootstrapSession?: boolean; cwd?: string; preferredPorts?: number[] } = {}
+  options: { embed?: boolean; bootstrapSession?: boolean; cwd?: string; preferredPorts?: number[]; viewer?: boolean; exactPort?: boolean; viewerIdleMs?: number } = {}
 ): Promise<BrowserViewHandle> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('INVALID_BROWSER_PORT')
+  const viewer = options.viewer === true
+  const exactPort = options.exactPort ?? viewer
+  const viewerIdleMs = viewer ? Math.max(1000, options.viewerIdleMs ?? 10 * 60_000) : 0
   const token = loadOrCreateAuthToken(runtime.paths.dataRoot)
   // Embedding only changes who may frame the static page. Host/Origin checks and the
   // 32-byte token still decide who may read or mutate API data.
@@ -354,7 +372,7 @@ export async function startBrowserView(
 
   const lastWatchEventAt = new Map<string, number>()
   const watcher = new ProjectWatcher((change) => {
-    const sessions = runtime.state().sessions ?? []
+    const sessions = runtime.listSessions()
     for (const client of sseClients) {
       const session = sessions.find((row) => row.sessionId === client.sessionId)
       if (!session) continue
@@ -405,7 +423,9 @@ export async function startBrowserView(
   }, 15_000)
   keepalive.unref()
 
+  let lastActivity = Date.now()
   const server = createServer(async (request, response) => {
+    lastActivity = Date.now()
     const json = (status: number, value: unknown) => { response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); response.end(JSON.stringify(value)) }
     response.setHeader('cache-control', 'no-store')
     response.setHeader('x-content-type-options', 'nosniff')
@@ -439,6 +459,21 @@ export async function startBrowserView(
     if (request.method === 'GET' && url.pathname === '/api/bootstrap') {
       try {
         const preferred = url.searchParams.get('sessionId') || ''
+        if (viewer) {
+          // Offline artifact viewer: never resume a session, acquire a lease, or create one.
+          const sessions = runtime.listSessions()
+          let recommendedSessionId = ''
+          if (preferred && /^[0-9a-f-]{36}$/i.test(preferred) && sessions.some((row) => row.sessionId === preferred)) {
+            recommendedSessionId = preferred
+          }
+          if (!recommendedSessionId) recommendedSessionId = (sessions.find((row) => row.status !== 'ended') ?? sessions[0])?.sessionId || ''
+          if (!recommendedSessionId) {
+            json(200, { ok: false, code: 'VIEWER_NO_SESSION', error: '没有可以回看的任务记录。' })
+            return
+          }
+          json(200, { ok: true, backendId: runtime.backendId, sessionId: recommendedSessionId, sessions, viewer: true })
+          return
+        }
         let sessions = runtime.state().sessions ?? []
         let recommendedSessionId = ''
         if (preferred && /^[0-9a-f-]{36}$/i.test(preferred)) {
@@ -539,20 +574,20 @@ export async function startBrowserView(
         })
         const client: SseClient = { id: randomUUID(), sessionId, response }
         sseClients.add(client)
-        sendSse(client, 'connected', { ok: true, backendId: runtime.backendId, sessionId, at: new Date().toISOString() })
+        sendSse(client, 'connected', { ok: true, backendId: runtime.backendId, sessionId, at: new Date().toISOString(), ...(viewer ? { viewer: true } : {}) })
         request.on('close', () => { sseClients.delete(client) })
         response.on('error', () => { sseClients.delete(client) })
         return
       }
 
       if (request.method === 'GET' && url.pathname === '/api/state') {
-        const value = runtime.state(sessionId)
+        const value = viewer ? runtime.readState(sessionId) : runtime.state(sessionId)
         const current = value.sessions?.find((row) => row.sessionId === value.sessionId)
         if (current?.projectPath) watcher.watch(current.projectPath)
         if (current?.workspacePath) watcher.watch(current.workspacePath)
-        json(200, { ...value, revisions: workspaceRevisions({ workspacePath: current?.workspacePath, projectPath: current?.projectPath }) }); return
+        json(200, { ...value, revisions: workspaceRevisions({ workspacePath: current?.workspacePath, projectPath: current?.projectPath }), ...(viewer ? { viewer: true } : {}) }); return
       }
-      if (request.method === 'GET' && url.pathname === '/api/sessions') { json(200, { sessions: runtime.state(sessionId).sessions || [] }); return }
+      if (request.method === 'GET' && url.pathname === '/api/sessions') { json(200, { sessions: viewer ? runtime.listSessions() : runtime.state(sessionId).sessions || [], ...(viewer ? { viewer: true } : {}) }); return }
       if (request.method === 'GET' && url.pathname === '/api/quest-book') {
         const session = runtime.readSession(sessionId)
         const requested = url.searchParams.get('workspace') || session.workspacePath || session.projectPath
@@ -563,14 +598,16 @@ export async function startBrowserView(
         json(200, readQuestBook(requested, url.searchParams.get('member') || undefined, url.searchParams.get('locale') || undefined)); return
       }
       if (request.method === 'GET' && url.pathname.startsWith('/api/report/')) {
-        const job = runtime.jobStatus(decodeURIComponent(url.pathname.slice('/api/report/'.length)), sessionId)
-        if (!('result' in job) || typeof job.result?.reportPath !== 'string') throw new CoreError('REPORT_UNAVAILABLE', 'This job has no report')
+        const jobId = decodeURIComponent(url.pathname.slice('/api/report/'.length))
+        const job = viewer ? runtime.readSession(sessionId).jobs.find((row) => row.id === jobId) : runtime.jobStatus(jobId, sessionId)
+        if (!job || !('result' in job) || typeof job.result?.reportPath !== 'string') throw new CoreError('REPORT_UNAVAILABLE', 'This job has no report')
         const root = await realpath(runtime.paths.reportsRoot), file = await realpath(job.result.reportPath)
         const relative = path.relative(root, file)
         if (relative.startsWith('..') || path.isAbsolute(relative) || !(await stat(file)).isFile()) throw new CoreError('REPORT_UNAVAILABLE', 'Report is outside the runtime report directory')
         json(200, JSON.parse(await readFile(file, 'utf8'))); return
       }
       if (request.method === 'POST' && url.pathname === '/api/texture-source') {
+        if (viewer) { json(403, { ok: false, code: 'VIEWER_READONLY', error: VIEWER_READONLY_ERROR }); return }
         const type = String(request.headers['content-type'] || '')
         if (!type.startsWith('image/png') && !type.startsWith('application/octet-stream')) { json(415, { ok: false, code: 'PNG_REQUIRED', error: '只接受 PNG 源图' }); return }
         const parts: Buffer[] = []; let length = 0
@@ -598,6 +635,9 @@ export async function startBrowserView(
       const parsed = actionSchema.safeParse(JSON.parse(Buffer.concat(parts).toString('utf8')))
       if (!parsed.success) { json(400, { ok: false, code: 'INVALID_ARGUMENT', error: parsed.error.message }); return }
       const action = parsed.data
+      if (viewer && !VIEWER_READONLY_ACTIONS.has(action.operation)) {
+        throw new CoreError('VIEWER_READONLY', VIEWER_READONLY_ERROR)
+      }
       let value: unknown
       switch (action.operation) {
         case 'gui': {
@@ -638,11 +678,19 @@ export async function startBrowserView(
         case 'resume_session': value = { ok: true, session: runtime.resumeSession(action.sessionId) }; break
         case 'select_session': {
           const session = runtime.readSession(action.sessionId)
-          value = { ok: true, session: session.status === 'ended' ? session : runtime.resumeSession(action.sessionId), readOnly: session.status === 'ended' }
+          value = viewer
+            ? { ok: true, session, readOnly: true }
+            : { ok: true, session: session.status === 'ended' ? session : runtime.resumeSession(action.sessionId), readOnly: session.status === 'ended' }
           break
         }
         case 'select_member': value = { ok: true, session: runtime.selectMember(sessionId, action.memberId) }; break
-        case 'profile_read': value = { ok: true, sessionId, profile: runtime.getTestProfile(sessionId, action.projectPath) }; break
+        case 'profile_read': {
+          if (viewer) {
+            const parsedProfile = testProfileSchema.safeParse(runtime.readSession(sessionId).profile)
+            value = { ok: true, sessionId, profile: parsedProfile.success ? parsedProfile.data : structuredClone(DEFAULT_TEST_PROFILE) }
+          } else value = { ok: true, sessionId, profile: runtime.getTestProfile(sessionId, action.projectPath) }
+          break
+        }
         case 'profile_write': value = runtime.setTestProfile(sessionId, action.profile, { projectPath: action.projectPath, saveAsProjectDefault: action.saveAsProjectDefault }); break
         case 'template': value = { ok: true, spec: gameTestTemplate(action.featureType as GameFeatureType), schema: gameTestSpecSchema.toJSONSchema() }; break
         case 'project': {
@@ -650,16 +698,18 @@ export async function startBrowserView(
           const isPack = existsSync(path.join(root, 'pack.json')) || existsSync(path.join(root, '.modcrafting', 'workspace.json'))
           const project = inspectFabricProject(root)
           watcher.watch(root)
-          if (isPack) {
-            try { runtime.updateSession(sessionId, { workspacePath: root, workspaceKind: 'modpack', ...(project.valid ? { projectPath: project.path } : {}) }) } catch { /* ignore conflict */ }
-          } else if (project.valid) {
-            try { runtime.updateSession(sessionId, { projectPath: project.path, workspacePath: project.path, workspaceKind: 'mod' }) } catch { /* ignore conflict */ }
-          } else if (existsSync(root)) {
-            // Bind empty/planning directory so Plan Mode and SSE fs_changed work pre-scaffold
-            try {
-              const cur = runtime.readSession(sessionId)
-              if (!cur.projectPath && !cur.workspacePath) runtime.updateSession(sessionId, { projectPath: root, workspacePath: root })
-            } catch { /* ignore */ }
+          if (!viewer) {
+            if (isPack) {
+              try { runtime.updateSession(sessionId, { workspacePath: root, workspaceKind: 'modpack', ...(project.valid ? { projectPath: project.path } : {}) }) } catch { /* ignore conflict */ }
+            } else if (project.valid) {
+              try { runtime.updateSession(sessionId, { projectPath: project.path, workspacePath: project.path, workspaceKind: 'mod' }) } catch { /* ignore conflict */ }
+            } else if (existsSync(root)) {
+              // Bind empty/planning directory so Plan Mode and SSE fs_changed work pre-scaffold
+              try {
+                const cur = runtime.readSession(sessionId)
+                if (!cur.projectPath && !cur.workspacePath) runtime.updateSession(sessionId, { projectPath: root, workspacePath: root })
+              } catch { /* ignore */ }
+            }
           }
           value = { ok: true, project, workspaceKind: isPack ? 'modpack' : project.valid ? 'mod' : 'empty' }; break
         }
@@ -832,7 +882,7 @@ export async function startBrowserView(
         case 'builds': {
           const project = inspectFabricProject(resolveProjectPath(action.projectPath))
           if (!project.valid) throw new CoreError('PROJECT_UNAVAILABLE', '回放需要一个有效的 Fabric 工程。')
-          runtime.updateSession(sessionId, { projectPath: project.path })
+          if (!viewer) runtime.updateSession(sessionId, { projectPath: project.path })
           const listed = buildWorkspace(runtime.paths, { action: 'list', projectPath: project.path }) as { builds?: Array<{ buildId: string; name?: string; revision?: string; blockCount?: number; size?: [number, number, number] }> }
           const builds = (listed.builds ?? []).filter(build => build.blockCount !== undefined)
           value = { ok: true, builds: builds.map(build => ({ buildId: build.buildId, name: build.name, revision: build.revision, blockCount: build.blockCount, size: build.size })) }
@@ -841,7 +891,7 @@ export async function startBrowserView(
         case 'build_replay': {
           const project = inspectFabricProject(resolveProjectPath(action.projectPath))
           if (!project.valid) throw new CoreError('PROJECT_UNAVAILABLE', '回放需要一个有效的 Fabric 工程。')
-          runtime.updateSession(sessionId, { projectPath: project.path })
+          if (!viewer) runtime.updateSession(sessionId, { projectPath: project.path })
           const replay = readBuildForReplay(project.path, action.buildId)
           const color = previewColorResolver(runtime.paths, project.minecraftVersion)
           const textures: Record<number, string> = {}
@@ -890,7 +940,7 @@ export async function startBrowserView(
         }
       }
       const event = browserEvent(action)
-      if (event) {
+      if (event && !viewer) {
         runtime.recordEvent(sessionId, { kind: event.kind, operation: event.operation, summary: event.summary, source: 'browser' })
         // Also queue human-in-the-loop asset/config edits so the AI automatically notices them on its next tool call.
         if (FEEDBACK_WORTHY.has(event.feedbackKey)) {
@@ -918,11 +968,13 @@ export async function startBrowserView(
     server.listen(value, '127.0.0.1', () => { server.removeListener('error', onError); resolve() })
   })
 
-  const candidates: number[] = port > 0
-    ? [port, ...(options.preferredPorts ?? []), 0]
-    : options.preferredPorts && options.preferredPorts.length > 0
-      ? [...options.preferredPorts, 0]
-      : [0]
+  const candidates: number[] = exactPort
+    ? (port > 0 ? [port] : [0])
+    : port > 0
+      ? [port, ...(options.preferredPorts ?? []), 0]
+      : options.preferredPorts && options.preferredPorts.length > 0
+        ? [...options.preferredPorts, 0]
+        : [0]
 
   let bound = false
   let lastError: unknown
@@ -939,11 +991,16 @@ export async function startBrowserView(
       if ((cause as { code?: string })?.code !== 'EADDRINUSE') throw cause
     }
   }
-  if (!bound) throw lastError ?? Error('WORKBENCH_LISTEN_FAILED')
+  if (!bound) {
+    clearInterval(keepalive)
+    unsubscribeRuntime()
+    watcher.close()
+    throw lastError ?? Error('WORKBENCH_LISTEN_FAILED')
+  }
 
   const actualPort = (server.address() as { port: number }).port
   origin = `http://127.0.0.1:${actualPort}`
-  writeWorkbenchState(runtime.paths.dataRoot, { origin, port: actualPort, backendId: runtime.backendId, pid: process.pid, startedAt: new Date().toISOString() })
+  if (!viewer) writeWorkbenchState(runtime.paths.dataRoot, { origin, port: actualPort, backendId: runtime.backendId, pid: process.pid, startedAt: new Date().toISOString() })
 
   let bootstrap = ''
   if (options.bootstrapSession) {
@@ -977,6 +1034,30 @@ export async function startBrowserView(
     bootstrap = `&sessionId=${bootSessionId}&backendId=${runtime.backendId}${bootProject ? `&project=${encodeURIComponent(bootProject)}` : ''}`
   }
   let closing: Promise<void> | undefined
+  let markClosed!: () => void
+  const closed = new Promise<void>((resolve) => { markClosed = resolve })
+  const close = () => closing ??= new Promise<void>((resolve, reject) => {
+    clearInterval(keepalive)
+    if (idleTimer) clearInterval(idleTimer)
+    unsubscribeRuntime()
+    watcher.close()
+    for (const client of sseClients) {
+      try { client.response.end() } catch { /* ignore */ }
+    }
+    sseClients.clear()
+    if (!viewer) clearWorkbenchState(runtime.paths.dataRoot, runtime.backendId)
+    server.close((error) => { markClosed(); error ? reject(error) : resolve() })
+    server.closeIdleConnections()
+    server.closeAllConnections?.()
+  })
+  // The offline viewer is an on-demand process; exit once nobody has watched for a while.
+  let idleTimer: ReturnType<typeof setInterval> | undefined
+  if (viewer) {
+    idleTimer = setInterval(() => {
+      if (sseClients.size === 0 && Date.now() - lastActivity >= viewerIdleMs) void close()
+    }, Math.min(30_000, Math.max(250, Math.floor(viewerIdleMs / 2))))
+    idleTimer.unref()
+  }
   return {
     url: `${origin}/#token=${token}${bootstrap}`,
     origin,
@@ -990,18 +1071,7 @@ export async function startBrowserView(
       if (targetProjectPath) watcher.watch(targetProjectPath)
       return broadcastSession(sessionId, 'navigate', { view, ...(targetProjectPath ? { projectPath: targetProjectPath } : {}), at: new Date().toISOString() })
     },
-    close: () => closing ??= new Promise<void>((resolve, reject) => {
-      clearInterval(keepalive)
-      unsubscribeRuntime()
-      watcher.close()
-      for (const client of sseClients) {
-        try { client.response.end() } catch { /* ignore */ }
-      }
-      sseClients.clear()
-      clearWorkbenchState(runtime.paths.dataRoot, runtime.backendId)
-      server.close((error) => error ? reject(error) : resolve())
-      server.closeIdleConnections()
-      server.closeAllConnections?.()
-    })
+    close,
+    closed
   }
 }

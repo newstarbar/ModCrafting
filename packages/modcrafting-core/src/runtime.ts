@@ -1623,6 +1623,29 @@ export class FabricRuntime {
     for (const instance of this.instances.values()) if (instance.sessionId === sessionId) instances.set(instance.instanceId, { ...instance })
     return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), events: this.events(sessionId), workspaceMembers: this.workspaceMembers(sessionId), jobs: [...byId.values()], instances: [...instances.values()] }
   }
+  /** Ownership-free session list for the offline workbench viewer; never creates a compatibility session. */
+  listSessions(): TaskSession[] {
+    return this.sessions.list()
+  }
+  /**
+   * Ownership-free, read-only snapshot of a persisted session for the offline
+   * workbench viewer after the live MCP backend exits. Reads the session record
+   * directly instead of syncing in-memory jobs, so it never writes session files
+   * or acquires the session lease.
+   */
+  readState(sessionId: string): CoreRuntimeState {
+    const session = this.sessions.read(sessionId)
+    return {
+      contractVersion: 1,
+      backendId: this.sessions.backendId,
+      sessionId: session.sessionId,
+      sessions: this.sessions.list(),
+      events: this.events(sessionId),
+      workspaceMembers: this.workspaceMembers(sessionId),
+      jobs: session.jobs,
+      instances: session.instances
+    }
+  }
 
   /** Append one event to a session's collaboration feed. Persisted on disk (newest 200 kept). */
   recordEvent(sessionId: string, input: { source: SessionEventSource; kind: string; summary: string; operation?: string }): SessionEvent {

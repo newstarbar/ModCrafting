@@ -8,6 +8,7 @@ import {
   FabricRuntime, createRuntimePaths, ensureRuntimePaths, type ProjectWrapper
 } from '../../../packages/modcrafting-core/src/index.ts'
 import { startBrowserView, type BrowserAssets } from './browser-server.ts'
+import { runWorkbenchViewerStandby, spawnWorkbenchViewerStandby } from './workbench-viewer.ts'
 import { recordAgentEvent } from './session-events.ts'
 import { UI_MIME, uriOf, widgetHtml, type UiPreset } from './mcp-app/ui-resources.ts'
 import { runPlan } from './plan.ts'
@@ -23,7 +24,10 @@ declare const __PROJECT_WRAPPER__: ProjectWrapper
 declare const __OBSERVER__: BundledObserver | undefined
 declare const __BUILDER__: BundledBuilder | undefined
 
-const configuredData = process.env.MODCRAFTING_DATA ?? process.env.QODER_PLUGIN_DATA ?? process.env.PLUGIN_DATA ?? process.env.CODEX_PLUGIN_DATA
+const viewerStandbyMode = process.argv.includes('--workbench-viewer')
+const webViewerMode = process.argv.includes('--web-viewer')
+const viewerDataRootArgument = process.argv.find((value) => value.startsWith('--viewer-data-root='))?.slice('--viewer-data-root='.length)
+const configuredData = viewerDataRootArgument ?? process.env.MODCRAFTING_DATA ?? process.env.QODER_PLUGIN_DATA ?? process.env.PLUGIN_DATA ?? process.env.CODEX_PLUGIN_DATA
 if (configuredData !== undefined && (!configuredData.trim() || !path.isAbsolute(configuredData))) {
   throw new Error('INVALID_DATA_DIRECTORY: use an absolute writable MODCRAFTING_DATA / PLUGIN_DATA / CODEX_PLUGIN_DATA directory')
 }
@@ -41,6 +45,23 @@ try {
   const probe = path.join(paths.dataRoot, `.write-check-${process.pid}`)
   fs.writeFileSync(probe, '', { flag: 'wx' }); fs.unlinkSync(probe)
 } catch { throw new Error('INVALID_DATA_DIRECTORY: plugin data directory is not writable') }
+
+// The standby viewer runs without an MCP host and only takes over the workbench
+// port after its parent MCP process exits.
+if (viewerStandbyMode) {
+  const portValue = Number(process.argv.find((value) => value.startsWith('--viewer-port='))?.slice('--viewer-port='.length) ?? '')
+  const parentValue = Number(process.argv.find((value) => value.startsWith('--viewer-parent='))?.slice('--viewer-parent='.length) ?? '')
+  await runWorkbenchViewerStandby({
+    dataRoot,
+    port: portValue,
+    parentPid: parentValue,
+    runtimeFactory: () => new FabricRuntime({ paths, version: __PLUGIN_VERSION__ }),
+    startViewer: (viewerRuntime, viewerPort, viewerOptions) => startBrowserView(viewerRuntime, __WEB_ASSETS__, viewerPort, {
+      viewer: true, exactPort: true, viewerIdleMs: viewerOptions.viewerIdleMs
+    })
+  })
+  process.exit(0)
+}
 
 const runtime = new FabricRuntime({ paths, version: __PLUGIN_VERSION__, observer: __OBSERVER__, builder: __BUILDER__, scaffoldIncludesWrapper: true })
 
@@ -68,6 +89,20 @@ if (!toolsetsArg && fs.existsSync(path.join(process.cwd(), 'pack.json'))) reques
 const legacyToolsEnabled = process.argv.includes('--legacy-tools')
 
 const preferredPorts = Array.from({ length: 20 }, (_, index) => 19420 + index)
+// Manual fallback for viewing saved run artifacts without a live host MCP process.
+if (webViewerMode) {
+  const viewerRuntime = new FabricRuntime({ paths, version: __PLUGIN_VERSION__ })
+  const viewerPort = portArgument ? Number(portArgument.split('=')[1]) : 0
+  const viewer = await startBrowserView(viewerRuntime, __WEB_ASSETS__, viewerPort, {
+    viewer: true, exactPort: false, preferredPorts: portArgument ? undefined : preferredPorts
+  })
+  process.stderr.write(`ModCrafting viewer: ${viewer.url}\n`)
+  const stop = () => { void viewer.close().catch(() => {}) }
+  process.once('SIGINT', stop); process.once('SIGTERM', stop)
+  await viewer.closed
+  viewerRuntime.close()
+  process.exit(0)
+}
 const browser = browserEnabled
   ? await startBrowserView(
       runtime,
@@ -76,7 +111,11 @@ const browser = browserEnabled
       { embed: process.argv.includes('--web-embed'), bootstrapSession: webOnlyMode, cwd: process.cwd(), preferredPorts: portArgument ? undefined : preferredPorts }
     )
   : undefined
-if (browser) process.stderr.write(`ModCrafting browser: ${browser.url}\n`)
+if (browser) {
+  process.stderr.write(`ModCrafting browser: ${browser.url}\n`)
+  // Keep the same local URL usable as a read-only artifact viewer after the host MCP process exits.
+  spawnWorkbenchViewerStandby({ dataRoot, port: browser.port, parentPid: process.pid, entryScript: process.argv[1] })
+}
 
 function buildServer(): McpServer {
   ensureRuntimePaths(paths)

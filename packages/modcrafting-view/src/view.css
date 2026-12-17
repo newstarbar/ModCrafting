@@ -478,3 +478,7 @@ select{line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsi
 .editable-spec-list{display:grid;gap:8px;margin-top:8px}
 .editable-spec-list .row{gap:6px}
 .editable-spec-list input,.editable-spec-list select{margin:0;padding:6px 8px;font-size:12px}
+
+/* Offline read-only artifact viewer banner */
+.viewer-banner{border-color:#7a6a3a;background:#2f2a1b;color:#f0d98c}
+[data-theme="light"] .viewer-banner{background:#fef9e7;border-color:#e6d28a;color:#6b5310}

@@ -135,6 +135,10 @@ export function App() {
   currentTaskRef.current = currentTask
   const projectRef = useRef(project)
   projectRef.current = project
+  const viewer = Boolean(runtime.viewer)
+  const viewerRef = useRef(viewer)
+  viewerRef.current = viewer
+  const wasViewer = useRef(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -159,7 +163,7 @@ export function App() {
     const value = await state(); setRuntime(value); setConnection('工作台已连接')
     setInstanceId((current) => current && value.instances.some((row) => row.instanceId === current) ? current : value.instances.at(-1)?.instanceId || '')
     const session = value.sessions?.find((row) => row.sessionId === sessionId)
-    if (followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
+    if (!viewerRef.current && followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
       setActiveModule(session.recommendedModules[0])
     }
   }
@@ -177,7 +181,7 @@ export function App() {
         setConnection('工作台已连接')
         setFeedbackRevision((n) => n + 1)
         const session = value.sessions?.find((row) => row.sessionId === sessionId)
-        if (followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
+        if (!viewerRef.current && followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
           setActiveModule(session.recommendedModules[0])
         }
         setInstanceId((current) => current && value.instances.some((row) => row.instanceId === current) ? current : value.instances.at(-1)?.instanceId || '')
@@ -200,7 +204,7 @@ export function App() {
           const exists = list.some((row) => row.sessionId === updated.sessionId)
           return { ...prev, sessions: exists ? list.map((row) => row.sessionId === updated.sessionId ? updated : row) : [updated, ...list] }
         })
-        if (updated.sessionId === sessionId && followAgentRef.current && updated.recommendedModules[0] && isPanelId(updated.recommendedModules[0])) {
+        if (!viewerRef.current && updated.sessionId === sessionId && followAgentRef.current && updated.recommendedModules[0] && isPanelId(updated.recommendedModules[0])) {
           setActiveModule(updated.recommendedModules[0])
         }
       },
@@ -260,7 +264,7 @@ export function App() {
     const recommended = session?.recommendedModules[0]
     setActiveModule(session?.status === 'ended' ? 'reports' : (recommended && isPanelId(recommended) ? recommended : (hasExplicitInitialView && isPanelId(initialView) ? initialView : 'overview')))
     setFollowAgent(sessionStorage.getItem(`modcrafting-follow:${sessionId}`) !== 'false')
-    if (session?.projectPath && session.status !== 'ended') void loadProfile(session.projectPath)
+    if (session?.projectPath && session.status !== 'ended' && !viewerRef.current) void loadProfile(session.projectPath)
   }, [sessionId])
 
   // Auto-open ONLY the session's own bound project (or initialProject on initial boot).
@@ -278,7 +282,7 @@ export function App() {
 
   useEffect(() => {
     setGame(undefined); setSnapshot(undefined); setImage('')
-    if (!instanceId || currentTask?.status === 'ended') return
+    if (!instanceId || currentTask?.status === 'ended' || viewer) return
     let active = true, busy = false
     const poll = async () => {
       if (busy) return
@@ -291,7 +295,15 @@ export function App() {
     }
     void poll(); const timer = setInterval(poll, 2500)
     return () => { active = false; clearInterval(timer) }
-  }, [instanceId, sessionId, currentTask?.status])
+  }, [instanceId, sessionId, currentTask?.status, viewer])
+
+  // Offline viewer: land on the Reports gallery the first time takeover happens from a write-oriented panel.
+  useEffect(() => {
+    if (!viewer) { wasViewer.current = false; return }
+    if (wasViewer.current) return
+    wasViewer.current = true
+    if (!['reports', 'tests', 'activity', 'plan', 'overview'].includes(activeModule)) setActiveModule('reports')
+  }, [viewer, activeModule])
 
   async function run(name: string, work: () => Promise<void>) {
     setPending(name); setError(''); setNotice('')
@@ -378,7 +390,7 @@ export function App() {
   }
 
   const connected = connection === '工作台已连接'
-  const readOnly = currentTask?.status === 'ended'
+  const readOnly = currentTask?.status === 'ended' || viewer
   const disabled = Boolean(pending) || !connected || readOnly
   const workspaceKind = workspaceModeOverride ?? currentTask?.workspaceKind ?? 'mod'
   const revisions = runtime.revisions
@@ -709,6 +721,7 @@ export function App() {
   )
 
   const banners = <>
+    {viewer && <div role="status" className="message top-message viewer-banner">实时工作台已结束 · 离线回看（只读）：可查看本次运行的测试报告、截图、动态帧接触表与协作记录；重新打开任务会话即可继续创作。</div>}
     {error && <div role="alert" className="message error top-message">{error}<button type="button" onClick={() => setError('')}>收起</button></div>}
     {(pending || notice) && <div role="status" className="message top-message">{pending ? `${pending}…` : notice}</div>}
   </>

@@ -47,7 +47,7 @@ class AuditedTransport extends StdioClientTransport {
 }
 
 async function session(env, use, args = ['--import', pathToFileURL(guard).href, entry]) {
-  const transport = new AuditedTransport({ command: process.execPath, args, cwd: scope, env, stderr: 'pipe' })
+  const transport = new AuditedTransport({ command: process.execPath, args, cwd: scope, env: { ...env, MODCRAFTING_WORKBENCH_STANDBY: '0' }, stderr: 'pipe' })
   transport.stderr.on('data', (chunk) => { transport.diagnostics += chunk })
   const client = new Client({ name: 'modcrafting-protocol-smoke', version: '1.0.0' }, { versionNegotiation: { mode: 'legacy' } })
   client.onerror = () => {}
@@ -237,7 +237,7 @@ await session({ MODCRAFTING_DATA: path.join(scope, 'digest') }, async (client) =
 // `--web-only` prints a bootstrapped URL carrying sessionId & backendId
 {
   const { spawn } = await import('node:child_process')
-  const child = spawn(process.execPath, [entry, '--web-only'], { cwd: scope, env: { ...process.env, MODCRAFTING_DATA: path.join(scope, 'web-only') }, stdio: ['ignore', 'ignore', 'pipe'] })
+  const child = spawn(process.execPath, [entry, '--web-only'], { cwd: scope, env: { ...process.env, MODCRAFTING_DATA: path.join(scope, 'web-only'), MODCRAFTING_WORKBENCH_STANDBY: '0' }, stdio: ['ignore', 'ignore', 'pipe'] })
   const url = await bounded(new Promise((resolve, reject) => {
     let buffered = ''
     child.stderr.on('data', (chunk) => { buffered += chunk; const match = /ModCrafting browser: (\S+)/.exec(buffered); if (match) resolve(match[1]) })

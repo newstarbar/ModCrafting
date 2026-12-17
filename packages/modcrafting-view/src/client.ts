@@ -74,6 +74,8 @@ export interface BootstrapResult {
   backendId: string
   sessionId: string
   sessions: TaskSession[]
+  /** True when the backend is the read-only offline artifact viewer. */
+  viewer?: boolean
 }
 
 /** Re-handshake with a restarted MCP backend using the persisted local token. */
@@ -138,7 +140,7 @@ export async function uploadTextureSource(file: File): Promise<{ sourceToken: st
 }
 
 /** `/api/state` is still the Core snapshot; revisions are a browser-only addition. */
-export type BrowserState = CoreRuntimeState & { revisions?: WorkspaceRevisions }
+export type BrowserState = CoreRuntimeState & { revisions?: WorkspaceRevisions; viewer?: boolean }
 export const state = () => request<BrowserState>('/api/state')
 
 export function questBook(workspace: string, member?: string, locale?: string): Promise<QuestBookResponse> {
