@@ -12,9 +12,12 @@ export interface ProjectFsChange {
 
 const IGNORED_SEGMENTS = new Set(['.git', '.gradle', 'build', 'run', 'node_modules', '.idea', '.vscode', 'out', 'bin'])
 
-function shouldIgnore(relativePath: string): boolean {
+export function shouldIgnore(relativePath: string): boolean {
   const normalized = relativePath.replaceAll('\\', '/')
-  if (!normalized || normalized.endsWith('.tmp') || normalized.endsWith('.lock')) return true
+  if (!normalized || normalized === '.' || normalized.endsWith('.tmp') || normalized.endsWith('.lock')) return true
+  // Workbench-owned runtime state (sessions, captures, reports) lives under the project for
+  // project-bound sessions; watching it would echo our own writes into the collaboration feed.
+  if (normalized === '.modcrafting/runtime' || normalized.startsWith('.modcrafting/runtime/')) return true
   const segments = normalized.split('/')
   return segments.some((segment) => IGNORED_SEGMENTS.has(segment))
 }
@@ -58,9 +61,10 @@ export class ProjectWatcher {
     const attach = (target: string, recursive: boolean) => {
       try {
         const watcher = watch(target, { recursive, persistent: false }, (_eventType, filename) => {
-          const rel = filename
-            ? path.relative(root, path.join(target, String(filename)))
-            : path.relative(root, target) || '.'
+          // Without a filename the event cannot be attributed or filtered (Windows recursive
+          // watch emits null for some raw directory changes); reporting "." is pure noise.
+          if (!filename) return
+          const rel = path.relative(root, path.join(target, String(filename)))
           if (shouldIgnore(rel)) return
           this.schedule(key, root, rel.replaceAll('\\', '/'))
         })

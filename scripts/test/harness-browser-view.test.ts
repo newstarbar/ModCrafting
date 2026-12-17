@@ -9,6 +9,7 @@ import os from 'node:os'
 import { fixtureObserver } from './fixtures/observer.ts'
 import { FabricRuntime, createRuntimePaths, createPack, emptyWorkspaceDocument, writeWorkspace, encodePng, buildWorkspace, buildSpecSchema, FABRIC_TARGET, GAME_TEST_WORLD, DEFAULT_TEST_PROFILE, validateGameTestSpec, type GameTestSpec, type JobSnapshot } from '../../packages/modcrafting-core/src/index.ts'
 import { startBrowserView } from '../../plugins/modcrafting-fabric/src/browser-server.ts'
+import { shouldIgnore } from '../../plugins/modcrafting-fabric/src/project-watcher.ts'
 
 const assets = { html: '<!doctype html><title>fixture view</title>', js: '/* fixture */', css: 'body{color:white}' }
 async function fixture(t: { after: (work: () => Promise<void>) => void }) {
@@ -340,4 +341,18 @@ test('Browser replay lists saved builds and returns the op order with local text
   assert.equal((await f.call({ operation: 'build_replay', projectPath: f.project, buildId: 'missing' })).code, 'BUILD_NOT_FOUND')
   assert.equal((await f.call({ operation: 'build_replay', projectPath: f.project, buildId: '../escape' })).code, 'INVALID_ARGUMENT')
   assert.equal((await f.call({ operation: 'builds', projectPath: path.join(f.root, 'missing') })).code, 'PROJECT_UNAVAILABLE')
+})
+
+test('Project watcher ignores workbench-owned runtime state but still watches plan and project files', () => {
+  for (const ignored of [
+    '.modcrafting/runtime/sessions/abc.json',
+    '.modcrafting\\runtime\\sessions\\abc.events.json',
+    '.modcrafting/runtime/reports/abc.json',
+    '.modcrafting/runtime/workbench-state.json',
+    '.',
+    ''
+  ]) assert.equal(shouldIgnore(ignored), true, `runtime path must be ignored: ${ignored}`)
+  for (const watched of ['.modcrafting/plan.md', '.modcrafting/plan-meta.json', 'src/main/java/Example.java', 'gradle.properties']) {
+    assert.equal(shouldIgnore(watched), false, `project file must stay watched: ${watched}`)
+  }
 })

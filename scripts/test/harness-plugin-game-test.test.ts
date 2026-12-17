@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { spawn } from 'node:child_process'
-import { executeGameTest, evaluateGameAssertion, validateGameTestSpec, GAME_TEST_WORLD, JobManager, type GameTestSpec, type GameAssertion, type GameTestAdapter } from '../../packages/modcrafting-core/src/index.ts'
+import { executeGameTest, evaluateGameAssertion, gameTestTemplate, validateGameTestSpec, GAME_TEST_WORLD, JobManager, type GameTestSpec, type GameAssertion, type GameTestAdapter } from '../../packages/modcrafting-core/src/index.ts'
 
 const spec = (assertion: GameAssertion = { type: 'inventory_contains', itemId: 'minecraft:stone' }): GameTestSpec => ({ version: 2, id: 'fixture', featureType: 'new_item', subject: {}, setup: [], actions: [{ type: 'wait', ms: 0 }], assertions: [assertion], cleanup: [{ type: 'command', command: 'fixture-cleanup' }] })
 const snapshot = (extra: Record<string, unknown> = {}) => ({ ok: true, worldName: GAME_TEST_WORLD, requestId: 'fixture', observedAt: 100, inventory: { ok: true, hotbar: [], main: [{ id: 'minecraft:stone', count: 2 }], armor: [], offhand: [] }, blocks: [{ x: 1, y: 100, z: 2, blockId: 'minecraft:stone' }], entities: [{ type: 'minecraft:pig', name: 'Fixture Pig', team: 'fixture_team', tags: ['fixture'], health: 20, maxHealth: 20, attackDamage: 2, movementSpeed: 0.25 }], player: { health: 20 }, ...extra })
@@ -225,4 +225,12 @@ test('Live job status is JSON-safe and stop terminates its owned Windows process
     if (child.exitCode === null && child.signalCode === null) child.kill()
     if (descendant) { try { process.kill(descendant) } catch {} }
   }
+})
+test('Game test templates do not clear an already-empty inventory in setup (live /clear throws on zero removed)', async () => {
+  for (const type of ['new_item', 'new_recipe', 'new_block', 'entity_behavior', 'hud_gui', 'player_interaction'] as const) {
+    const template = gameTestTemplate(type)
+    assert.equal(template.setup.some((action) => action.type === 'command' && /^clear(?:\s|$)/.test(action.command)), false, `${type} setup must not run clear`)
+  }
+  const item = gameTestTemplate('new_item')
+  assert.ok(item.cleanup.some((action) => action.type === 'command' && action.command === 'clear @s'), 'new_item still cleans up the item it gave')
 })

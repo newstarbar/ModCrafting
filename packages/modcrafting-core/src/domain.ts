@@ -112,7 +112,10 @@ export function gameTestTemplate(featureType: GameFeatureType = 'new_item'): Gam
         id: 'verify_new_item',
         featureType: 'new_item',
         subject: { id: 'minecraft:diamond' },
-        setup: [{ type: 'command', command: 'clear @s', label: '清空测试背包' }],
+        // No setup `clear @s`: /clear throws when the creative inventory is already empty,
+        // which would fail every fresh live test with CLEANUP_FAILED. Cleanup still clears
+        // the item this scenario gives.
+        setup: [],
         actions: [
           { type: 'command', command: 'give @s minecraft:diamond 1', label: '发放目标物品' },
           { type: 'wait', ms: 200, label: '等待背包同步' }
@@ -140,7 +143,7 @@ export function gameTestTemplate(featureType: GameFeatureType = 'new_item'): Gam
         id: 'verify_recipe_unlock',
         featureType: 'new_recipe',
         subject: { id: 'minecraft:stick' },
-        setup: [{ type: 'command', command: 'clear @s', label: '清空测试背包' }],
+        setup: [],
         actions: [
           { type: 'command', command: 'recipe give @s *', label: '解锁全部配方' },
           { type: 'command', command: 'give @s minecraft:oak_planks 2', label: '发放合成材料' },

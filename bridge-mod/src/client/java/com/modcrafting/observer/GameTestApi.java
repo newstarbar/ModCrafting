@@ -97,8 +97,33 @@ public final class GameTestApi {
         MinecraftServer server = client.getServer();
         ServerPlayerEntity player = server.getPlayerManager().getPlayer(client.player.getUuid());
         if (player == null) return error("PLAYER_NOT_READY", "服务端玩家尚未就绪");
-        CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
         String finalCommand = normalized;
+        String rootLiteral = finalCommand.split("\\s+", 2)[0];
+        boolean knownServerCommand = server.getCommandManager().getDispatcher().getRoot().getChild(rootLiteral) != null;
+        if (!knownServerCommand && client.getNetworkHandler() != null) {
+            // BridgeHttpServer already runs routePost() on the Minecraft client Render thread;
+            // invoke sendChatCommand synchronously (triggers Fabric ClientCommandManager) to avoid self-deadlock.
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("requestId", "cmd_" + System.nanoTime());
+            out.put("command", finalCommand);
+            try {
+                client.getNetworkHandler().sendChatCommand(finalCommand);
+                out.put("ok", true);
+                out.put("accepted", true);
+                out.put("executed", true);
+                out.put("side", "client");
+                out.put("result", 1);
+                AiActivity.record("命令 " + normalized);
+            } catch (Exception error) {
+                out.put("ok", false);
+                out.put("accepted", true);
+                out.put("executed", false);
+                out.put("code", "COMMAND_FAILED");
+                out.put("error", error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
+            }
+            return out;
+        }
+        CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
         server.execute(() -> {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("requestId", "cmd_" + System.nanoTime());
@@ -109,6 +134,7 @@ public final class GameTestApi {
                 out.put("ok", true);
                 out.put("accepted", true);
                 out.put("executed", true);
+                out.put("side", "server");
                 out.put("result", result);
             } catch (Exception error) {
                 out.put("ok", false);
