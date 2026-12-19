@@ -10,12 +10,13 @@ import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { ensureHeadlessHarness, evaluateHeadlessBatchReport, evaluateHeadlessReport, HeadlessError, headlessIneligibility, headlessReportPath, writeHeadlessBatchPlan, writeHeadlessPlan } from './headless.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { adoptStudioStructure, assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioProjectSync, type StudioResult } from './building-studio.ts'
-import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, RealtimeEvent, SessionEvent, SessionEventSource, UserFeedbackItem, UserFeedbackKind, WorkspaceMemberState, TaskSession } from './contracts.ts'
+import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, RealtimeEvent, SessionEvent, SessionEventSource, SourceChange, SourceChangeStatus, SourceJourneyState, SourceLook, SourceSpotRef, UserFeedbackItem, UserFeedbackKind, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { parseBuildDiagnostics } from './api-intel/diagnostics-parser.ts'
 import { detectProjectMapping } from './project-index.ts'
 import { collectCompiledClasses, hotswapViaJdwp, pickLoopbackPort, writeJdwpInitScript } from './hotswap.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
+import { sourceStatus } from './source/read.ts'
 import { loadWorkspace, memberAbsPath, pathKey, samePath } from './workspace.ts'
 import { PRIMARY_MEMBER_ID, type Workspace, type WorkspaceKind } from './workspace-model.ts'
 
@@ -271,6 +272,7 @@ export class FabricRuntime {
   private sessionEvents = new Map<string, SessionEvent[]>()
   private listeners = new Set<(event: RealtimeEvent) => void>()
   private buildQueues = new Map<string, Promise<void>>()
+  private sourcePrepareJobs = new Map<string, string>()
   // Headless GameTest runs share fixed plan/report files per project, so only
   // one may run there at a time.
   private headlessProjects = new Set<string>()
@@ -587,6 +589,91 @@ export class FabricRuntime {
       return { ok: ready && assets.every(asset => asset.ok), assets, dataRoot: scoped.dataRoot, localAssets }
     } finally { if (this.preparations.get(key) === work) this.preparations.delete(key) }
   }
+  /**
+   * Prepare decompiled Minecraft sources locally through Loom's own genSources
+   * task. This is always explicit (button or tool action): it may download and
+   * decompile for several minutes and never runs as a side effect of opening a
+   * page. Only Fabric projects have an automatic task; other loaders reuse
+   * sources already present in their caches.
+   */
+  async startSourcePrepare(projectPath: string, requestedSessionId?: string): Promise<{ ok: true; jobId?: string; alreadyReady?: boolean; alreadyRunning?: boolean; message: string }> {
+    const root = resolveProjectPath(projectPath)
+    const sessionId = this.sessionId(requestedSessionId)
+    this.bindProjectPath(sessionId, root)
+    const project = inspectFabricProject(root)
+    if (!project.valid) throw new CoreError('PROJECT_UNAVAILABLE', '当前目录不是可识别的模组工程，无法准备源码。')
+    if (project.loader !== 'fabric') throw new CoreError('SOURCE_PREPARE_UNSUPPORTED', '首版只支持为 Fabric 工程自动准备源码；其他加载器会直接使用本机缓存里已有的源码包。')
+    if (!project.wrapperPath) throw new CoreError('ENVIRONMENT_UNAVAILABLE', '工程缺少 Gradle Wrapper，无法运行 genSources。')
+    const cacheRoot = (await this.environmentStatus(root)).storage?.gradleUserHome
+    const before = sourceStatus(root, { cacheRoot })
+    if (before.ready) return { ok: true, alreadyReady: true, message: '本机已经有这个工程的源码包，不需要重新准备。' }
+    const previous = this.sourcePrepareJobs.get(sessionId)
+    if (previous) {
+      try {
+        const live = this.jobs.status(previous, sessionId)
+        if ('status' in live && live.status === 'running') return { ok: true, jobId: previous, alreadyRunning: true, message: '源码已经在这个会话里准备中，请继续等待同一个作业。' }
+      } catch { /* start a fresh job */ }
+    }
+    this.toolchainProvider.preflight?.(root)
+    const key = process.platform === 'win32' ? root.toLowerCase() : root
+    const jobId = this.jobs.start('source_prepare', async (job) => {
+      const previousQueue = this.buildQueues.get(key) || Promise.resolve()
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const queued = previousQueue.catch(() => {}).then(() => held)
+      this.buildQueues.set(key, queued)
+      await previousQueue.catch(() => {})
+      let releaseProject: (() => void) | undefined
+      try {
+        if (job.cancelled()) return { ok: false, code: 'CANCELLED' }
+        const leaseFile = path.join(this.paths.dataRoot, 'project-leases', `${createHash('sha256').update(key).digest('hex')}.build.lock`)
+        while (!releaseProject && !job.cancelled()) {
+          try { releaseProject = acquireFileLease(leaseFile, { projectPath: root, sessionId, operation: 'source_prepare' }, 'PROJECT_BUSY', '另一个 ModCrafting 后端正在使用这个工程，源码准备已排队。') }
+          catch (cause) { if (!(cause instanceof CoreError) || cause.code !== 'PROJECT_BUSY') throw cause; await delay(500) }
+        }
+        if (job.cancelled()) return { ok: false, code: 'CANCELLED' }
+        const child = await this.toolchainProvider.startGradle(root, 'genSources', {
+          onLog: (_, line) => {
+            job.output.push(line)
+            this.emit({ type: 'job_log', sessionId, jobId: job.id, stream: 'gradle', chunk: line })
+          }
+        })
+        job.setChild(child)
+        const code = await waitForChild(child)
+        const after = sourceStatus(root, { cacheRoot: (await this.environmentStatus(root)).storage?.gradleUserHome ?? cacheRoot })
+        if (job.cancelled()) return { ok: false, exitCode: code, code: 'CANCELLED', sourceReady: after.ready }
+        if (code !== 0) {
+          const tail = job.output.slice(-12).join('\n')
+          const friendly = /UnknownHost|Could not resolve|timed out|ConnectException/i.test(tail)
+            ? '下载或解析源码所需文件时网络没有连通。检查网络或代理后重试，不需要删除工程。'
+            : /Unsupported class file|OutOfMemory|Could not find Java|JAVA_HOME/i.test(tail)
+              ? '源码反编译没有完成，通常是 JDK 版本或内存不足。确认工程使用 JDK 21 后重试。'
+              : `源码准备没有完成（genSources 退出码 ${code}）。可以查看日志后重试，导览故事仍然可以正常阅读。`
+          throw Object.assign(new CoreError('SOURCE_PREPARE_FAILED', friendly), { result: { ok: false, exitCode: code, sourceReady: after.ready, code: 'SOURCE_PREPARE_FAILED' } })
+        }
+        if (!after.ready) throw Object.assign(new CoreError('SOURCE_PREPARE_EMPTY', 'genSources 已结束，但本机缓存里仍没找到源码包。可以稍后重试或检查 Gradle 缓存位置。'), { result: { ok: false, exitCode: code, sourceReady: false, code: 'SOURCE_PREPARE_EMPTY' } })
+        return { ok: true, exitCode: code, sourceReady: true, sources: after.sourceJars.map((row) => row.label) }
+      } finally {
+        releaseProject?.(); release(); if (this.buildQueues.get(key) === queued) this.buildQueues.delete(key)
+        if (this.sourcePrepareJobs.get(sessionId) === job.id) this.sourcePrepareJobs.delete(sessionId)
+        this.syncSession(sessionId)
+        setTimeout(() => {
+          try {
+            this.syncSession(sessionId)
+            const snap = this.jobs.status(job.id, sessionId)
+            if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+          } catch { /* session ended */ }
+        }, 0).unref()
+      }
+    }, sessionId)
+    this.sourcePrepareJobs.set(sessionId, jobId)
+    try {
+      const snap = this.jobs.status(jobId, sessionId)
+      if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+    } catch { /* ignore */ }
+    return { ok: true, jobId, message: '已开始准备源码。首次可能需要几分钟；完成后页面会自动可用，生成物只留在本机缓存。' }
+  }
+
   startBuild(projectPath: string, task = 'build', requestedSessionId?: string) {
     if (!/^[A-Za-z][A-Za-z0-9:.-]*$/.test(task)) throw new CoreError('INVALID_ARGUMENT', 'Invalid Gradle task')
     const root = resolveProjectPath(projectPath)
@@ -1647,6 +1734,129 @@ export class FabricRuntime {
     }
   }
 
+  /**
+   * Read the source-lens state. The browser calls this for the selected session
+   * and the offline viewer calls it without taking a lease.
+   */
+  readSourceJourney(sessionId: string): SourceJourneyState {
+    this.sessions.read(sessionId)
+    return this.sessions.readSourceJourney(sessionId)
+  }
+
+  /**
+   * Record an exact (`tool`) or coarse (`api`) look. Repeated identical looks
+   * refresh the newest entry instead of filling the trail with duplicates.
+   */
+  recordSourceLook(sessionId: string, input: { via: 'tool' | 'api'; target: SourceSpotRef; reason?: string }): SourceJourneyState {
+    const id = this.sessionId(sessionId)
+    const state = this.sessions.readSourceJourney(id)
+    const target = cleanSourceSpot(input.target)
+    const reason = cleanSourceText(input.reason, 400)
+    const look: SourceLook = { id: randomUUID(), at: new Date().toISOString(), via: input.via, target, ...(reason ? { reason } : {}) }
+    const last = state.looks.at(-1)
+    if (last && last.via === look.via && sourceSpotKey(last.target) === sourceSpotKey(look.target) && last.reason === look.reason) {
+      state.looks[state.looks.length - 1] = look
+    } else {
+      state.looks.push(look)
+      if (state.looks.length > 160) state.looks = state.looks.slice(-160)
+    }
+    return this.commitSourceJourney(id, state)
+  }
+
+  createSourceChange(sessionId: string, input: {
+    title: string
+    current: string
+    desired: string
+    target?: SourceSpotRef
+    modFiles?: string[]
+    status?: SourceChangeStatus
+    verificationJobId?: string
+  }): { journey: SourceJourneyState; change: SourceChange } {
+    const id = this.sessionId(sessionId)
+    const state = this.sessions.readSourceJourney(id)
+    const now = new Date().toISOString()
+    const change: SourceChange = {
+      id: `chg_${randomUUID()}`,
+      createdAt: now,
+      updatedAt: now,
+      title: requiredSourceText(input.title, 160, '标题'),
+      current: requiredSourceText(input.current, 600, '现状'),
+      desired: requiredSourceText(input.desired, 600, '目标'),
+      ...(input.target ? { target: cleanSourceSpot(input.target) } : {}),
+      modFiles: cleanModFiles(input.modFiles),
+      status: cleanChangeStatus(input.status, 'planned'),
+      ...(input.verificationJobId ? { verificationJobId: cleanSourceText(input.verificationJobId, 120) } : {}),
+      observedFiles: []
+    }
+    state.changes.push(change)
+    if (state.changes.length > 40) state.changes = state.changes.slice(-40)
+    return { journey: this.commitSourceJourney(id, state), change: structuredClone(change) }
+  }
+
+  updateSourceChange(sessionId: string, changeId: string, patch: {
+    title?: string
+    current?: string
+    desired?: string
+    target?: SourceSpotRef
+    modFiles?: string[]
+    status?: SourceChangeStatus
+    verificationJobId?: string | null
+  }): { journey: SourceJourneyState; change: SourceChange } {
+    const id = this.sessionId(sessionId)
+    const state = this.sessions.readSourceJourney(id)
+    const change = state.changes.find((row) => row.id === changeId)
+    if (!change) throw new CoreError('SOURCE_CHANGE_NOT_FOUND', '找不到这张改动卡；请先用 action="change" 创建，再更新它。')
+    if (patch.title !== undefined) change.title = requiredSourceText(patch.title, 160, '标题')
+    if (patch.current !== undefined) change.current = requiredSourceText(patch.current, 600, '现状')
+    if (patch.desired !== undefined) change.desired = requiredSourceText(patch.desired, 600, '目标')
+    if (patch.target !== undefined) change.target = cleanSourceSpot(patch.target)
+    if (patch.modFiles !== undefined) {
+      change.modFiles = cleanModFiles(patch.modFiles)
+      change.observedFiles = change.observedFiles.filter((file) => change.modFiles.includes(file.path))
+    }
+    if (patch.status !== undefined) change.status = cleanChangeStatus(patch.status, change.status)
+    if (patch.verificationJobId !== undefined) {
+      if (patch.verificationJobId === null || patch.verificationJobId === '') delete change.verificationJobId
+      else change.verificationJobId = requiredSourceText(patch.verificationJobId, 120, '验证作业')
+    }
+    change.updatedAt = new Date().toISOString()
+    return { journey: this.commitSourceJourney(id, state), change: structuredClone(change) }
+  }
+
+  /**
+   * The project watcher calls this after files change. Matching a listed mod
+   * file is an observed fact and is kept separate from the Agent's own status.
+   */
+  recordSourceFileEvidence(sessionId: string, paths: readonly string[]): SourceJourneyState | undefined {
+    try { this.sessions.assertOwned(sessionId) } catch { return undefined }
+    const session = this.sessions.read(sessionId)
+    if (session.status === 'ended') return undefined
+    const state = this.sessions.readSourceJourney(sessionId)
+    const normalPaths = paths.map((value) => value.replaceAll('\\', '/').replace(/^\.\//, '')).filter((value) => value && !value.split('/').includes('..') && value.toLowerCase().endsWith('.java'))
+    if (normalPaths.length === 0 || state.changes.length === 0) return undefined
+    const now = new Date().toISOString()
+    let changed = false
+    for (const change of state.changes) {
+      for (const file of change.modFiles) {
+        if (!normalPaths.includes(file)) continue
+        const observed = change.observedFiles.find((row) => row.path === file)
+        if (observed) observed.at = now
+        else change.observedFiles.push({ path: file, at: now })
+        changed = true
+      }
+    }
+    return changed ? this.commitSourceJourney(sessionId, state) : undefined
+  }
+
+  private commitSourceJourney(sessionId: string, state: SourceJourneyState): SourceJourneyState {
+    state.revision += 1
+    state.updatedAt = new Date().toISOString()
+    this.sessions.writeSourceJourney(sessionId, state)
+    const snapshot = structuredClone(state)
+    this.emit({ type: 'source_updated', sessionId, journey: snapshot })
+    return snapshot
+  }
+
   /** Append one event to a session's collaboration feed. Persisted on disk (newest 200 kept). */
   recordEvent(sessionId: string, input: { source: SessionEventSource; kind: string; summary: string; operation?: string }): SessionEvent {
     this.sessions.read(sessionId)
@@ -1878,6 +2088,72 @@ export class FabricRuntime {
     const report = { verdict: 'INCONCLUSIVE' as const, code, reason, scenarioId: spec.id, version: this.version, evidenceSource: 'Observer V2 /v2/snapshot', supportedAssertions: SUPPORTED_GAME_ASSERTIONS, evidence: [], snapshots: [], cleanup, preparation: blocked }
     return { ...report, acceptance: { reportVersion: 1, producer: 'core', execution: 'live', scenarioId: spec.id, engineVersion: this.version, minecraftVersion, evidenceSource: report.evidenceSource, verdict: report.verdict, legacyVerdict: report.verdict, code, reason, evidence: [], snapshots: [], cleanup: { status: 'skipped', completed: 0 } } }
   }
+}
+
+function cleanSourceText(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed ? trimmed.slice(0, max) : undefined
+}
+function requiredSourceText(value: unknown, max: number, label: string): string {
+  const cleaned = cleanSourceText(value, max)
+  if (!cleaned) throw new CoreError('INVALID_ARGUMENT', `源码改动卡缺少${label}。`)
+  return cleaned
+}
+function cleanChangeStatus(value: unknown, fallback: SourceChangeStatus): SourceChangeStatus {
+  if (value === undefined) return fallback
+  if (value === 'planned' || value === 'editing' || value === 'verifying' || value === 'done' || value === 'blocked') return value
+  throw new CoreError('INVALID_ARGUMENT', '改动进度只能是 planned、editing、verifying、done 或 blocked。')
+}
+function safeModJavaPath(value: string): string | undefined {
+  const normal = value.trim().replaceAll('\\', '/').replace(/^\.\//, '')
+  if (!normal || normal.includes('\0') || normal.includes('\\') || normal.startsWith('/') || /^[A-Za-z]:/.test(normal)) return undefined
+  if (normal.split('/').some((part) => part === '..' || part === '' || part === '.')) return undefined
+  if (!/^[^*?<>|"':]+\.java$/i.test(normal)) return undefined
+  return normal
+}
+function cleanModFiles(value: unknown): string[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new CoreError('INVALID_ARGUMENT', 'modFiles 必须是工程内 Java 文件的相对路径数组。')
+  const files: string[] = []
+  for (const item of value.slice(0, 20)) {
+    if (typeof item !== 'string') throw new CoreError('INVALID_ARGUMENT', 'modFiles 里只能是相对路径字符串。')
+    const normal = safeModJavaPath(item)
+    if (!normal) throw new CoreError('INVALID_ARGUMENT', `modFiles 只能使用工程内 Java 文件的相对路径，收到：${item.slice(0, 120)}`)
+    if (!files.includes(normal)) files.push(normal)
+  }
+  return files
+}
+function cleanSourceSpot(input: SourceSpotRef): SourceSpotRef {
+  if (!input || typeof input !== 'object' || (input.kind !== 'vanilla' && input.kind !== 'mod' && input.kind !== 'concept')) {
+    throw new CoreError('INVALID_ARGUMENT', '源码位置必须是 vanilla、mod 或 concept。')
+  }
+  const target: SourceSpotRef = { kind: input.kind }
+  const journeyId = cleanSourceText(input.journeyId, 80)
+  const stationId = cleanSourceText(input.stationId, 80)
+  const label = cleanSourceText(input.label, 160)
+  const className = cleanSourceText(input.className, 300)
+  const member = cleanSourceText(input.member, 160)
+  const relativePath = typeof input.path === 'string' ? safeModJavaPath(input.path) : undefined
+  if (input.path !== undefined && !relativePath) throw new CoreError('INVALID_ARGUMENT', '源码位置里的模组文件必须是工程内 Java 文件的相对路径。')
+  if (journeyId) target.journeyId = journeyId
+  if (stationId) target.stationId = stationId
+  if (label) target.label = label
+  if (className) target.className = className
+  if (input.mapping === 'mojmap' || input.mapping === 'yarn' || input.mapping === 'unknown') target.mapping = input.mapping
+  if (member) target.member = member
+  if (input.memberKind === 'method' || input.memberKind === 'constructor') target.memberKind = input.memberKind
+  if (Number.isInteger(input.occurrence) && (input.occurrence as number) > 0) target.occurrence = Math.min(50, input.occurrence as number)
+  if (relativePath) target.path = relativePath
+  if (Number.isInteger(input.lineStart) && (input.lineStart as number) > 0) target.lineStart = input.lineStart as number
+  if (Number.isInteger(input.lineEnd) && (input.lineEnd as number) > 0) target.lineEnd = Math.max(target.lineStart ?? 1, input.lineEnd as number)
+  if (target.kind === 'vanilla' && !target.className) throw new CoreError('INVALID_ARGUMENT', '原版源码位置缺少 className。')
+  if (target.kind === 'mod' && !target.path) throw new CoreError('INVALID_ARGUMENT', '模组源码位置缺少工程内相对路径。')
+  if (target.kind === 'concept' && (!target.journeyId || !target.stationId)) throw new CoreError('INVALID_ARGUMENT', '概念位置缺少 journeyId 和 stationId。')
+  return target
+}
+function sourceSpotKey(target: SourceSpotRef): string {
+  return JSON.stringify([target.kind, target.journeyId, target.stationId, target.className, target.member, target.memberKind, target.occurrence, target.path, target.lineStart, target.lineEnd])
 }
 
 function delay(ms: number) { return new Promise((resolve) => setTimeout(resolve, ms)) }

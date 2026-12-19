@@ -14,7 +14,10 @@ import {
   transformAction, transformActionRequestSchema, workspaceRevisions, buildWorkspace,
   scanModProject, listNativeTextures, readNativeTexture, saveNativeTexture, listNativeSounds,
   listNativeModels, resolveNativeModel, saveNativeModelJson, readBlockstateJson,
-  readNativeLang, saveNativeLang, readPlanWorkspace, savePlanDocument, updatePlanMeta
+  readNativeLang, saveNativeLang, readPlanWorkspace, savePlanDocument, updatePlanMeta,
+  SOURCE_JOURNEYS, sourceJourneySummary, sourceStatus, searchSource,
+  readGuideStation, readStationSource, readVanillaSource, readModSource,
+  loadSourceAtlas, atlasNodeDetail, searchAtlas, atlasLive
 } from '../../../packages/modcrafting-core/src/index.ts'
 import { guiWorkspace, guiRequestSchema } from '../../../packages/modcrafting-core/src/gui-workspace.ts'
 import { readBuildForReplay } from '../../../packages/modcrafting-core/src/build-workspace.ts'
@@ -98,7 +101,38 @@ const actionSchema = z.discriminatedUnion('operation', [
   /** Saved builds for the replay panel; the path is always the session project. */
   z.object({ operation: z.literal('builds'), projectPath }).strict(),
   /** One saved build's blocks in replay order, plus its op labels. */
-  z.object({ operation: z.literal('build_replay'), projectPath, buildId: z.string().regex(/^[a-z0-9_]{1,64}$/) }).strict()
+  z.object({ operation: z.literal('build_replay'), projectPath, buildId: z.string().regex(/^[a-z0-9_]{1,64}$/) }).strict(),
+  /** Source journey: read-only browsing, guided stations and explicit local source preparation. */
+  z.object({ operation: z.literal('source_overview'), projectPath: projectPath.optional() }).strict(),
+  z.object({ operation: z.literal('source_station'), projectPath: projectPath.optional(), journeyId: z.string().min(1).max(80), stationId: z.string().min(1).max(80) }).strict(),
+  z.object({
+    operation: z.literal('source_read'),
+    projectPath: projectPath.optional(),
+    kind: z.enum(['vanilla', 'mod']),
+    className: z.string().min(1).max(300).optional(),
+    member: z.string().min(1).max(160).optional(),
+    memberKind: z.enum(['method', 'constructor']).optional(),
+    occurrence: z.number().int().min(1).max(50).optional(),
+    path: z.string().min(1).max(400).optional(),
+    lineStart: z.number().int().min(1).optional(),
+    lineEnd: z.number().int().min(1).optional()
+  }).strict(),
+  z.object({ operation: z.literal('source_search'), projectPath: projectPath.optional(), query: z.string().min(1).max(160) }).strict(),
+  z.object({ operation: z.literal('source_prepare'), projectPath: projectPath.optional() }).strict(),
+  z.object({ operation: z.literal('source_job'), jobId: z.string().min(1).max(160) }).strict(),
+  /** Source atlas: nested cards for the whole game, read-only. */
+  z.object({ operation: z.literal('atlas_overview'), projectPath: projectPath.optional() }).strict(),
+  z.object({
+    operation: z.literal('atlas_node'),
+    projectPath: projectPath.optional(),
+    nodeId: z.string().min(1).max(80),
+    offset: z.number().int().min(0).optional(),
+    limit: z.number().int().min(1).max(600).optional()
+  }).strict(),
+  z.object({ operation: z.literal('atlas_search'), projectPath: projectPath.optional(), query: z.string().min(1).max(120) }).strict(),
+  /** Just the card and its relations: what hovering a card needs, without its children. */
+  z.object({ operation: z.literal('atlas_relations'), projectPath: projectPath.optional(), nodeId: z.string().min(1).max(80) }).strict(),
+  z.object({ operation: z.literal('atlas_live'), projectPath: projectPath.optional() }).strict()
 ])
 export type BrowserAction = z.input<typeof actionSchema>
 export type BrowserAssets = { html: string; js: string; css: string }
@@ -112,9 +146,12 @@ const VIEWER_READONLY_ACTIONS = new Set<string>([
   'select_session', 'profile_read', 'template', 'project', 'scan', 'validate', 'plan_read',
   'native_textures', 'native_texture_read', 'native_sounds', 'native_models', 'native_model_read',
   'native_blockstate_read', 'native_lang_read', 'feedback_list', 'reports_catalog', 'report_file',
-  'environment', 'builds', 'build_replay'
+  'environment', 'builds', 'build_replay',
+  'source_overview', 'source_station', 'source_read', 'source_search', 'source_job',
+  'atlas_overview', 'atlas_node', 'atlas_search', 'atlas_relations', 'atlas_live'
 ])
 const VIEWER_READONLY_ERROR = '实时工作台已结束，当前为离线回看模式，只能查看运行产物。'
+
 export interface BrowserViewHandle {
   url: string
   origin: string
@@ -332,6 +369,9 @@ function collectMediaShots(dir: string, source: 'docs' | 'runtime', out: Array<{
 }
 
 /** Loopback visual workbench server sharing the MCP FabricRuntime owner. */
+/** Gradle home lookups are slow enough to be worth remembering per runtime and project. */
+const gradleHomeCache = new WeakMap<object, Map<string, { at: number; home?: string }>>()
+
 export async function startBrowserView(
   runtime: FabricRuntime,
   assets: BrowserAssets,
@@ -370,9 +410,41 @@ export async function startBrowserView(
     return delivered
   }
 
+  /**
+   * Which `Host` header may open the workbench.
+   *
+   * The default is the address the server printed, so a DNS-rebinding attempt
+   * (a page on another origin resolving to 127.0.0.1) is refused. `localhost`
+   * is the same loopback address under another name, so a local preview that
+   * reaches the workbench through `localhost` may be allowed explicitly with
+   * `MODCRAFTING_WORKBENCH_ALLOW_LOCALHOST=1`. That switch never widens the
+   * boundary past the loopback interface.
+   */
+  const allowLocalhost = process.env.MODCRAFTING_WORKBENCH_ALLOW_LOCALHOST === '1'
+  const localHostAllowed = (host: string | undefined): boolean => {
+    if (!host) return false
+    const own = origin.slice('http://'.length)
+    if (host === own) return true
+    if (!allowLocalhost) return false
+    const port = own.split(':')[1]
+    return host === `localhost:${port}` || host === 'localhost'
+  }
+  const originAllowed = (value: string | undefined): boolean => {
+    if (!value) return true
+    if (value === origin) return true
+    if (!allowLocalhost) return false
+    const port = origin.slice('http://'.length).split(':')[1]
+    return value === `http://localhost:${port}` || value === 'http://localhost'
+  }
+
   const lastWatchEventAt = new Map<string, number>()
   const watcher = new ProjectWatcher((change) => {
     const sessions = runtime.listSessions()
+    for (const session of sessions) {
+      if (session.status === 'ended') continue
+      if (!sameDir(session.projectPath, change.root) && !sameDir(session.workspacePath, change.root)) continue
+      try { runtime.recordSourceFileEvidence(session.sessionId, change.paths) } catch { /* evidence is best-effort */ }
+    }
     for (const client of sseClients) {
       const session = sessions.find((row) => row.sessionId === client.sessionId)
       if (!session) continue
@@ -438,10 +510,9 @@ export async function startBrowserView(
     // When `--web-embed` is active, embedded webviews load `/` with `Sec-Fetch-Site: cross-site`;
     // allow that ONLY on the unauthenticated static shell while keeping `/api/*` strictly locked.
     const crossSiteBlocked = request.headers['sec-fetch-site'] === 'cross-site' && !(options.embed && isPublicStatic)
-    if (request.headers.host !== origin.slice('http://'.length) || (request.headers.origin && request.headers.origin !== origin) || crossSiteBlocked) {
+    if (!localHostAllowed(request.headers.host) || !originAllowed(request.headers.origin) || crossSiteBlocked) {
       json(403, { ok: false, code: 'ORIGIN_FORBIDDEN', error: 'Use the local browser URL' }); return
-    }
-    if (isPublicStatic) {
+    }    if (isPublicStatic) {
       const [type, contents] = publicAssets[url.pathname]; response.writeHead(200, { 'content-type': type }); response.end(contents); return
     }
 
@@ -638,6 +709,55 @@ export async function startBrowserView(
       if (viewer && !VIEWER_READONLY_ACTIONS.has(action.operation)) {
         throw new CoreError('VIEWER_READONLY', VIEWER_READONLY_ERROR)
       }
+      /**
+       * Source pages may inspect only the selected session's bound project or a
+       * path inside its workspace (a modpack's member projects). A caller with
+       * the local token cannot point source reads at an unrelated directory.
+       */
+      const isWithin = (root: string, candidate: string): boolean => {
+        const relative = path.relative(path.resolve(root), path.resolve(candidate))
+        return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+      }
+      const sourceProject = (requested?: string): string => {
+        const session = runtime.readSession(sessionId)
+        const roots = [session.projectPath, session.workspacePath].filter((value): value is string => Boolean(value))
+        if (requested) {
+          const resolved = resolveProjectPath(requested)
+          if (!roots.some((root) => isWithin(root, resolved))) {
+            throw new CoreError('SOURCE_PROJECT_FORBIDDEN', '源码之旅只能读取当前会话绑定的工程或它的成员工程。')
+          }
+          return resolved
+        }
+        const base = session.projectPath || session.workspacePath
+        if (!base) throw new CoreError('SOURCE_PROJECT_REQUIRED', '这个会话还没有绑定工程；导览仍可阅读，源码位置需要打开一个工程后显示。')
+        return resolveProjectPath(base)
+      }
+      const sourceOptionalProject = (requested?: string): string | undefined => {
+        if (requested) return sourceProject(requested)
+        const session = runtime.readSession(sessionId)
+        const base = session.projectPath || session.workspacePath
+        return base ? resolveProjectPath(base) : undefined
+      }
+      const sourceCacheRoot = async (root: string): Promise<string | undefined> => {
+        const cache = gradleHomeCache.get(runtime) || new Map<string, { at: number; home?: string }>()
+        gradleHomeCache.set(runtime, cache)
+        const hit = cache.get(root)
+        if (hit && Date.now() - hit.at < 60_000) return hit.home
+        let home: string | undefined
+        try { home = (await runtime.environmentStatus(root)).storage?.gradleUserHome } catch { home = undefined }
+        cache.set(root, { at: Date.now(), home })
+        return home
+      }
+      const compactSourceJob = (job: Record<string, unknown>) => ({
+        id: job.id,
+        status: job.status,
+        startedAt: job.startedAt,
+        ...(job.finishedAt ? { finishedAt: job.finishedAt } : {}),
+        ...(job.error ? { error: job.error } : {}),
+        ...(job.code ? { code: job.code } : {}),
+        ...(job.result ? { result: job.result } : {}),
+        output: Array.isArray(job.output) ? job.output.slice(-12) : []
+      })
       let value: unknown
       switch (action.operation) {
         case 'gui': {
@@ -940,6 +1060,127 @@ export async function startBrowserView(
           }
           break
         }
+        case 'source_overview': {
+          const root = sourceOptionalProject(action.projectPath)
+          const cacheRoot = root ? await sourceCacheRoot(root) : undefined
+          value = {
+            ok: true,
+            journey: runtime.readSourceJourney(sessionId),
+            source: sourceStatus(root, { cacheRoot }),
+            journeys: SOURCE_JOURNEYS.map((journey) => ({ ...journey, ...sourceJourneySummary(journey) })),
+            viewer
+          }
+          break
+        }
+        case 'source_station': {
+          const guide = readGuideStation(action.journeyId, action.stationId)
+          if (!guide) throw new CoreError('STATION_NOT_FOUND', '没有找到这一站导览，请刷新后重试。')
+          const base = { journey: guide.journey, station: guide.station, stationIndex: guide.stationIndex }
+          const root = sourceOptionalProject(action.projectPath)
+          if (!root) {
+            value = { ok: true, guide: base, sourceUnavailable: '这个会话还没有绑定工程；故事可以阅读，源码位置暂时无法定位。', sourceUnavailableCode: 'SOURCE_PROJECT_REQUIRED' }
+            break
+          }
+          const cacheRoot = await sourceCacheRoot(root)
+          const read = readStationSource(root, action.journeyId, action.stationId, { cacheRoot })
+          value = read.ok
+            ? { ok: true, guide: base, source: read.value }
+            : { ok: true, guide: base, sourceUnavailable: read.message, sourceUnavailableCode: read.code }
+          break
+        }
+        case 'source_read': {
+          const root = sourceProject(action.projectPath)
+          const cacheRoot = await sourceCacheRoot(root)
+          if (action.kind === 'vanilla') {
+            if (!action.className) throw new CoreError('INVALID_ARGUMENT', '阅读原版源码需要类名。')
+            const read = readVanillaSource(root, {
+              className: action.className,
+              ...(action.member ? { member: action.member } : {}),
+              ...(action.memberKind ? { memberKind: action.memberKind } : {}),
+              ...(action.occurrence ? { occurrence: action.occurrence } : {})
+            }, { cacheRoot })
+            if (!read.ok) throw new CoreError(read.code, read.message)
+            value = { ok: true, source: read.value }
+          } else {
+            if (!action.path) throw new CoreError('INVALID_ARGUMENT', '阅读模组源码需要工程内 Java 文件路径。')
+            const read = readModSource(root, action.path, {
+              mapping: sourceStatus(root, { cacheRoot }).mapping,
+              ...(action.lineStart ? { lineStart: action.lineStart } : {}),
+              ...(action.lineEnd ? { lineEnd: action.lineEnd } : {})
+            })
+            if (!read.ok) throw new CoreError(read.code, read.message)
+            value = { ok: true, source: read.value }
+          }
+          break
+        }
+        case 'source_search': {
+          const root = sourceOptionalProject(action.projectPath)
+          const cacheRoot = root ? await sourceCacheRoot(root) : undefined
+          value = { ok: true, ...searchSource(root, action.query, { cacheRoot }) }
+          break
+        }
+        case 'source_prepare': {
+          const root = sourceProject(action.projectPath)
+          value = await runtime.startSourcePrepare(root, sessionId)
+          break
+        }
+        case 'atlas_overview': {
+          const root = sourceOptionalProject(action.projectPath)
+          const cacheRoot = root ? await sourceCacheRoot(root) : undefined
+          const index = await loadSourceAtlas(root, { cacheRoot })
+          value = {
+            ok: true,
+            revision: index.revision,
+            status: index.status,
+            root: atlasNodeDetail(index, 'root'),
+            live: atlasLive(index, runtime.readSourceJourney(sessionId)),
+            viewer
+          }
+          break
+        }
+        case 'atlas_node': {
+          const root = sourceOptionalProject(action.projectPath)
+          const cacheRoot = root ? await sourceCacheRoot(root) : undefined
+          const index = await loadSourceAtlas(root, { cacheRoot })
+          const node = atlasNodeDetail(index, action.nodeId, { ...(action.offset !== undefined ? { offset: action.offset } : {}), ...(action.limit !== undefined ? { limit: action.limit } : {}) })
+          if (!node) throw new CoreError('ATLAS_NODE_NOT_FOUND', '图谱里没有这张卡片；它可能属于另一个工程，或索引刚刚更新，请回到顶层重新进入。')
+          value = { ok: true, revision: index.revision, node }
+          break
+        }
+        case 'atlas_search': {
+          const root = sourceOptionalProject(action.projectPath)
+          const cacheRoot = root ? await sourceCacheRoot(root) : undefined
+          const index = await loadSourceAtlas(root, { cacheRoot })
+          value = { ok: true, revision: index.revision, hits: searchAtlas(index, action.query) }
+          break
+        }
+        case 'atlas_relations': {
+          const root = sourceOptionalProject(action.projectPath)
+          const cacheRoot = root ? await sourceCacheRoot(root) : undefined
+          const index = await loadSourceAtlas(root, { cacheRoot })
+          const node = atlasNodeDetail(index, action.nodeId, { limit: 1 })
+          if (!node) throw new CoreError('ATLAS_NODE_NOT_FOUND', '图谱里没有这张卡片；它可能属于另一个工程，或索引刚刚更新，请回到顶层重新进入。')
+          value = { ok: true, revision: index.revision, node: node.node, relations: node.relations }
+          break
+        }
+        case 'atlas_live': {
+          const root = sourceOptionalProject(action.projectPath)
+          const cacheRoot = root ? await sourceCacheRoot(root) : undefined
+          const index = await loadSourceAtlas(root, { cacheRoot })
+          value = { ok: true, revision: index.revision, live: atlasLive(index, runtime.readSourceJourney(sessionId)) }
+          break
+        }
+        case 'source_job': {
+          if (viewer) {
+            const saved = runtime.readSession(sessionId).jobs.find((job) => job.id === action.jobId)
+            value = { ok: true, job: saved ? compactSourceJob(saved as unknown as Record<string, unknown>) : null }
+            break
+          }
+          const job = runtime.jobStatus(action.jobId, sessionId)
+          if (!('status' in job)) throw new CoreError('JOB_NOT_FOUND', '找不到这个源码准备作业，可能属于其他会话。')
+          value = { ok: true, job: compactSourceJob(job as unknown as Record<string, unknown>) }
+          break
+        }
       }
       const event = browserEvent(action)
       if (event && !viewer) {
@@ -969,7 +1210,6 @@ export async function startBrowserView(
     server.once('error', onError)
     server.listen(value, '127.0.0.1', () => { server.removeListener('error', onError); resolve() })
   })
-
   const candidates: number[] = exactPort
     ? (port > 0 ? [port] : [0])
     : port > 0

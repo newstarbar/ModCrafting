@@ -11,10 +11,11 @@ function extractRegisteredToolNames(): Set<string> {
   const names = new Set<string>()
   for (const rel of [
     'plugins/modcrafting-fabric/src/tools/core-tools.ts',
+    'plugins/modcrafting-fabric/src/tools/source-tools.ts',
     'plugins/modcrafting-fabric/src/tools/extension-tools.ts'
   ]) {
     const src = readFileSync(path.join(root, rel), 'utf8')
-    for (const match of src.matchAll(/\bregisterTool\('([a-z0-9_]+)'/g)) {
+    for (const match of src.matchAll(/\b(?:ctx\.)?registerTool\('([a-z0-9_]+)'/g)) {
       names.add(match[1])
     }
   }
@@ -23,7 +24,7 @@ function extractRegisteredToolNames(): Set<string> {
 
 test('All skills and CLI rules cite only real consolidated MCP tools and stay compact (< 20 KB total)', () => {
   const validTools = extractRegisteredToolNames()
-  assert.equal(validTools.size, 20, `expected 15 core + 5 extension tools, found ${validTools.size}`)
+  assert.equal(validTools.size, 21, `expected 16 core + 5 extension tools, found ${validTools.size}`)
 
   const docs = [
     'plugins/modcrafting-fabric/skills/modcrafting-start/SKILL.md',

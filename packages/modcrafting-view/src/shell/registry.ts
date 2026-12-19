@@ -26,6 +26,8 @@ export const SCOPE_LABELS: Record<PanelScope, string> = {
 
 export const PANEL_META: Record<PanelId, PanelMeta> = {
   overview: { label: '总览', icon: '⌂', scope: 'global', requiresProject: false, hint: '查看模组架构、Java 源码/Mixin/资产映射与环境健康度。' },
+  source: { label: '源码之旅', icon: '◎', scope: 'global', requiresProject: false, hint: '用白话故事看懂 Minecraft 的运行方式，并实时看到 Agent 正在研究哪段源码、准备怎样修改。' },
+  atlas: { label: '源码图谱', icon: '▦', scope: 'global', requiresProject: false, hint: '把本机的 Minecraft 游戏包和你的模组画成一层层卡片：点开看每个要素是什么、和谁有关，并实时看到 Agent 正在看哪里、要改什么。' },
   plan: { label: '规划', icon: '✦', scope: 'global', requiresProject: false, hint: '插件专属交互式开发规划台：审阅双版本方案、勾选里程碑、章节批注与批准。' },
   reports: { label: '报告', icon: '▤', scope: 'global', requiresProject: false, hint: '统一查看游戏测试断言报告、构建诊断、实机截图画廊、帧序列与崩溃日志。' },
   activity: { label: '协作', icon: '◷', scope: 'global', requiresProject: false, hint: '管理待 AI 处理的反馈队列与 Agent/浏览器/文件监听的实时协作时间线。' },

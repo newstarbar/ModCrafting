@@ -1,5 +1,5 @@
 import type { BrowserAction } from '../../../plugins/modcrafting-fabric/src/browser-server.ts'
-import type { CoreRuntimeState, JobSnapshot, SessionEvent, TaskSession, UserFeedbackItem } from '../../modcrafting-core/src/contracts.ts'
+import type { CoreRuntimeState, JobSnapshot, SessionEvent, SourceJourneyState, TaskSession, UserFeedbackItem } from '../../modcrafting-core/src/contracts.ts'
 import type { WorkspaceRevisions } from '../../modcrafting-core/src/revisions.ts'
 import type { QuestRequest } from '../../modcrafting-core/src/quest-workspace.ts'
 import type { QuestBookResponse } from './panels/quest/types.ts'
@@ -174,6 +174,7 @@ export interface WorkbenchSseHandlers {
   onFeedbackAdded?: (item: UserFeedbackItem) => void
   onFeedbackAcknowledged?: (ids: string[]) => void
   onReconnectedSession?: (sessionId: string) => void
+  onSourceUpdated?: (journey: SourceJourneyState) => void
 }
 
 /**
@@ -231,6 +232,7 @@ export function subscribeEvents(sessionId: string, handlers: WorkbenchSseHandler
     listen<{ view: string; projectPath?: string }>('navigate', (data) => handlers.onNavigate?.(data))
     listen<{ item: UserFeedbackItem }>('feedback_added', (data) => handlers.onFeedbackAdded?.(data.item))
     listen<{ ids: string[] }>('feedback_acknowledged', (data) => handlers.onFeedbackAcknowledged?.(data.ids))
+    listen<{ journey: SourceJourneyState }>('source_updated', (data) => handlers.onSourceUpdated?.(data.journey))
 
     es.onerror = () => {
       if (closed) return

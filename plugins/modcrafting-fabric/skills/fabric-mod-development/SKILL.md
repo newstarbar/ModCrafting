@@ -17,6 +17,11 @@ description: Code-First Minecraft mod engineering workflow (Fabric 1.21.4 Mojmap
      - `action: "inspect_class"`：调用本地 `javap -p`（写 Mixin 时加 `includeDescriptors: true` 获取 `-s` 描述符）与 `-sources.jar` 返回精确签名和源码片段。
      - `action: "docs"` / `"vanilla_data"` / `"wiki"`：作为概念补充（注意校验返回里的 `mapping` 标注，以本地 classpath 签名为准）。
 
+   - **让用户看见你在读哪里、想改什么（源码之旅）**：查看原版或 Fabric 源码时，优先用 `mod_source`，不要直接解压、grep 或读 `-sources.jar` 里的整包：
+     - `action: "read"`（传当前 `sessionId`）：用 `journeyId + stationId` 读白话导览对应源码，或用 `className`（+ `member`、`memberKind`、`occurrence`）读任意类，或用工程内 `path` 读模组 Java。读源码时同时带上用户能看懂的一句 `reason`（例如“想确认右键方块最终由谁处理”），工作台会实时照亮具体类/方法和行范围。
+     - 动手改变行为前先用 `action: "change"` 建一张改动卡，用 `title`、`current`（现在会怎样）、`desired`（希望变成怎样）说清意图，并尽量给出目标源码位置（`className`/`member`、`journeyId + stationId` 或模组 `path` + 行范围）和 `modFiles`。之后用同一 `changeId` 更新 `status`（`planned` → `editing` → `verifying` → `done`/`blocked`）；构建或测试启动后把真实的 `verificationJobId` 挂到卡上。
+     - `status` / `search` 可查看源码是否就绪、导览故事和可用的类。源码缺失时诚实说明，只有用户接受首次下载/反编译耗时（或用户明确要求）才调用 `prepare`；不要把未准备的源码、旁证查询或计划中的改动说成已经读过、改完或验证通过。这些卡片只是进度说明，真实编辑仍走正常工具，验证结论以真实作业/报告为准。
+
 3. **原生 Minecraft 资源与资产工作室**
    - **贴图**：使用 `mod_texture` 统一读写 `assets/<modid>/textures/{item,block,entity,gui,particle}/*.png`（支持 AI 生成图去背像素化/描边质检）。
    - **3D 模型与 Blockstate**：使用 `mod_model` 直接读写原生 `models/block/*.json`、`models/item/*.json` 与 `blockstates/*.json`；1.21.4 物品必须配套 `assets/<modid>/items/<name>.json`，否则游戏内显示紫黑块。

@@ -16,6 +16,7 @@ import {
   readNativeLang, saveNativeLang, searchClasspathSymbols, inspectClasspathClass,
   readPlanWorkspace, savePlanDocument, updatePlanMeta
 } from '../../../../packages/modcrafting-core/src/index.ts'
+import { registerSourceTools } from './source-tools.ts'
 import type { BrowserViewHandle } from '../browser-server.ts'
 import { openWorkbench } from '../workbench.ts'
 import { error, imageResult, metaFor, result } from '../output.ts'
@@ -142,6 +143,7 @@ export function buildWorkbenchUrl(browser: BrowserViewHandle | undefined, runtim
 /** Register the 14 high-cohesion core mod development MCP tools. */
 export function registerCoreTools(ctx: ToolContext): void {
   const { registerTool, runtime, paths, version, browser, defaultWorkbenchMode, wrapper, observer } = ctx
+  registerSourceTools(ctx)
 
   // 1. mod_session
   registerTool('mod_session', {
@@ -399,6 +401,7 @@ export function registerCoreTools(ctx: ToolContext): void {
       query: z.string().min(1).optional(),
       className: z.string().min(1).optional(),
       projectPath: z.string().optional(),
+      sessionId: z.string().uuid().optional(),
       scope: z.enum(['all', 'minecraft', 'fabric-api', 'neoforge', 'forge']).default('all'),
       kind: z.enum(['block', 'item', 'entity', 'enchantment', 'recipe']).optional(),
       memberFilter: z.string().optional(),
@@ -416,15 +419,43 @@ export function registerCoreTools(ctx: ToolContext): void {
       if (request.action === 'inspect_class') {
         if (!request.projectPath || !request.className) throw new CoreError('INVALID_ARGUMENT', 'inspect_class 需要 projectPath 和 className。')
         const env = await runtime.environmentStatus(request.projectPath)
-        return result(inspectClasspathClass({
-          projectPath: resolveProjectPath(request.projectPath),
+        const root = resolveProjectPath(request.projectPath)
+        const inspected = inspectClasspathClass({
+          projectPath: root,
           className: request.className,
           cacheRoot: env.storage?.gradleUserHome,
           javaHome: env.java.ok ? env.java.path : undefined,
           includeDescriptors: request.includeDescriptors,
           includeSource: request.includeSource,
           memberFilter: request.memberFilter
-        }) as unknown as Record<string, unknown>)
+        })
+        if (inspected.ok) {
+          // Coarse side evidence only: an API lookup says "this class was
+          // queried", not that any particular line was read. Never guess when
+          // several active sessions share the project.
+          let sid = request.sessionId
+          if (!sid) {
+            const key = path.resolve(root).toLowerCase()
+            const matches = runtime.listSessions().filter((session) => session.status === 'active' && session.projectPath && path.resolve(session.projectPath).toLowerCase() === key)
+            if (matches.length === 1) sid = matches[0].sessionId
+          }
+          if (sid) {
+            try {
+              const session = runtime.readSession(sid)
+              const sessionKey = session.projectPath ? path.resolve(session.projectPath).toLowerCase() : ''
+              if (sessionKey !== path.resolve(root).toLowerCase()) sid = undefined
+            } catch { sid = undefined }
+          }
+          if (sid) {
+            try {
+              runtime.recordSourceLook(sid, {
+                via: 'api',
+                target: { kind: 'vanilla', className: inspected.className, mapping: inspected.mapping, label: '查过类签名' }
+              })
+            } catch { /* a lookup must not fail because the workbench feed is unavailable */ }
+          }
+        }
+        return result(inspected as unknown as Record<string, unknown>)
       }
       if (request.action === 'docs') {
         if (!request.query) throw new CoreError('INVALID_ARGUMENT', 'docs 需要 query。')

@@ -16,6 +16,10 @@ import { z } from 'zod'
 
 export const PANEL_IDS = [
   'overview',
+  /** Guided Minecraft source stories plus a live view of what the Agent reported reading and changing. */
+  'source',
+  /** Nested cards over the real Minecraft game jar and the project's Java, with the Agent's live position. */
+  'atlas',
   /** Interactive plugin-exclusive Plan Mode: dual user/agent plans, milestones, decisions & section comments. */
   'plan',
   'content',

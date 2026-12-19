@@ -64,6 +64,8 @@ export function PanelIcon({ id, size = 'sm' }: { id: string; size?: IconProps['s
     case 'reports': return <IconFileText size={size} />
     case 'activity': return <IconActivity size={size} />
     case 'discover': return <IconCompass size={size} />
+    case 'source': return <IconCompass size={size} />
+    case 'atlas': return <IconGrid size={size} />
     default: return <IconSparkles size={size} />
   }
 }

@@ -1,0 +1,1748 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MC Source Atlas · 源码图谱</title>
+<style>
+:root{
+  --bg:#070c11;--panel:#0b1219;--panel-2:#0e1821;--panel-3:#111d27;
+  --line:rgba(152,180,198,.12);--line-strong:rgba(176,208,227,.24);
+  --ink:#e9eff3;--muted:#93a5b2;--faint:#607382;
+  --blue:#68b9ff;--blue-soft:rgba(104,185,255,.12);--blue-line:rgba(104,185,255,.44);
+  --amber:#ffb15a;--amber-soft:rgba(255,177,90,.12);--amber-line:rgba(255,177,90,.46);
+  --green:#70dca0;--green-soft:rgba(112,220,160,.11);--green-line:rgba(112,220,160,.42);
+  --tone:var(--blue);--tone-soft:var(--blue-soft);--tone-line:var(--blue-line);
+  --sans:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif;
+  --mono:"Cascadia Mono",Consolas,"SFMono-Regular",monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font:12.5px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+h1,h2,h3,h4,p{margin:0}
+code{font-family:var(--mono)}
+
+.app{
+  height:100vh;min-width:0;display:flex;flex-direction:column;position:relative;isolation:isolate;
+  --tone:var(--blue);--tone-soft:var(--blue-soft);--tone-line:var(--blue-line);
+  background:#080e14;
+}
+.app[data-tone="inspect"]{--tone:var(--blue);--tone-soft:var(--blue-soft);--tone-line:var(--blue-line)}
+.app[data-tone="edit"]{--tone:var(--amber);--tone-soft:var(--amber-soft);--tone-line:var(--amber-line)}
+.app[data-tone="verify"]{--tone:var(--green);--tone-soft:var(--green-soft);--tone-line:var(--green-line)}
+
+/* top bar */
+.topbar{flex:none;height:54px;display:flex;align-items:center;gap:20px;padding:0 16px;border-bottom:1px solid var(--line);background:#0a1017;position:relative;z-index:20}
+.brand{display:flex;align-items:center;gap:10px;flex:none}
+.brand-mark{position:relative;width:28px;height:28px;display:block;flex:none;border:1px solid var(--line-strong);background:#0d1720}
+.brand-mark i{position:absolute;display:block}
+.brand-mark i:nth-child(1){left:2px;top:2px;width:13px;height:9px;background:rgba(104,185,255,.62)}
+.brand-mark i:nth-child(2){right:2px;top:2px;width:8px;height:17px;background:rgba(255,177,90,.66)}
+.brand-mark i:nth-child(3){left:2px;bottom:2px;width:13px;height:10px;background:rgba(112,220,160,.42)}
+.brand-mark i:nth-child(4){left:2px;bottom:2px;width:5px;height:5px;background:#dcebf4}
+.brand-text{display:grid;line-height:1.15}
+.brand-text strong{font-size:14px;font-weight:650;letter-spacing:.02em;color:#f1f6f9}
+.brand-text span{font-size:10px;color:var(--faint);margin-top:2px}
+.task-bar{flex:1;min-width:0;display:flex;align-items:baseline;gap:9px;padding-left:18px;border-left:1px solid var(--line);white-space:nowrap;overflow:hidden}
+.task-label{font-size:10.5px;color:var(--faint)}
+.task-bar strong{font-size:13px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis}
+.task-meta{font-size:10.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis}
+.top-actions{display:flex;align-items:center;gap:8px;flex:none}
+.follow-btn,.play-btn{display:inline-flex;align-items:center;gap:7px;height:31px;padding:0 11px;border-radius:5px;cursor:pointer;font-size:11.5px;border:1px solid var(--line-strong);background:#101a23;color:var(--ink);transition:background .16s,border-color .16s,color .16s}
+.follow-btn:hover,.play-btn:hover{background:#15222d;border-color:rgba(176,208,227,.36)}
+.follow-btn i{width:6px;height:6px;border-radius:50%;background:var(--tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 14%,transparent);animation:pipPulse 2.4s ease-in-out infinite}
+.follow-btn.is-following{border-color:color-mix(in srgb,var(--tone) 32%,var(--line));background:color-mix(in srgb,var(--tone) 7%,#0e1720);color:#dceaf3}
+.follow-btn.is-away{border-color:var(--tone-line);background:var(--tone-soft);color:var(--tone)}
+.follow-btn.is-away i{animation:none}
+.play-btn .glyph{font:600 9px var(--mono);color:var(--tone);width:10px;text-align:center}
+.play-btn[aria-pressed="true"]{border-color:var(--tone-line);background:var(--tone-soft)}
+
+/* layout */
+.workspace{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 362px;gap:10px;padding:10px 12px 12px}
+.atlas-panel{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;box-shadow:0 16px 44px rgba(0,0,0,.3)}
+.atlas-toolbar{flex:none;height:42px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 10px 0 12px;border-bottom:1px solid var(--line);background:#0c141c}
+.crumbs{display:flex;align-items:center;gap:2px;min-width:0;overflow:hidden;white-space:nowrap}
+.crumb-btn{border:0;background:transparent;padding:3px 5px;border-radius:3px;cursor:pointer;font-size:11.5px;color:var(--muted);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crumb-btn:hover{background:#16222d;color:var(--ink)}
+.crumb-btn.is-current{color:var(--ink);font-weight:600;cursor:default}
+.crumb-btn.is-current:hover{background:transparent}
+.crumb-sep{color:var(--faint);font-size:10px;padding:0 1px}
+.crumb-root{display:inline-flex;align-items:center;gap:5px}
+.crumb-root::before{content:"";width:9px;height:9px;border:1px solid var(--blue);background:linear-gradient(90deg,var(--blue) 45%,transparent 45%);opacity:.8}
+.atlas-tools{display:flex;align-items:center;gap:9px;flex:none}
+.roam-note{font-size:10.5px;color:var(--tone);white-space:nowrap}
+.depth-chip{font:10px var(--mono);color:var(--faint);padding:2px 6px;border:1px solid var(--line);border-radius:3px;background:#0a1219;white-space:nowrap}
+.stage-wrap{position:relative;flex:1;min-height:0;overflow:hidden;background:
+  linear-gradient(rgba(143,176,197,.032) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(143,176,197,.032) 1px,transparent 1px),
+  radial-gradient(780px 440px at 72% 8%,rgba(31,66,88,.24),transparent 68%),
+  #0a1118;
+  background-size:26px 26px,26px 26px,auto,auto;
+}
+.treemap{position:absolute;inset:9px}
+.atomic{position:absolute;inset:0;overflow:auto;padding:14px 16px 16px;scrollbar-width:thin;scrollbar-color:rgba(150,183,202,.25) transparent}
+.atomic[hidden],.treemap[hidden]{display:none}
+.atlas-foot{flex:none;height:27px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 12px;border-top:1px solid var(--line);background:#0a1118;color:var(--faint);font-size:10px;white-space:nowrap;overflow:hidden}
+.foot-legend{display:inline-flex;align-items:center;gap:5px}
+.foot-legend b{width:5px;height:5px;border-radius:50%;display:inline-block;margin-left:7px}
+.lg-inspect{background:var(--blue)}
+.lg-edit{background:var(--amber)}
+.lg-verify{background:var(--green)}
+
+/* treemap tiles */
+.tile{
+  appearance:none;-webkit-appearance:none;position:absolute;display:flex;flex-direction:column;align-items:stretch;min-width:0;min-height:0;padding:8px 9px 7px;text-align:left;overflow:hidden;cursor:pointer;
+  --c:#7d93a8;
+  color:var(--ink);border-radius:4px;
+  background:linear-gradient(158deg,color-mix(in srgb,var(--c) 15%,#101a23),#0b131a 72%);
+  border:1px solid color-mix(in srgb,var(--c) 28%,#273543);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 6px 16px rgba(0,0,0,.16);
+  transition:border-color .16s,background .16s,box-shadow .16s;
+  animation:tileIn .24s ease both;
+}
+.tile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--c);opacity:.78;pointer-events:none}
+.tile:hover:not(:disabled){border-color:color-mix(in srgb,var(--c) 62%,#6f8496);background:linear-gradient(158deg,color-mix(in srgb,var(--c) 21%,#111c26),#0c151d 72%);z-index:2}
+.tile.kind-domain{background:linear-gradient(158deg,color-mix(in srgb,var(--c) 22%,#101b25),#0b141c 70%)}
+.tile.kind-domain::before{width:3px}
+.tile.kind-atomic{background:linear-gradient(158deg,color-mix(in srgb,var(--c) 9%,#0f1821),#0a1118);border-color:color-mix(in srgb,var(--c) 21%,#24323e)}
+.tile.kind-atomic:hover:not(:disabled){background:linear-gradient(158deg,color-mix(in srgb,var(--c) 15%,#111b24),#0b131a)}
+.tile.is-selected{border-color:color-mix(in srgb,var(--c) 72%,#b7cddb);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c) 26%,transparent),0 6px 16px rgba(0,0,0,.18)}
+.tile.is-tiny{padding:6px 7px}
+.tile.is-long .tile-name{font-size:0.9em}
+.tile.is-small .tile-note{display:none}
+.tile.is-small .tile-mini{margin-top:5px}
+.tile.is-tiny .tile-mini,.tile.is-tiny .tile-foot,.tile.is-tiny .tile-note{display:none}
+.tile.is-tiny .tile-name{font-size:10.5px;line-height:1.3}
+.tile.is-ghost{border-style:dashed;border-color:var(--line-strong);background:rgba(11,18,25,.46);cursor:default;opacity:.72;box-shadow:none}
+.tile.is-ghost::before{opacity:.24;background:var(--faint)}
+.tile.is-ghost:hover{border-color:var(--line-strong);background:rgba(11,18,25,.46);z-index:auto}
+.tile.is-ghost .tile-name{color:var(--faint);font-family:var(--sans)!important}
+
+.tile-head{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;position:relative;z-index:2}
+.tile-tags{display:flex;align-items:center;gap:4px;min-width:0;flex-wrap:wrap}
+.tile-tag{display:inline-flex;align-items:center;height:17px;padding:0 5px;border-radius:3px;font-size:9.5px;font-weight:500;line-height:1;white-space:nowrap;color:color-mix(in srgb,var(--c) 72%,#e6f0f5);background:color-mix(in srgb,var(--c) 13%,transparent);border:1px solid color-mix(in srgb,var(--c) 28%,transparent)}
+.kind-atomic .tile-tag{color:var(--muted);background:rgba(147,165,178,.07);border-color:rgba(147,165,178,.18)}
+.flag{display:inline-flex;align-items:center;gap:4px;height:17px;padding:0 5px;border-radius:3px;font-size:9.5px;font-weight:600;line-height:1;white-space:nowrap;border:1px solid}
+.flag i{width:4px;height:4px;border-radius:50%;background:currentColor;display:inline-block}
+.flag-view{color:var(--blue);border-color:var(--blue-line);background:var(--blue-soft)}
+.flag-edit{color:var(--amber);border-color:var(--amber-line);background:var(--amber-soft)}
+.flag-verified{color:var(--green);border-color:var(--green-line);background:var(--green-soft)}
+.flag-added{color:#ffc98d;border-color:rgba(255,177,90,.32);background:rgba(255,177,90,.07)}
+.flag-ghost{color:var(--faint);border-color:var(--line-strong);background:transparent}
+.tile-name{font-size:14px;line-height:1.25;font-weight:650;letter-spacing:.005em;color:#f0f5f8;position:relative;z-index:2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.tile.kind-domain .tile-name{font-size:18px;line-height:1.2;letter-spacing:.02em}
+.tile-name.is-symbol{font-family:var(--mono);font-weight:600;font-size:12.5px;letter-spacing:-.01em;color:#deedf7;-webkit-line-clamp:2}
+.tile.kind-class .tile-name.is-symbol{font-size:13px}
+.tile-code{font:10px/1.35 var(--mono);color:var(--faint);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;z-index:2}
+.tile-note{margin-top:5px;font-size:11px;line-height:1.55;color:var(--muted);position:relative;z-index:2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tile.kind-domain .tile-note,.tile.kind-group .tile-note{-webkit-line-clamp:3}
+.tile-mini{position:relative;flex:1 1 auto;min-height:20px;margin:7px 0 6px;z-index:1}
+.mini-block{position:absolute;display:flex;flex-direction:column;gap:2px;overflow:hidden;border-radius:2px;padding:4px 5px;font-size:9px;line-height:1.25;color:rgba(232,240,246,.88);border:1px solid color-mix(in srgb,var(--c) 36%,#1d2b36);background:linear-gradient(155deg,color-mix(in srgb,var(--c) 28%,#0d1720),color-mix(in srgb,var(--c) 16%,#0a1219))}
+.mini-block .mb-name{display:block;font-size:9.5px;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.mini-block .mb-meta{display:block;font:8px/1.3 var(--mono);color:color-mix(in srgb,var(--c) 45%,#c8d8e3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none;opacity:.9}
+.mini-block .mb-note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:8.5px;line-height:1.4;color:rgba(203,218,229,.66);white-space:normal}
+.mini-block.is-atomic{background:color-mix(in srgb,var(--c) 13%,#0a1219);color:rgba(180,199,212,.76)}
+.mini-block.is-mod{border-color:rgba(255,177,90,.45);background:rgba(255,177,90,.12)}
+.mini-empty{position:absolute;inset:0;display:grid;place-items:center;border:1px dashed var(--line);border-radius:3px;color:var(--faint);font-size:10px}
+.tile-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;font:9.5px/1.3 var(--mono);color:var(--faint);position:relative;z-index:2;white-space:nowrap;overflow:hidden}
+.tile-foot .foot-state{overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.tile-foot .foot-count{flex:none}
+
+/* atomic preview inside atomic tiles */
+.atom-preview{display:flex;align-items:stretch;gap:4px;height:100%;min-height:32px}
+.ap-col{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:2px 4px;border:1px solid var(--line);border-radius:3px;background:rgba(6,12,18,.5);min-width:34px;flex:none}
+.ap-col b{font:600 9.5px var(--mono);color:#c9dbe8;white-space:nowrap}
+.ap-cap{font-size:8.5px;color:var(--faint);line-height:1.1;white-space:nowrap}
+.ap-col.is-out b{color:color-mix(in srgb,var(--c) 55%,#e7f0f6)}
+.ap-bars{display:flex;align-items:flex-end;gap:2px;height:11px}
+.ap-bars i{display:block;width:3px;border-radius:1px;background:var(--c);opacity:.75}
+.ap-bars i:nth-child(1){height:6px}.ap-bars i:nth-child(2){height:10px}.ap-bars i:nth-child(3){height:8px}.ap-bars i:nth-child(4){height:11px}
+.ap-core{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:1px solid color-mix(in srgb,var(--c) 35%,#273746);border-radius:3px;background:color-mix(in srgb,var(--c) 10%,#091117);padding:2px 5px}
+.ap-core strong{font:600 9.5px var(--sans);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ap-core span{font:8.5px var(--mono);color:var(--faint);white-space:nowrap}
+.ap-arrow{display:grid;place-items:center;flex:none;color:var(--faint);font:10px var(--mono)}
+.tile.is-large .atom-preview{gap:10px;padding:4px 0}
+.tile.is-large .ap-col{min-width:84px;padding:8px 10px;gap:5px;border-radius:4px}
+.tile.is-large .ap-col b{font-size:19px}
+.tile.is-large .ap-cap{font-size:11px}
+.tile.is-large .ap-core{padding:10px 14px;gap:4px;border-radius:4px}
+.tile.is-large .ap-core strong{font-size:15px}
+.tile.is-large .ap-core span{font-size:12px}
+.tile.is-large .ap-arrow{font-size:18px}
+
+/* agent overlays inside tiles */
+.tile.is-agent-path{border-color:color-mix(in srgb,var(--blue) 38%,#2b3a47)}
+.tile .agent-mark{position:absolute;right:7px;bottom:7px;width:5px;height:5px;border-radius:50%;background:var(--blue);box-shadow:0 0 7px var(--blue);z-index:3}
+.tile.is-agent-target{z-index:4;border-color:var(--tone);box-shadow:0 0 0 1px color-mix(in srgb,var(--tone) 28%,transparent),0 0 30px color-mix(in srgb,var(--tone) 17%,transparent),inset 0 0 34px color-mix(in srgb,var(--tone) 5%,transparent)}
+.tile.is-agent-target::after{content:"";position:absolute;top:0;bottom:0;left:0;width:46%;z-index:3;pointer-events:none;background:linear-gradient(100deg,transparent,color-mix(in srgb,var(--tone) 16%,transparent) 55%,transparent);transform:translateX(-120%);animation:tileScan 3.4s ease-in-out infinite}
+.tile.is-agent-target.is-ghost::after{display:none}
+.tile.is-building:not(.is-agent-target){border-color:var(--amber-line);box-shadow:inset 0 0 24px rgba(255,177,90,.06)}
+.tile.is-building:not(.is-agent-target)::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 40%,rgba(255,177,90,.11) 50%,transparent 60%);transform:translateX(-100%);animation:tileScan 2.8s ease-in-out infinite}
+.tile.is-done:not(.is-agent-target){border-color:color-mix(in srgb,var(--green) 46%,var(--line))}
+
+/* atomic decomposition view */
+.atomic-view{position:relative;min-height:100%;display:flex;flex-direction:column;gap:10px;overflow:hidden;padding-bottom:2px}
+.atomic-view::after{content:"";position:absolute;top:0;bottom:0;width:1px;z-index:6;pointer-events:none;opacity:0;background:linear-gradient(180deg,transparent,var(--tone) 20%,var(--tone) 80%,transparent);box-shadow:0 0 14px var(--tone)}
+.atomic-view.is-reading::after,.atomic-view.is-building::after{opacity:.42;animation:atomicScan 5s ease-in-out infinite}
+.atom-head{flex:none;padding:6px 8px 2px}
+.atom-kicker{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:5px}
+.atom-kind{display:inline-flex;align-items:center;height:19px;padding:0 7px;border:1px solid var(--line-strong);border-radius:3px;background:#0e1922;color:var(--muted);font-size:10px}
+.atom-kind.is-mechanism{border-color:var(--tone-line);background:var(--tone-soft);color:var(--tone)}
+.inline-agent{display:inline-flex;align-items:center;gap:5px;height:19px;padding:0 7px;border-radius:3px;font-size:10px;font-weight:600;border:1px solid var(--tone-line);background:var(--tone-soft);color:var(--tone)}
+.inline-agent i{width:5px;height:5px;border-radius:50%;background:var(--tone);animation:pipPulse 2s ease-in-out infinite}
+.atom-title-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.atom-title{font-size:21px;line-height:1.25;font-weight:650;letter-spacing:.01em;color:#f3f7fa}
+.atom-title.is-symbol{font:600 22px/1.25 var(--mono);letter-spacing:-.02em}
+.atom-path{font:10.5px var(--mono);color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+.atom-note{margin-top:5px;max-width:880px;font-size:12px;line-height:1.7;color:var(--muted)}
+.atom-diff{flex:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border-radius:4px;border:1px solid var(--tone-line);background:var(--tone-soft)}
+.atom-diff .diff-side{display:flex;align-items:baseline;gap:6px;min-width:0}
+.atom-diff .diff-label{font-size:9.5px;color:var(--faint);white-space:nowrap}
+.atom-diff .diff-before{color:var(--muted);font-size:11.5px;text-decoration:line-through;text-decoration-color:rgba(147,165,178,.45)}
+.atom-diff .diff-arrow{color:var(--tone);font-family:var(--mono);font-size:12px}
+.atom-diff .diff-after{color:var(--tone);font-size:12px;font-weight:600}
+.atom-diff .diff-tag{margin-left:auto;display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:3px;border:1px solid var(--tone-line);background:color-mix(in srgb,var(--tone) 14%,#0b151e);color:var(--tone);font-size:10px;font-weight:600;white-space:nowrap}
+.atom-diff .diff-tag i{width:5px;height:5px;border-radius:50%;background:currentColor}
+.atom-body{flex:none;display:grid;grid-template-columns:minmax(205px,.95fr) minmax(310px,1.45fr) minmax(185px,.8fr);gap:9px;align-items:stretch}
+.atom-panel{min-width:0;background:rgba(12,21,30,.82);border:1px solid var(--line);border-radius:5px;padding:11px 11px 10px}
+.atom-panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+.atom-panel-head h3{font-size:11.5px;font-weight:650;color:#dbe7ef;letter-spacing:.02em}
+.atom-panel-head span{font:9.5px var(--mono);color:var(--faint);white-space:nowrap}
+.io-list{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.io-item{display:grid;gap:1px;padding:6px 0;border-bottom:1px solid rgba(152,180,198,.075)}
+.io-item:last-child{border-bottom:0;padding-bottom:0}
+.io-item:first-child{padding-top:0}
+.io-term{font:600 11px/1.4 var(--mono);color:#cbe5f8;overflow-wrap:anywhere}
+.outputs .io-term{color:#b7ecd1}
+.io-gloss{font-size:10.5px;line-height:1.5;color:var(--muted)}
+.stage-list{list-style:none;margin:0;padding:0;display:grid;gap:0;position:relative}
+.stage-item{position:relative;display:grid;grid-template-columns:23px minmax(0,1fr);gap:9px;padding-bottom:12px}
+.stage-item:last-child{padding-bottom:0}
+.stage-item::before{content:"";position:absolute;left:11px;top:20px;bottom:0;width:1px;background:var(--line);pointer-events:none}
+.stage-item:last-child::before{display:none}
+.stage-no{position:relative;z-index:1;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--tone-line);background:var(--tone-soft);color:var(--tone);font:600 9.5px var(--mono)}
+.stage-content{min-width:0;padding-top:0}
+.stage-term{font:600 10.5px/1.45 var(--mono);color:color-mix(in srgb,var(--tone) 72%,#e9f2f8);overflow-wrap:anywhere}
+.stage-title{display:block;margin-top:2px;font-size:12px;line-height:1.5;font-weight:600;color:var(--ink)}
+.stage-text{margin-top:3px;font-size:11px;line-height:1.65;color:var(--muted)}
+.stage-item.is-effect .stage-no{border-color:color-mix(in srgb,var(--amber) 45%,var(--tone-line))}
+.atom-rules{flex:none;display:flex;align-items:flex-start;gap:10px;padding:9px 11px;border:1px solid var(--line);border-radius:5px;background:rgba(10,18,26,.7)}
+.atom-rules h3{flex:none;font-size:10.5px;font-weight:650;color:var(--muted);padding-top:1px;white-space:nowrap}
+.atom-rules ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 15px}
+.atom-rules li{position:relative;padding-left:10px;font-size:10.5px;line-height:1.6;color:var(--muted)}
+.atom-rules li::before{content:"";position:absolute;left:0;top:6px;width:4px;height:4px;background:var(--tone);border-radius:1px;opacity:.8}
+.atomic-overview{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.ov-card{padding:12px;border:1px solid var(--line);border-radius:5px;background:rgba(12,21,30,.8);min-width:0}
+.ov-card h3{margin-bottom:6px;font-size:11.5px;font-weight:650;color:#dbe7ef}
+.ov-card p{font-size:11.5px;line-height:1.7;color:var(--muted)}
+.ov-card .mini-path{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.ov-card .mini-path span{padding:2px 6px;border:1px solid var(--line);border-radius:3px;background:#0a1219;font-size:10px;color:var(--muted)}
+.ov-note{margin-top:9px;font-size:10.5px;color:var(--faint);line-height:1.65}
+
+/* right rail */
+.rail{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px;scrollbar-width:thin;scrollbar-color:rgba(150,183,202,.24) transparent}
+.agent-card{flex:none;padding:12px 13px 11px;border-radius:6px;border:1px solid color-mix(in srgb,var(--tone) 32%,var(--line));background:linear-gradient(158deg,color-mix(in srgb,var(--tone) 8%,#101b25),#0b131b 64%);box-shadow:0 8px 24px rgba(0,0,0,.16)}
+.agent-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.agent-kicker{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:650;color:var(--tone);letter-spacing:.03em}
+.agent-kicker i{width:6px;height:6px;border-radius:50%;background:var(--tone);box-shadow:0 0 0 3px var(--tone-soft);animation:pipPulse 2.2s ease-in-out infinite}
+.agent-count{font:10px var(--mono);color:var(--faint);white-space:nowrap}
+.agent-phase-row{display:flex;align-items:center;gap:6px;margin-bottom:7px}
+.phase-pill{display:inline-flex;align-items:center;height:19px;padding:0 7px;border:1px solid var(--tone-line);border-radius:3px;background:var(--tone-soft);color:var(--tone);font-size:10px;font-weight:600;white-space:nowrap}
+.mode-chip{font-size:10px;color:var(--faint);white-space:nowrap}
+.agent-sentence{font-size:15px;line-height:1.5;font-weight:650;color:#f2f6f9;letter-spacing:.005em;text-wrap:pretty}
+.agent-detail{margin-top:5px;font-size:11px;line-height:1.65;color:var(--muted)}
+.agent-target{margin-top:9px;padding-top:8px;border-top:1px solid var(--line)}
+.agent-target-label{display:block;margin-bottom:4px;font-size:9.5px;color:var(--faint)}
+.path-chips{display:flex;flex-wrap:wrap;align-items:center;gap:3px;row-gap:4px}
+.path-chip{padding:1px 5px;border:1px solid var(--line);border-radius:3px;background:#0b141c;color:var(--muted);font-size:10px;line-height:1.5;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.path-chip.is-symbol{font-family:var(--mono);font-size:9.5px;color:#c6ddeb}
+.path-chip.is-last{border-color:var(--tone-line);background:var(--tone-soft);color:var(--tone)}
+.path-sep{color:var(--faint);font-size:9px}
+.agent-action{display:flex;align-items:center;gap:7px;margin-top:8px;padding:5px 7px;border:1px solid var(--line);border-radius:4px;background:rgba(5,11,16,.42);font-size:10.5px;color:var(--muted);line-height:1.5}
+.agent-action::before{content:"";flex:none;width:5px;height:5px;background:var(--tone);border-radius:1px;transform:rotate(45deg)}
+.delta-block{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.delta-pending{display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--faint);line-height:1.55}
+.delta-pending::before{content:"";flex:none;width:10px;height:1px;background:var(--faint)}
+.delta-live{display:none;gap:6px}
+.app[data-edit="true"] .delta-pending{display:none}
+.app[data-edit="true"] .delta-live{display:grid}
+.delta-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;font-size:11px;line-height:1.55}
+.delta-old{color:var(--muted);text-decoration:line-through;text-decoration-color:rgba(147,165,178,.45);font-size:10.5px}
+.delta-arrow{color:var(--faint);font-family:var(--mono);font-size:10px}
+.delta-new{color:var(--tone);font-weight:600}
+.delta-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.delta-tags span{padding:1px 5px;border:1px solid color-mix(in srgb,var(--tone) 28%,var(--line));border-radius:3px;background:color-mix(in srgb,var(--tone) 7%,#0b141c);color:var(--tone);font-size:9.5px;line-height:1.55;white-space:nowrap}
+
+/* relation card */
+.rel-card{flex:none;padding:11px 11px 9px;border:1px solid var(--line);border-radius:6px;background:#0c151e}
+.rel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:7px}
+.rel-head-left{min-width:0}
+.rel-kicker{display:block;font-size:10px;color:var(--faint);line-height:1.4}
+.rel-title{display:block;font-size:13px;font-weight:650;color:#e7eef3;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rel-title.is-symbol{font-family:var(--mono);font-size:12px}
+.rel-count{flex:none;font:9.5px var(--mono);color:var(--faint);padding-top:2px;white-space:nowrap}
+.rel-graph{position:relative;height:180px;border:1px solid var(--line);border-radius:4px;overflow:hidden;background:
+  radial-gradient(circle at 50% 50%,rgba(27,47,63,.45),rgba(8,14,20,.45) 70%),
+  linear-gradient(rgba(143,176,197,.028) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(143,176,197,.028) 1px,transparent 1px);
+  background-size:auto,18px 18px,18px 18px;
+}
+.rel-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.rel-edge{stroke:#2e4050;stroke-width:1;fill:none;vector-effect:non-scaling-stroke}
+.rel-edge.is-hot{stroke:#5d7b91}
+.rel-graph.is-live .rel-edge.is-hot{stroke:var(--tone);opacity:.8}
+.rel-node{position:absolute;z-index:2;transform:translate(-50%,-50%);display:grid;gap:1px;justify-items:center;max-width:88px;padding:4px 6px;border:1px solid var(--line-strong);border-radius:4px;background:#0d1821;cursor:pointer;line-height:1.25;box-shadow:0 3px 10px rgba(0,0,0,.25);transition:border-color .16s,background .16s}
+.rel-node:hover{border-color:var(--blue);background:#12212d;z-index:4}
+.rel-node .rel-node-type{font-size:8.5px;color:var(--faint);line-height:1.2;white-space:nowrap}
+.rel-node strong{display:block;max-width:100%;font-size:10.5px;font-weight:600;color:#dbe7ef;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rel-node strong.is-symbol{font-family:var(--mono);font-size:9.5px;font-weight:500}
+.rel-node.is-center{z-index:3;max-width:100px;padding:6px 8px;border-color:var(--tone-line);background:linear-gradient(160deg,#132531,#0c1721);cursor:default;box-shadow:0 0 0 1px color-mix(in srgb,var(--tone) 18%,transparent),0 4px 16px rgba(0,0,0,.28)}
+.rel-node.is-center:hover{border-color:var(--tone-line);background:linear-gradient(160deg,#132531,#0c1721)}
+.rel-node.is-center .rel-node-type{color:var(--tone)}
+.rel-node.is-center strong{font-size:11.5px;color:#f2f7fa;max-width:88px}
+.rel-graph[data-count="3"] .rel-node,.rel-graph[data-count="4"] .rel-node{max-width:132px}
+.rel-graph[data-count="3"] .rel-node strong,.rel-graph[data-count="4"] .rel-node strong{max-width:122px;font-size:10px}
+.rel-graph[data-count="3"] .rel-node.is-center,.rel-graph[data-count="4"] .rel-node.is-center{max-width:100px}
+.rel-graph[data-count="3"] .rel-node.is-center strong,.rel-graph[data-count="4"] .rel-node.is-center strong{max-width:88px}
+.rel-node.is-center strong.is-symbol{font:600 11.5px var(--mono)}
+.rel-edge-label{position:absolute;z-index:1;transform:translate(-50%,-50%);padding:0 4px;border:1px solid var(--line);border-radius:3px;background:#0b141c;color:var(--faint);font-size:8.5px;line-height:1.45;white-space:nowrap;pointer-events:none}
+.rel-graph.is-live .rel-edge-label.is-hot{color:var(--tone);border-color:color-mix(in srgb,var(--tone) 34%,var(--line));background:#0b151e}
+.rel-list{list-style:none;margin:7px 0 0;padding:0;display:grid;gap:1px;max-height:180px;overflow:auto;scrollbar-width:thin;scrollbar-color:rgba(150,183,202,.2) transparent}
+.rel-item button{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px;align-items:start;padding:5px 5px;border:0;border-radius:4px;background:transparent;text-align:left;cursor:pointer}
+.rel-item button:hover{background:#111d27}
+.rel-type{display:inline-flex;align-items:center;justify-content:center;min-width:48px;padding:1px 5px;border:1px solid var(--line);border-radius:3px;background:#0a131b;color:var(--muted);font-size:9px;line-height:1.55;white-space:nowrap}
+.rel-item.is-hot .rel-type{border-color:var(--blue-line);background:var(--blue-soft);color:var(--blue)}
+.rel-list.is-live .rel-item.is-hot .rel-type{border-color:var(--tone-line);background:var(--tone-soft);color:var(--tone)}
+.rel-body{min-width:0}
+.rel-body strong{display:block;font-size:10.5px;font-weight:600;color:#dce7ee;line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rel-body strong.is-symbol{font-family:var(--mono);font-size:9.5px;font-weight:500}
+.rel-body small{display:block;margin-top:1px;font-size:9.5px;line-height:1.5;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* phase track */
+.phase-card{flex:none;padding:10px 10px 8px;border:1px solid var(--line);border-radius:6px;background:#0c151e}
+.phase-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 3px 5px}
+.phase-head h2{font-size:11px;font-weight:650;color:#dbe7ef;letter-spacing:.02em}
+.phase-head span{font:9.5px var(--mono);color:var(--faint)}
+.phase-list{list-style:none;margin:0;padding:0;display:grid;gap:2px;position:relative}
+.phase-list::before{content:"";position:absolute;left:14px;top:14px;bottom:14px;width:1px;background:var(--line);pointer-events:none}
+.phase-item{position:relative;--pt:var(--blue);--pt-soft:var(--blue-soft);--pt-line:var(--blue-line)}
+.phase-item[data-tone="edit"]{--pt:var(--amber);--pt-soft:var(--amber-soft);--pt-line:var(--amber-line)}
+.phase-item[data-tone="verify"]{--pt:var(--green);--pt-soft:var(--green-soft);--pt-line:var(--green-line)}
+.phase-btn{position:relative;display:grid;grid-template-columns:19px 42px minmax(0,1fr) auto;gap:7px;align-items:center;width:100%;padding:3px 3px;border:0;border-radius:4px;background:transparent;text-align:left;cursor:pointer}
+.phase-btn:hover{background:#111c26}
+.phase-dot{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line-strong);background:#0b141c;color:var(--faint);font:600 8.5px var(--mono);position:relative;z-index:1}
+.phase-item.is-done .phase-dot{border-color:var(--blue-line);color:var(--blue);background:rgba(14,31,42,.95)}
+.phase-item.is-current .phase-btn{background:linear-gradient(90deg,var(--pt-soft),rgba(255,255,255,.012))}
+.phase-item.is-current .phase-dot{border-color:var(--pt);background:var(--pt);color:#081219;box-shadow:0 0 0 3px var(--pt-soft)}
+.phase-name{font-size:10px;font-weight:600;color:var(--muted);white-space:nowrap}
+.phase-item.is-current .phase-name{color:var(--pt)}
+.phase-short{font-size:10.5px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.phase-item.is-done .phase-short{color:#a9bcc9}
+.phase-item.is-current .phase-short{color:var(--ink);font-weight:500}
+.phase-symbol{font:9px var(--mono);color:var(--faint);white-space:nowrap;max-width:88px;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.phase-item.is-current .phase-symbol{color:var(--pt)}
+
+.atomic-view[data-atomic-tone="inspect"]{--tone:var(--blue);--tone-soft:var(--blue-soft);--tone-line:var(--blue-line)}
+.atomic-view[data-atomic-tone="edit"]{--tone:var(--amber);--tone-soft:var(--amber-soft);--tone-line:var(--amber-line)}
+.atomic-view[data-atomic-tone="verify"]{--tone:var(--green);--tone-soft:var(--green-soft);--tone-line:var(--green-line)}
+
+/* animations */
+@keyframes pipPulse{0%,100%{opacity:1}50%{opacity:.42}}
+@keyframes tileIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+@keyframes tileScan{0%{transform:translateX(-120%)}55%,100%{transform:translateX(240%)}}
+@keyframes atomicScan{0%{left:3%}50%{left:97%}100%{left:3%}}
+
+/* responsive */
+@media(max-width:1280px){
+  .workspace{grid-template-columns:minmax(0,1fr) 334px}
+  .agent-sentence{font-size:14px}
+  .rel-graph{height:180px}
+}
+@media(max-width:1120px){
+  body{overflow:auto}
+  .app{height:auto;min-height:100vh}
+  .workspace{grid-template-columns:1fr;flex:none}
+  .atlas-panel{height:min(78vh,780px);min-height:600px}
+  .rail{overflow:visible;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:start}
+  .agent-card{grid-column:1/-1}
+  .rel-card,.phase-card{min-width:0}
+  .rel-graph{height:210px}
+  .rel-list{max-height:220px}
+}
+@media(max-width:820px){
+  .topbar{height:auto;flex-wrap:wrap;gap:8px;padding:9px 12px}
+  .brand{flex:1}
+  .task-bar{order:3;flex-basis:100%;padding:6px 0 0;border-left:0;border-top:1px solid var(--line);flex-wrap:wrap}
+  .workspace{padding:8px 8px 12px}
+  .atlas-panel{height:auto;min-height:0}
+  .stage-wrap{min-height:520px}
+  .rail{grid-template-columns:1fr}
+  .agent-card{grid-column:auto}
+  .atom-body{grid-template-columns:1fr}
+  .atomic-overview{grid-template-columns:1fr}
+  .atom-path{max-width:100%;white-space:normal}
+  .atlas-toolbar{height:auto;min-height:40px;flex-wrap:wrap;padding:5px 8px;gap:5px}
+  .crumbs{flex:1 1 100%;overflow-x:auto}
+  .atlas-tools{flex:1 1 100%;justify-content:space-between}
+  .atlas-foot{height:auto;min-height:26px;padding:4px 10px;flex-wrap:wrap;gap:3px 10px;white-space:normal}
+  .task-bar strong{white-space:normal}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+</style>
+</head>
+
+<body>
+<div class="app" id="app" data-step="0" data-tone="inspect" data-edit="false" data-verified="false">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <div class="brand-text"><strong>MC Source Atlas</strong><span>Minecraft 源码图谱</span></div>
+    </div>
+    <div class="task-bar">
+      <span class="task-label">当前任务</span>
+      <strong>为星辉灯添加右键回应</strong>
+      <span class="task-meta">星野手记 · Fabric 1.21.4 · 原版 + 模组元素</span>
+    </div>
+    <div class="top-actions">
+      <button class="follow-btn is-following" id="followBtn" type="button"><i aria-hidden="true"></i><span id="followLabel">跟随现场中</span></button>
+      <button class="play-btn" id="playBtn" type="button" aria-pressed="false"><span class="glyph" id="playGlyph">▶</span><span id="playLabel">播放现场</span></button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <main class="atlas-panel" aria-label="Minecraft 源码层级地图">
+      <div class="atlas-toolbar">
+        <nav class="crumbs" id="crumbs" aria-label="源码层级路径"></nav>
+        <div class="atlas-tools">
+          <span class="roam-note" id="roamNote" hidden>自由查看中 · Agent 仍在继续</span>
+          <span class="depth-chip" id="depthChip">第 1 层 · 9 个领域</span>
+        </div>
+      </div>
+      <div class="stage-wrap" id="stageWrap">
+        <div class="treemap" id="treemap" role="group" aria-label="源码要素嵌套卡片"></div>
+        <div class="atomic" id="atomic" hidden></div>
+      </div>
+      <footer class="atlas-foot">
+        <span id="coverage">全量索引就绪</span>
+        <span class="foot-legend"><b class="lg-inspect"></b>正在查看 <b class="lg-edit"></b>正在编写 <b class="lg-verify"></b>已验证</span>
+      </footer>
+    </main>
+
+    <aside class="rail" aria-label="Agent 现场与关联">
+      <section class="agent-card" id="agentCard" aria-live="polite">
+        <div class="agent-head">
+          <span class="agent-kicker"><i aria-hidden="true"></i>Agent 现场</span>
+          <span class="agent-count" id="agentCount">第 1 / 6 步</span>
+        </div>
+        <div class="agent-phase-row">
+          <span class="phase-pill" id="agentPhase">定位</span>
+          <span class="mode-chip" id="agentMode">正在查看 · 只读</span>
+        </div>
+        <h2 class="agent-sentence" id="agentSentence"></h2>
+        <p class="agent-detail" id="agentDetail"></p>
+        <div class="agent-target">
+          <span class="agent-target-label">目标源码要素</span>
+          <div class="path-chips" id="agentPath"></div>
+        </div>
+        <div class="agent-action" id="agentAction"></div>
+        <div class="delta-block">
+          <div class="delta-pending">还没有改动，Agent 正在阅读已有机制</div>
+          <div class="delta-live">
+            <div class="delta-row"><span class="delta-old">沿用默认回应 PASS</span><span class="delta-arrow">→</span><span class="delta-new">返回 SUCCESS · 扩散星辉脉冲</span></div>
+            <div class="delta-tags"><span>新增 · 右键回应</span><span>覆写 · useWithoutItem</span><span>牵动 · 光照 / 粒子 / 声音</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="rel-card" aria-label="当前要素的关联">
+        <div class="rel-head">
+          <div class="rel-head-left">
+            <span class="rel-kicker">关联</span>
+            <strong class="rel-title" id="relTitle"></strong>
+          </div>
+          <span class="rel-count" id="relCount"></span>
+        </div>
+        <div class="rel-graph" id="relGraph" aria-label="要素关联图"></div>
+        <ul class="rel-list" id="relList" aria-label="关联列表"></ul>
+      </section>
+
+      <section class="phase-card" aria-label="现场轨迹">
+        <div class="phase-head"><h2>现场轨迹</h2><span id="phaseCount">6 步</span></div>
+        <ol class="phase-list" id="phaseList"></ol>
+      </section>
+    </aside>
+  </div>
+</div>
+
+
+<script>
+(() => {
+  'use strict';
+
+  /* ------------------------------------------------------------------ data */
+  const NODES = new Map();
+  const COLORS = {
+    blocks: '#d79a5d', world: '#50b3a2', entities: '#a28ce0', items: '#6da2e2',
+    network: '#67bfd8', client: '#dc7f9a', resources: '#a7c16d', boot: '#99a9bd',
+    core: '#8d93b3', mod: '#ffb25e'
+  };
+
+  function node(spec) {
+    if (!spec.id || NODES.has(spec.id)) throw new Error(`bad node id: ${spec.id}`);
+    NODES.set(spec.id, spec);
+    return spec;
+  }
+  const A = (id, name, note, weight = 10, extra = {}) => node({ id, name, kind: 'atomic', tag: extra.tag || '要素', note, weight, ...extra });
+  const C = (id, name, note, weight, children, extra = {}) => node({ id, name, kind: 'class', tag: extra.tag || '类', note, weight, children, ...extra });
+  const G = (id, name, note, weight, children, extra = {}) => node({ id, name, kind: 'group', tag: extra.tag || '子系统', note, weight, children, ...extra });
+  const D = (id, name, note, weight, children, extra = {}) => node({ id, name, kind: 'domain', tag: '领域', note, weight, children, ...extra });
+  const atoms = (prefix, rows) => rows.map((row, i) => A(`${prefix}-a${i + 1}`, row[0], row[1], row[2] || 10, { tag: row[3] || '成员' }));
+  const leafClass = (id, name, note, weight, members, extra = {}) => C(id, name, note, weight, atoms(`${id}-m`, members), extra);
+
+  /* -- key atomic mechanisms -- */
+  const useWithoutItemIO = {
+    inputs: [
+      { term: 'BlockState', gloss: '这一格方块此刻的状态' },
+      { term: 'Level', gloss: '它所在的世界：客户端或服务端' },
+      { term: 'BlockPos', gloss: '它位于哪一格坐标' },
+      { term: 'Player', gloss: '是谁触发了这次使用' },
+      { term: 'BlockHitResult', gloss: '点中了哪一面、哪个位置' }
+    ],
+    stages: [
+      { term: 'BlockBehaviour.useWithoutItem', title: '基类先给出默认回应', text: '方块基类默认返回 PASS，意思是“我不处理”，把决定权交还上层交互链。' },
+      { term: '具体方块覆写', title: '子类改写这一次回应', text: '箱子、按钮、工作台等具体方块覆写这个方法，改成打开界面、按下按钮或触发自己的逻辑。' },
+      { term: '结果回到交互链', title: '上层据此决定后续', text: '调用方根据结果决定继续、结算还是同步状态；只有服务端给出的结果才是最终状态。' }
+    ],
+    outputs: [
+      { term: 'PASS', gloss: '没有处理，交回上层继续' },
+      { term: 'SUCCESS', gloss: '处理成功，按成功结算' },
+      { term: 'CONSUME', gloss: '已消耗这次使用，不再继续' },
+      { term: 'FAIL', gloss: '明确拒绝这次使用' }
+    ],
+    rules: [
+      '默认实现只返回 PASS，不修改世界。',
+      '真正改变世界状态的动作应由服务端执行。',
+      '依赖物品的交互需要在 useItemOn 与 ItemStack 一侧协同。'
+    ]
+  };
+  const useItemOnIO = {
+    inputs: [
+      { term: 'BlockState', gloss: '被点击方块此刻的状态' },
+      { term: 'ItemStack', gloss: '玩家手里拿着的物品' },
+      { term: 'InteractionHand', gloss: '用了主手还是副手' },
+      { term: 'BlockHitResult', gloss: '点中的方块、面与精确位置' }
+    ],
+    stages: [
+      { term: '方块先响应', title: '交给方块行为处理', text: '带着物品的点击先进入方块的 useItemOn；方块可以先决定自己是否消耗这次操作。' },
+      { term: '物品再响应', title: '交给物品的 useOn', text: '若方块不接管，物品可以继续响应，例如用锄头把草方块变成耕地。' },
+      { term: '返回统一结果', title: 'InteractionResult 收口', text: '无论哪一方处理，都用同一个结果类型告诉上层：继续、成功还是拒绝。' }
+    ],
+    outputs: [
+      { term: 'SUCCESS', gloss: '交互成功，按成功结算' },
+      { term: 'PASS', gloss: '这一层不处理，交回上层' },
+      { term: 'CONSUME', gloss: '已消耗这次使用' },
+      { term: 'FAIL', gloss: '拒绝这次交互' }
+    ],
+    rules: ['方块优先于物品响应。', '结果类型统一，调用方不需要知道是谁处理的。']
+  };
+  const gameModeIO = {
+    inputs: [
+      { term: 'ServerPlayer', gloss: '发出请求的服务端玩家' },
+      { term: 'Level', gloss: '玩家所在的服务端世界' },
+      { term: 'ItemStack', gloss: '手里拿着的物品' },
+      { term: 'InteractionHand', gloss: '用哪只手' },
+      { term: 'BlockHitResult', gloss: '点中了哪个方块、哪一面' }
+    ],
+    stages: [
+      { term: 'ServerGamePacketListenerImpl', title: '服务端接住数据包', text: '来自客户端的方块使用包到达服务端连接层，交给玩家交互逻辑处理。' },
+      { term: 'ServerPlayerGameMode.useItemOn', title: '校验并进入交互', text: '先确认玩家与方块的位置、状态是否允许交互，再调用方块状态的使用入口。' },
+      { term: '方块与物品协商', title: 'useItemOn → useWithoutItem', text: '方块先给出回应；无物品参与或方块不接管时，会落到 useWithoutItem 的默认或覆写实现。' },
+      { term: 'InteractionResult', title: '结果结算并同步', text: '根据返回结果决定是否继续、是否播放声音，以及把哪些状态变化同步给客户端。' }
+    ],
+    outputs: [
+      { term: 'InteractionResult', gloss: '本次交互的结果，回到数据包处理方' },
+      { term: '世界变化', gloss: '方块状态、容器或实体状态同步到客户端' }
+    ],
+    rules: ['服务端是最终裁决者。', '客户端只发请求与预测，不能直接决定服务端状态。']
+  };
+  const starLampUseIO = {
+    inputs: [
+      { term: 'BlockState', gloss: '星辉灯此刻的状态：亮 / 灭、冷却' },
+      { term: 'Level', gloss: '星辉灯所在的世界' },
+      { term: 'BlockPos', gloss: '星辉灯所在的方块坐标' },
+      { term: 'Player', gloss: '右键它的玩家' },
+      { term: 'BlockHitResult', gloss: '点中的面与位置' }
+    ],
+    stages: [
+      { term: '星辉灯.useWithoutItem', title: '接住右键', text: '不再沿用默认回应，而是进入星辉灯自己的右键逻辑；条件不满足时仍然返回 PASS。' },
+      { term: '星辉脉冲', title: '点亮周围并给出反馈', text: '用 Level 与 BlockPos 让周围 3×3 被提亮，播放星尘粒子与一声清亮轻响。' },
+      { term: 'BlockState.lit', title: '写入亮起状态', text: '把 lit 状态改为 true，并把状态变化同步给附近客户端；冷却用于避免连续刷屏。' },
+      { term: 'InteractionResult.SUCCESS', title: '告诉上层：已处理', text: '返回 SUCCESS，交互链不再继续尝试别的回应。' }
+    ],
+    outputs: [
+      { term: 'SUCCESS', gloss: '已处理这次右键，并产生星辉脉冲' },
+      { term: 'PASS', gloss: '冷却中或条件不满足时放行，不吞掉右键' }
+    ],
+    rules: [
+      '状态与效果由服务端决定，客户端只呈现结果。',
+      '每次成功只消耗一次冷却，避免高频特效。',
+      '方块的 lit 状态与脉冲表现保持一致。'
+    ]
+  };
+
+  /* -- 01 方块与流体 -- */
+  D('blocks', '方块与流体', '方块怎样存在、回应、更新，流体又怎样流动', 24, [
+    G('block-behaviour', '方块行为', '方块放置、右键与邻居变化时的共享规则', 30, [
+      C('class-block-behaviour', 'BlockBehaviour', '所有方块共享的行为基类：放置、右键、破坏与邻居变化', 36, [
+        A('use-without-item', 'useWithoutItem', '没有物品参与时，方块对一次“使用”的默认与可覆写回应', 30, {
+          tag: '方法', io: useWithoutItemIO,
+          links: [
+            { to: 'game-mode-use-item-on', type: '调用', dir: 'in', why: '服务端方块使用链会走到方块行为，让具体方块决定回应。' },
+            { to: 'state-use-without-item', type: '转发', dir: 'in', why: 'BlockStateBase 的同名方法把使用请求转交给方块实现。' },
+            { to: 'interaction-result', type: '返回', dir: 'out', why: '返回 PASS / SUCCESS / CONSUME / FAIL 之一，交给上层继续或结算。' },
+            { to: 'star-lamp-use', type: '覆写', dir: 'in', why: '模组方块星辉灯覆写了这个回应点，加入自己的右键行为。' }
+          ]
+        }),
+        A('use-item-on', 'useItemOn', '带着物品点击方块时，方块与物品先协商，再决定是否落到 useWithoutItem', 24, { tag: '方法', io: useItemOnIO }),
+        A('neighbor-changed', 'neighborChanged', '相邻方块或状态变化时，返回这个方块应该变成的新状态', 18, { tag: '方法' }),
+        A('get-state-for-placement', 'getStateForPlacement', '放置前根据位置与上下文决定初始 BlockState', 14, { tag: '方法' }),
+        A('block-properties', 'Properties', '方块共享的设置：硬度、声音、亮度、掉落表等', 13, { tag: '配置' })
+      ], {
+        links: [
+          { to: 'class-block', type: '子类', dir: 'out', why: 'Block 是它的子类，继承并覆写这里的默认行为。' },
+          { to: 'game-mode-use-item-on', type: '调用', dir: 'in', why: '服务端交互入口通过方块状态调用这里的行为。' },
+          { to: 'class-block-state-base', type: '委托', dir: 'in', why: '方块状态的同名方法把规则查询与回应委托给方块行为。' }
+        ]
+      }),
+      C('class-block', 'Block', '具体方块的基类：构造时带上属性，并可覆写行为', 23, [
+        A('block-constructor', 'Block(Properties)', '把一份方块属性变成方块实例', 26, { tag: '构造' }),
+        A('block-update-shape', 'updateShape', '邻居改变时，返回自己应该变成的新状态', 22, { tag: '方法' }),
+        A('block-get-drops', 'getDrops', '方块被破坏时生成要掉落的物品', 18, { tag: '方法' }),
+        A('block-append-hover', 'appendHoverText', '给物品形态的提示文本追加说明', 14, { tag: '方法' })
+      ]),
+      C('class-block-state-base', 'BlockStateBase', '一格方块的全部当前状态，查询与转发都经过这里', 20, [
+        A('state-get-block', 'getBlock', '从状态反查它属于哪种方块', 20, { tag: '方法' }),
+        A('state-get-collision', 'getCollisionShape', '返回这个状态对实体的碰撞形状', 18, { tag: '方法' }),
+        A('state-use-without-item', 'useWithoutItem', '把使用请求转发给所属方块的 useWithoutItem', 20, {
+          tag: '方法',
+          links: [{ to: 'use-without-item', type: '转交', dir: 'out', why: '同名方法把使用请求转交给 BlockBehaviour.useWithoutItem。' }]
+        }),
+        A('state-is-air', 'isAir', '这个状态是否代表空气', 10, { tag: '方法' })
+      ]),
+      C('class-blocks', 'Blocks', '原版方块的统一登记入口，返回现成方块实例', 11, [
+        A('blocks-register', 'register', '给一个新方块登记注册名并返回实例', 22, { tag: '方法' }),
+        A('blocks-constants', 'STONE / GRASS_BLOCK / …', '原版方块实例的静态常量', 18, { tag: '常量' })
+      ]),
+      A('interaction-result', 'InteractionResult', '一次使用的四种结果：PASS、SUCCESS、CONSUME、FAIL', 12, { tag: '结果类型' })
+    ], { code: 'world.block.state · world.level.block' }),
+
+    G('block-entities', '方块实体', '会记事儿的方块：背包、熔炉、漏斗都靠它保存状态', 15, [
+      C('class-block-entity', 'BlockEntity', '需要保存状态的方块所继承的基类', 38, [
+        A('be-tick', 'tick', '每个游戏刻调用一次，让方块实体更新自己', 20, { tag: '方法' }),
+        A('be-save', 'saveAdditional', '把需要保存的数据写进存档标签', 16, { tag: '方法' }),
+        A('be-load', 'loadAdditional', '从存档标签恢复数据', 15, { tag: '方法' }),
+        A('be-update-tag', 'getUpdateTag', '生成同步给客户端的方块实体数据', 14, { tag: '方法' })
+      ]),
+      leafClass('class-block-container', 'Container', '物品栏容器的统一读写接口', 24, [
+        ['getItem', '读取某个槽位的物品', 10, '方法'], ['setItem', '写入某个槽位并触发变更', 10, '方法'], ['getContainerSize', '容器有多少个槽位', 9, '方法']
+      ]),
+      leafClass('class-randomizable-container', 'RandomizableContainer', '战利品容器：打开时按种子填充随机物品', 18, [
+        ['unpackLootTable', '按种子展开战利品表', 11, '方法'], ['setLootTable', '指定要使用的战利品表', 10, '方法']
+      ]),
+      ...atoms('be-common', [
+        ['ChestBlockEntity', '箱子的方块实体：保存物品并响应打开', 12, '类'],
+        ['FurnaceBlockEntity', '熔炉的方块实体：记录燃烧与烧炼进度', 12, '类'],
+        ['HopperBlockEntity', '漏斗的方块实体：按刻搬运物品', 10, '类']
+      ])
+    ], { code: 'world.level.block.entity' }),
+
+    G('block-updates', '方块更新', '改一格方块之后，谁被通知、谁需要重算', 14, [
+      leafClass('class-level-chunk', 'LevelChunk', '一个区块的运行时容器：保存方块状态、方块实体与高度图', 34, [
+        ['setBlockState', '替换某一格的方块状态，并返回旧状态', 15, '方法'], ['addAndRegisterBlockEntity', '登记一个新的方块实体', 11, '方法'], ['getBlockEntity', '按坐标读取方块实体', 11, '方法']
+      ]),
+      leafClass('class-level-chunk-section', 'LevelChunkSection', '区块的 16×16×16 段：用调色板压缩方块状态', 24, [
+        ['setBlockState', '在一段内写入方块状态', 11, '方法'], ['maybeHas', '快速判断这一段是否可能有某类方块', 9, '方法']
+      ]),
+      ...atoms('block-updates', [
+        ['Block.updateOrDestroy', '某格方块被替换时，让旧方块处理移除并生成掉落', 14, '方法'],
+        ['Block.updateFromNeighbourShapes', '按邻居形状重算自己的形状', 12, '方法'],
+        ['LevelChunk.markUnsaved', '标记区块已改动、等待保存', 9, '方法']
+      ])
+    ], { code: 'world.level.chunk · world.level.block' }),
+
+    G('block-shapes', '形状与碰撞', '方块占多大空间、挡在哪里、轮廓长什么样', 11, [
+      ...atoms('shapes', [
+        ['VoxelShape', '由若干长方体组成的精确形状', 14, '类'],
+        ['Shapes', '常用方块与实体形状的工厂方法', 12, '类'],
+        ['CollisionGetter', '按区域查询碰撞体的接口', 10, '接口'],
+        ['BlockGetter', '按坐标读取方块状态的通用接口', 10, '接口']
+      ])
+    ], { code: 'world.phys.shapes' }),
+
+    G('fluids', '流体', '水与岩浆的流动、扩散与方块形态', 10, [
+      ...atoms('fluids', [
+        ['FlowingFluid', '流体如何流动、扩散、转化为其它状态', 14, '类'],
+        ['FluidState', '一格流体的当前状态：类型、高度、是否源', 12, '类'],
+        ['LiquidBlock', '会流动的方块外壳，把液体挂进方块世界', 10, '类']
+      ])
+    ], { code: 'world.level.material · world.level.block' }),
+
+    G('special-blocks', '红石与特殊方块', '在通用方块体系上叠加专属规则的方块', 10, [
+      ...atoms('special-blocks', [
+        ['RedStoneWireBlock', '红石粉：按邻居信号决定充能强度', 12, '类'],
+        ['SignalGetter', '读取某一格红石信号的接口', 10, '接口'],
+        ['ChestBlock', '箱子：把右键交给方块实体并打开容器', 10, '类'],
+        ['CropBlock', '作物：按随机刻推进生长阶段', 10, '类']
+      ])
+    ], { code: 'world.level.block' }),
+
+    G('mod-elements', '模组元素', 'Agent 写入的新方块、物品与配方会挂在这里', 20, [
+      C('star-lamp', '星辉灯', '模组新增方块：右键扩散星辉脉冲，可以亮起与熄灭', 52, [
+        A('star-lamp-use', 'useWithoutItem', '星辉灯覆写：接受右键，点亮周围并播放星辉脉冲，再返回 SUCCESS', 32, {
+          tag: '覆写方法', requiresEdit: true, verifiedByStep: 5, io: starLampUseIO,
+          links: [
+            { to: 'use-without-item', type: '覆写', dir: 'out', why: '覆写原版方块基类的 useWithoutItem 回应点。' },
+            { to: 'interaction-result', type: '返回', dir: 'out', why: '处理后返回 SUCCESS；条件不满足时退回 PASS。' },
+            { to: 'class-level', type: '作用于', dir: 'out', why: '通过 Level 与 BlockPos 把星辉脉冲写进周围世界。' }
+          ]
+        }),
+        A('star-lamp-state', 'lit 状态', '记录星辉灯当前是否点亮，并用冷却避免连续右键刷屏', 20, { tag: '状态', requiresEdit: true }),
+        A('star-lamp-sound', '星辉音效', '右键时播放一声清亮的提示音（自定义 SoundEvent）', 14, { tag: '资源引用', requiresEdit: true }),
+        A('star-lamp-item', '物品形态', '星辉灯作为物品时的形态与放置逻辑', 16, { tag: 'BlockItem', requiresEdit: true })
+      ], {
+        requiresEdit: true, verifiedByStep: 5, code: 'xingye:star_lamp',
+        links: [
+          { to: 'use-without-item', type: '覆写', dir: 'out', why: '右键回应覆写自 BlockBehaviour.useWithoutItem。' },
+          { to: 'registry-block', type: '注册于', dir: 'out', why: '方块实例登记在 BuiltInRegistries.BLOCK 中。' },
+          { to: 'star-recipe', type: '配方产物', dir: 'in', why: '星辉配方产出的就是星辉灯。' }
+        ]
+      }),
+      A('star-ore', '星辉矿石', '模组矿石方块：生成在洞穴深处，用镐挖掘后掉落星辉碎片', 19, { tag: '新方块', requiresEdit: true, links: [{ to: 'star-shard', type: '掉落', dir: 'out', why: '星辉矿石被正确工具挖掘后掉落星辉碎片。' }] }),
+      A('star-shard', '星辉碎片', '模组材料物品：由星辉矿石掉落，用于合成星辉灯', 15, { tag: '新物品', requiresEdit: true }),
+      A('star-recipe', '星辉配方', '有序配方：2 星辉碎片 + 1 玻璃 → 1 星辉灯', 14, { tag: '配方', requiresEdit: true })
+    ], {
+      tag: '模组新增', requiresEdit: true, placeholder: true, code: 'mod · xingye',
+      links: [
+        { to: 'use-without-item', type: '覆写点', dir: 'out', why: '模组方块星辉灯覆写了原版的右键回应机制。' },
+        { to: 'registry-block', type: '登记到', dir: 'out', why: '模组方块同样要登记进 BuiltInRegistries.BLOCK。' }
+      ]
+    })
+  ], { code: 'world.level.block · world.level.material' }),
+
+  /* -- 02 世界与区块 -- */
+  D('world', '世界与区块', '一份世界如何被加载、推进、存储与生成', 20, [
+    G('level', '关卡世界', '一份世界在运行时的总入口：服务端计算，客户端呈现', 26, [
+      C('class-level', 'Level', '所有维度世界共享的抽象：读写方块、实体、时间与声音', 32, [
+        A('level-get-block-state', 'getBlockState', '按 BlockPos 读取这一格方块状态', 20, { tag: '方法' }),
+        A('level-set-block', 'setBlock', '写入一格方块，并进入更新与同步流程', 22, { tag: '方法' }),
+        A('level-get-entities', 'getEntities', '按范围、类型或条件查询实体', 16, { tag: '方法' }),
+        A('level-play-sound', 'playSound', '向附近玩家播放一个声音事件', 14, { tag: '方法' }),
+        A('level-send-particles', 'sendParticles', '在指定位置生成粒子效果', 14, { tag: '方法' })
+      ]),
+      leafClass('class-server-level', 'ServerLevel', '服务端世界：真正推进时间、实体、方块与存档', 28, [
+        ['tick', '推进时间、方块、实体与天气的主循环', 18, '方法'], ['addEntity', '把实体加入世界并开始追踪', 12, '方法'], ['save', '把区块与数据写入存档', 12, '方法'], ['getChunkSource', '取得区块调度器', 10, '方法']
+      ]),
+      leafClass('class-client-level', 'ClientLevel', '客户端世界：呈现与本地预测，最终以服务端为准', 20, [
+        ['tick', '客户端本地每刻更新', 14, '方法'], ['addEntity', '在客户端加入实体', 10, '方法'], ['setTimeFromServer', '按服务端同步时间', 9, '方法']
+      ])
+    ], { code: 'world.level' }),
+    G('chunks', '区块与存储', '世界按区块加载、生成与卸载，每格状态存在段里', 22, [
+      leafClass('class-chunk-map', 'ChunkMap', '服务端区块调度：加载、生成、卸载与玩家追踪', 34, [
+        ['updatePlayerStatus', '按玩家位置加载或卸载区块', 15, '方法'], ['getChunkFuture', '获取或生成指定区块', 15, '方法'], ['getPlayersCloseForSpawning', '取得生成区域附近的玩家', 10, '方法']
+      ]),
+      leafClass('class-chunk-access', 'ChunkAccess', '一个区块的通用数据访问接口', 22, [
+        ['getBlockState', '在世界坐标读取方块状态', 12, '方法'], ['setBlockState', '写入方块状态', 12, '方法'], ['getOrCreateHeightmap', '取得或创建高度图', 10, '方法']
+      ]),
+      leafClass('class-chunk-generator', 'ChunkGenerator', '把噪声、群系与地物拼成一个区块', 22, [
+        ['buildSurface', '铺设表层与基岩', 12, '方法'], ['fillFromNoise', '用噪声填满地形', 14, '方法'], ['applyCarvers', '开挖洞穴与峡谷', 10, '方法']
+      ])
+    ], { code: 'server.level · world.level.chunk' }),
+    G('worldgen', '世界生成', '地形、群系、地物与结构怎样被决定', 20, [
+      ...atoms('worldgen', [
+        ['BiomeSource', '决定某位置属于哪个生物群系', 16, '类'],
+        ['Feature', '可放置的地物：矿脉、树木、花', 14, '类'],
+        ['Structure', '大型结构的生成与定位', 14, '类'],
+        ['PlacedFeature', '地物 + 放置规则的组合', 12, '类'],
+        ['NoiseRouter', '把多个噪声函数路由到地形参数', 14, '类']
+      ])
+    ], { code: 'world.level.levelgen' }),
+    G('lighting', '光照引擎', '天空光与方块光怎样传播和衰减', 12, [
+      ...atoms('lighting', [
+        ['LevelLightEngine', '世界光照的统一入口：天空光与方块光', 14, '类'],
+        ['SkyLightEngine', '天空光的传播与重算', 12, '类'],
+        ['BlockLightEngine', '方块光源的传播与移除', 12, '类'],
+        ['LightEngine', '光照队列与分层存储的通用实现', 12, '类'],
+        ['DataLayer', '一层的紧凑位存储', 9, '类']
+      ])
+    ], { code: 'world.level.lighting' }),
+    G('persistence', '持久化', '世界和玩家数据怎样写入存档、重启后还原', 12, [
+      ...atoms('persistence', [
+        ['SavedData', '按维度保存的持久化数据', 12, '类'],
+        ['DimensionDataStorage', '某维度下 SavedData 的读写与缓存', 12, '类'],
+        ['LevelStorageSource', '关卡目录与存档访问', 12, '类'],
+        ['PlayerDataStorage', '玩家数据的加载与保存', 10, '类']
+      ])
+    ], { code: 'world.level.storage' })
+  ], { code: 'world.level · world.level.chunk · world.level.levelgen' }),
+
+  /* -- 03 实体与玩家 -- */
+  D('entities', '实体与玩家', '实体怎样存在、被推进、被伤害，玩家又怎样与它们不同', 15, [
+    G('entity-base', '实体基础', '所有实体的共同底座：位置、碰撞、保存与刻', 24, [
+      leafClass('class-entity', 'Entity', '所有实体的基类：位置、移动、碰撞、保存与同步', 34, [
+        ['tick', '每刻更新实体', 14, '方法'], ['setPos', '设置实体坐标', 10, '方法'], ['save', '写入保存数据', 12, '方法'], ['getBoundingBox', '当前碰撞箱', 10, '方法']
+      ]),
+      leafClass('class-living-entity', 'LivingEntity', '有生命值的实体：受伤、回血、装备与死亡', 28, [
+        ['hurt', '受到一次伤害', 14, '方法'], ['heal', '恢复生命值', 10, '方法'], ['die', '死亡结算', 10, '方法']
+      ]),
+      leafClass('class-entity-type', 'EntityType', '一种实体的类型定义与创建入口', 19, [
+        ['create', '按 Level 创建实例', 12, '方法'], ['getDescriptionId', '翻译键', 8, '方法']
+      ])
+    ], { code: 'world.entity' }),
+    G('players', '玩家', '服务端如何替玩家执行交互与方块操作', 22, [
+      leafClass('class-player', 'Player', '玩家基类：物品栏、交互、能力与状态', 22, [
+        ['getInventory', '读取玩家物品栏', 12, '方法'], ['drop', '丢出物品', 10, '方法'], ['displayClientMessage', '给玩家发消息', 10, '方法']
+      ]),
+      leafClass('class-server-player', 'ServerPlayer', '服务端玩家：连接、传送、进度与数据持久化', 24, [
+        ['teleportTo', '传送到指定位置', 12, '方法'], ['doTick', '服务端玩家每刻更新', 12, '方法']
+      ]),
+      C('class-sp-game-mode', 'ServerPlayerGameMode', '服务端为每个玩家执行方块与物品使用：useItemOn、useItem、destroyBlock', 32, [
+        A('game-mode-use-item-on', 'useItemOn', '服务端处理一次方块使用请求：核对、调用方块行为并结算结果', 26, {
+          tag: '方法', io: gameModeIO,
+          links: [
+            { to: 'pkt-server-game-listener', type: '接收', dir: 'in', why: '方块使用请求先由服务端数据包监听器收到，再转入这里。' },
+            { to: 'use-without-item', type: '进入', dir: 'out', why: '方块侧最终会走到 useWithoutItem 的默认或覆写回应。' },
+            { to: 'interaction-result', type: '结算', dir: 'out', why: '返回 InteractionResult，决定交互链继续还是结束。' }
+          ]
+        }),
+        A('game-mode-use-item', 'useItem', '没有点中方块时，服务端处理一次物品使用', 18, { tag: '方法' }),
+        A('game-mode-destroy-block', 'destroyBlock', '服务端处理破坏方块：进度、掉落与状态变化', 18, { tag: '方法' })
+      ]),
+      leafClass('class-local-player', 'LocalPlayer', '客户端本地玩家：输入、预测与本地状态', 19, [
+        ['sendPosition', '向服务端上报位置', 12, '方法'], ['tick', '客户端本地每刻更新', 10, '方法']
+      ])
+    ], { code: 'server.level · world.entity.player' }),
+    G('ai', '生物与 AI', '生物怎样感知、决策、寻路与行动', 20, [
+      ...atoms('ai', [
+        ['Mob', '生物基类：目标选择、寻路与感知', 14, '类'],
+        ['GoalSelector', '按优先级挑选并运行 AI 目标', 14, '类'],
+        ['PathNavigation', '计算并沿路径移动', 12, '类'],
+        ['Brain', '基于记忆与行为的决策系统', 12, '类'],
+        ['Sensor', '给 Brain 收集环境信息的感知器', 10, '类']
+      ])
+    ], { code: 'world.entity.ai' }),
+    G('combat', '伤害与战斗', '一次伤害怎样被计算、修正和结算', 14, [
+      ...atoms('combat', [
+        ['DamageSource', '伤害来源：是谁、用什么造成的', 12, '类'],
+        ['CombatRules', '护甲与附魔对伤害的修正规则', 12, '类'],
+        ['DamageTracker', '记录最近伤害，用于死亡消息等', 10, '类'],
+        ['EntityHitResult', '射线命中的实体结果', 9, '类']
+      ])
+    ], { code: 'world.damagesource · world.entity' }),
+    G('tracking', '实体追踪与刻', '世界里哪些实体在动、谁需要收到它们的状态', 14, [
+      ...atoms('tracking', [
+        ['EntityTickList', '维护当前正在被刻的实体集合', 12, '类'],
+        ['EntityGetter', '按范围查询实体的通用接口', 11, '接口'],
+        ['ChunkMap.TrackedEntity', '把实体状态同步给追踪它的玩家', 12, '类'],
+        ['EntitySelector', '按条件筛选实体的工具', 9, '类']
+      ])
+    ], { code: 'world.entity · server.level' })
+  ], { code: 'world.entity · server.level' }),
+
+  /* -- 04 物品与容器 -- */
+  D('items', '物品与容器', '物品如何定义行为、堆叠、合成与进入容器', 13, [
+    G('item-core', '物品体系', '一个物品由类型、堆叠数量与数据组件组成', 26, [
+      C('class-item', 'Item', '物品的共同行为：使用、提示文本、耐久与属性', 34, [
+        A('item-use', 'use', '玩家挥手使用物品时调用', 16, { tag: '方法' }),
+        A('item-use-on', 'useOn', '用物品点击方块时调用', 16, { tag: '方法' }),
+        A('item-append-hover', 'appendHoverText', '往物品提示里追加说明', 10, { tag: '方法' }),
+        A('item-properties', 'Properties', '物品初始属性：堆叠、耐久、食物等', 14, { tag: '配置' })
+      ]),
+      leafClass('class-item-stack', 'ItemStack', '一件具体物品：类型 + 数量 + 数据组件', 30, [
+        ['copy', '复制一份物品堆', 12, '方法'], ['split', '从堆里拆出一部分', 12, '方法'], ['hurtAndBreak', '消耗耐久并处理损坏', 12, '方法']
+      ]),
+      ...atoms('item-core', [['DataComponents', '物品数据组件键的集中定义', 12, '类'], ['ItemCooldowns', '记录物品冷却时间', 10, '类']])
+    ], { code: 'world.item' }),
+    G('inventory', '物品栏与容器', '物品放在哪里、怎样被点击与同步', 22, [
+      leafClass('class-container', 'Container', '可存放物品的容器统一接口', 20, [
+        ['getItem', '读取槽位物品', 10, '方法'], ['setItem', '写入槽位物品', 10, '方法'], ['removeItem', '从槽位移除物品', 10, '方法']
+      ]),
+      leafClass('class-inventory', 'Inventory', '玩家物品栏：快捷栏与背包槽位', 22, [
+        ['getItem', '读取指定槽位', 10, '方法'], ['add', '把物品放进背包', 10, '方法'], ['dropAll', '把物品栏全部丢出', 9, '方法']
+      ]),
+      leafClass('class-container-menu', 'AbstractContainerMenu', '服务端与客户端同步的容器菜单', 26, [
+        ['quickMoveStack', 'Shift 快速移动物品', 12, '方法'], ['clicked', '处理一次槽位点击', 14, '方法'], ['broadcastChanges', '同步槽位变化到客户端', 12, '方法']
+      ]),
+      leafClass('class-slot', 'Slot', '容器菜单里的一个槽位：规则与位置', 17, [
+        ['mayPlace', '这个物品能不能放进该槽', 10, '方法'], ['onTake', '被玩家取走时触发', 10, '方法']
+      ])
+    ], { code: 'world.inventory · world.entity.player' }),
+    G('recipes', '合成与配方', '材料怎样通过配方类型变成产物', 20, [
+      ...atoms('recipes', [
+        ['Recipe', '一次合成的输入、形状与输出定义', 14, '接口'],
+        ['RecipeManager', '加载、索引并查询所有配方', 14, '类'],
+        ['Ingredient', '合成材料的一个可接受集合', 12, '类'],
+        ['CraftingRecipe', '有序 / 无序工作台配方的共同接口', 12, '接口'],
+        ['CraftingInput', '工作台格子里此刻的材料', 9, '类']
+      ])
+    ], { code: 'world.item.crafting' }),
+    G('loot-enchant', '战利品与附魔', '掉落奖励和附魔效果怎样生成与生效', 16, [
+      ...atoms('loot-enchant', [
+        ['LootTable', '一组掉落池与抽取规则', 12, '类'],
+        ['LootPool', '一个掉落池：抽取次数、权重与条件', 12, '类'],
+        ['Enchantment', '附魔的定义与效果钩子', 12, '类'],
+        ['MobEffectInstance', '一个持续中的状态效果实例', 10, '类'],
+        ['FoodProperties', '食物能恢复多少饥饿、饱和度与效果', 9, '类']
+      ])
+    ], { code: 'world.level.storage.loot · world.item.enchantment' }),
+    G('item-entities', '物品实体与投射物', '掉在地上的物品和飞行中的投射物', 12, [
+      ...atoms('item-entities', [
+        ['ItemEntity', '掉落在地上的物品实体', 12, '类'],
+        ['Projectile', '可被发射的投射物基类', 10, '类'],
+        ['AbstractArrow', '箭矢的飞行、命中与伤害', 10, '类'],
+        ['ThrownPotion', '投掷药水的落地效果', 9, '类'],
+        ['ExperienceOrb', '经验球：被玩家吸收后增加经验', 8, '类']
+      ])
+    ], { code: 'world.entity.item · world.entity.projectile' })
+  ], { code: 'world.item · world.inventory · world.item.crafting' }),
+
+  /* -- 05 交互与网络 -- */
+  D('network', '交互与网络', '客户端与服务器如何交换请求、状态和同步数据', 15, [
+    G('packets', '数据包', '客户端与服务端之间传递的结构化消息', 24, [
+      ...atoms('packets', [
+        ['Packet', '所有数据包的共同接口', 12, '接口'],
+        ['ServerboundUseItemOnPacket', '客户端：对某个方块使用物品', 12, '包'],
+        ['ClientboundBlockUpdatePacket', '服务端：某一格方块状态变了', 11, '包'],
+        ['ClientboundContainerSetSlotPacket', '服务端：容器某个槽位变化', 11, '包'],
+        ['ServerboundPlayerActionPacket', '客户端：挖掘、丢弃等动作', 10, '包']
+      ])
+    ], { code: 'network.protocol' }),
+    G('server-conn', '服务端连接', '服务端怎样收包、分发、并维持玩家连接', 22, [
+      A('pkt-server-game-listener', 'ServerGamePacketListenerImpl', '游戏阶段的数据包入口：把客户端动作分发给服务端逻辑', 20, { tag: '类' }),
+      ...atoms('server-conn', [
+        ['ServerCommonPacketListenerImpl', '连接通用逻辑：聊天、保活、断开', 14, '类'],
+        ['PlayerList', '在线玩家列表与连接管理', 14, '类'],
+        ['ServerConnectionListener', '监听并接受新的客户端连接', 12, '类'],
+        ['ServerHandshakePacketListenerImpl', '握手阶段的数据包处理', 10, '类']
+      ])
+    ], { code: 'server.network · server.players' }),
+    G('client-conn', '客户端连接', '客户端怎样接收服务端状态并维护本地预测', 16, [
+      ...atoms('client-conn', [
+        ['ClientPacketListener', '客户端游戏阶段收包与分发', 14, '类'],
+        ['MultiPlayerGameMode', '客户端本地玩家交互与预测', 14, '类'],
+        ['ClientHandshakePacketListenerImpl', '握手阶段收包', 10, '类'],
+        ['ClientConfigurationPacketListenerImpl', '配置阶段收包', 10, '类']
+      ])
+    ], { code: 'client.multiplayer' }),
+    G('menu-sync', '容器同步', '容器菜单的点击怎样在两端保持一致', 14, [
+      ...atoms('menu-sync', [
+        ['ContainerSynchronizer', '把服务端槽位变化同步给客户端', 12, '接口'],
+        ['ClientboundContainerSetContentPacket', '服务端：一个容器的全部内容', 11, '包'],
+        ['ClientboundOpenScreenPacket', '服务端：请客户端打开某个界面', 10, '包'],
+        ['ClientboundContainerClosePacket', '服务端：关闭容器界面', 8, '包']
+      ])
+    ], { code: 'world.inventory · network.protocol.game' }),
+    G('custom-payload', '自定义负载', '模组扩展数据包协议的入口', 12, [
+      ...atoms('custom-payload', [
+        ['CustomPacketPayload', '可注册的数据包负载接口', 12, '接口'],
+        ['PayloadRegistrar', '把负载类型注册进协议', 10, '接口'],
+        ['DiscardedPayload', '收到未注册负载时的占位', 8, '类']
+      ])
+    ], { code: 'network.protocol.common.custom' }),
+    G('commands', '命令系统', '命令字符串怎样被解析、补全和执行', 14, [
+      ...atoms('commands', [
+        ['Commands', '原版命令树的搭建入口', 12, '类'],
+        ['CommandDispatcher', '解析命令、补齐参数并分发', 12, '类'],
+        ['CommandSourceStack', '命令执行时的来源上下文', 10, '类'],
+        ['CommandSyntaxException', '命令语法错误与提示', 9, '类']
+      ])
+    ], { code: 'commands · server.commands' })
+  ], { code: 'network.protocol · server.network · client.multiplayer' }),
+
+  /* -- 06 客户端与渲染 -- */
+  D('client', '客户端与渲染', '画面怎样被组织、绘制、播放声音与接收输入', 18, [
+    G('client-loop', '客户端循环', '客户端每帧与每刻在做什么', 22, [
+      C('class-minecraft', 'Minecraft', '客户端总入口：主循环、窗口、资源与当前界面', 40, [
+        A('minecraft-run-tick', 'runTick', '客户端每帧推进：输入、世界、渲染与声音', 20, { tag: '方法' }),
+        A('minecraft-start-use-item', 'startUseItem', '客户端接住一次使用操作并发起交互', 18, { tag: '方法' }),
+        A('minecraft-set-screen', 'setScreen', '切换当前打开的界面', 12, { tag: '方法' }),
+        A('minecraft-tick', 'tick', '客户端每游戏刻的更新逻辑', 14, { tag: '方法' })
+      ]),
+      leafClass('class-render-system', 'RenderSystem', '渲染状态与着色器的全局控制', 19, [
+        ['setShaderColor', '设置当前颜色状态', 10, '方法'], ['enableBlend', '开启颜色混合', 8, '方法']
+      ])
+    ], { code: 'client · client.renderer' }),
+    G('level-render', '世界渲染', '方块、实体与区块如何被组织成一帧画面', 22, [
+      ...atoms('level-render', [
+        ['LevelRenderer', '世界渲染总入口：收集、排序、绘制', 16, '类'],
+        ['RenderChunkRegion', '渲染时读取方块状态的只读视图', 12, '类'],
+        ['SectionRenderDispatcher', '把区块段编译为可复用的渲染缓冲', 14, '类'],
+        ['EntityRenderDispatcher', '按实体类型分派到对应的渲染器', 12, '类']
+      ])
+    ], { code: 'client.renderer' }),
+    G('be-render', '方块实体渲染', '箱子、告示牌等会“记事”的方块怎样画出来', 12, [
+      ...atoms('be-render', [
+        ['BlockEntityRenderer', '方块实体渲染器接口', 12, '接口'],
+        ['BlockEntityRenderDispatcher', '按方块实体类型选择渲染器', 11, '类'],
+        ['ChestRenderer', '箱子的开合与模型渲染', 10, '类'],
+        ['SignRenderer', '告示牌文字与模型渲染', 9, '类']
+      ])
+    ], { code: 'client.renderer.blockentity' }),
+    G('screens', '界面', '屏幕上的菜单、HUD 与鼠标键盘交互', 16, [
+      ...atoms('screens', [
+        ['Screen', '所有可交互界面的基类', 12, '类'],
+        ['AbstractContainerScreen', '容器界面的通用布局与槽位交互', 12, '类'],
+        ['Gui', '游戏内 HUD 的绘制入口', 11, '类'],
+        ['GuiGraphics', '二维绘制的画笔：文字、图形、物品', 12, '类']
+      ])
+    ], { code: 'client.gui.screens · client.gui' }),
+    G('resource-render', '模型与贴图', '资源文件怎样变成屏幕上的模型、纹理与粒子', 18, [
+      ...atoms('resource-render', [
+        ['ModelManager', '加载烘焙方块与物品模型', 13, '类'],
+        ['TextureManager', '加载、注册与绑定贴图', 12, '类'],
+        ['BlockModel', '方块模型的元素与面定义', 11, '类'],
+        ['MultiPartBlockState', '多部件方块状态的匹配规则', 10, '类'],
+        ['ParticleEngine', '粒子实例的创建、更新与渲染', 11, '类']
+      ])
+    ], { code: 'client.resources.model · client.renderer.texture' }),
+    G('input-sound', '输入与声音', '键盘鼠标怎样进入游戏，声音怎样被播放', 10, [
+      ...atoms('input-sound', [
+        ['KeyboardHandler', '按键事件到游戏动作的转换', 10, '类'],
+        ['MouseHandler', '鼠标移动、点击与视角转动', 10, '类'],
+        ['SoundEngine', '声音事件到声道与播放', 11, '类'],
+        ['MusicManager', '背景音乐的触发与切换', 8, '类']
+      ])
+    ], { code: 'client.KeyboardHandler · client.sounds' })
+  ], { code: 'client · client.renderer · client.gui' }),
+
+  /* -- 07 资源与数据 -- */
+  D('resources', '资源与数据', '看起来是“配置”的内容，其实有一套加载、重载与编解码机制', 11, [
+    G('resource-packs', '资源系统', '资源包怎样挂载、重载并合并成一份资源视图', 24, [
+      ...atoms('resource-packs', [
+        ['ReloadableResourceManager', '支持重载与监听的资源管理器', 13, '类'],
+        ['PackRepository', '发现、选择并排序数据包与资源包', 12, '类'],
+        ['PackResources', '一个资源包的读取接口', 11, '接口'],
+        ['FallbackResourceManager', '按命名空间与优先级查找资源', 11, '类']
+      ])
+    ], { code: 'server.packs · resources' }),
+    G('data-driven', '数据驱动内容', '配方、战利品、标签等由 JSON 驱动的注册与重载', 22, [
+      ...atoms('data-driven', [
+        ['RecipeManager', '加载并索引全部配方', 13, '类'],
+        ['LootDataManager', '战利品表与谓词的加载入口', 12, '类'],
+        ['RegistryDataLoader', '从数据包加载注册表内容', 12, '类'],
+        ['TagManager', '加载并解析标签及其成员', 11, '类'],
+        ['ReloadableServerResources', '一次 /reload 重新加载的全部服务端资源', 11, '类']
+      ])
+    ], { code: 'server.packs · world.item.crafting' }),
+    G('language-models', '语言与文字', '翻译键、文本组件与字体怎样显示成一句话', 18, [
+      ...atoms('language-models', [
+        ['LanguageManager', '按语言代码加载翻译表', 11, '类'],
+        ['ClientLanguage', '客户端翻译查找与回退', 10, '类'],
+        ['Component', '带样式与事件的文本组件树', 13, '接口'],
+        ['Font', '字形、字距与字体回退', 10, '类'],
+        ['LanguageInfo', '一种语言的元信息', 8, '类']
+      ])
+    ], { code: 'server.packs · client.resources.language' }),
+    G('text-codec', '文本与样式', '同一段文字怎样带上颜色、点击和悬浮事件', 18, [
+      ...atoms('text-codec', [
+        ['MutableComponent', '可追加与修改的文本组件', 12, '类'],
+        ['Style', '颜色、粗体、点击事件与悬浮事件', 12, '类'],
+        ['ClickEvent', '点击文本时触发的动作', 10, '类'],
+        ['HoverEvent', '鼠标悬浮时显示的内容', 10, '类'],
+        ['ComponentSerialization', '文本组件的序列化与反序列化', 9, '类']
+      ])
+    ], { code: 'network.chat' }),
+    G('nbt-json', 'NBT 与数据格式', '存档与网络中的结构化数据怎样读写', 18, [
+      ...atoms('nbt-json', [
+        ['CompoundTag', '带键值的 NBT 复合标签', 13, '类'],
+        ['ListTag', 'NBT 列表标签', 10, '类'],
+        ['TagParser', 'NBT 文本格式的解析与输出', 10, '类'],
+        ['DynamicOps', '通用编解码操作接口', 12, '接口'],
+        ['JsonOps', '基于 JSON 的 DynamicOps 实现', 10, '类']
+      ])
+    ], { code: 'nbt · util' })
+  ], { code: 'server.packs · resources · network.chat' }),
+
+  /* -- 08 注册与启动 -- */
+  D('boot', '注册与启动', '游戏从哪个 main 开始，所有内容又在哪里被登记', 9, [
+    G('client-entry', '客户端入口', '客户端进程从 main 到进入主循环', 22, [
+      ...atoms('client-entry', [
+        ['client.main.Main', '客户端进程入口：解析参数并启动 Minecraft', 14, '入口'],
+        ['Minecraft 启动参数', '窗口尺寸、数据目录、服务器地址等', 10, '参数'],
+        ['Minecraft 实例创建', '组装资源、渲染与客户端世界', 10, '步骤']
+      ])
+    ], { code: 'net.minecraft.client.main.Main' }),
+    G('server-entry', '专用服务器入口', '服务端进程如何从 main 走到持续运行', 22, [
+      ...atoms('server-entry', [
+        ['server.Main', '专用服务器进程入口', 14, '入口'],
+        ['DedicatedServer', '专用服务器实例：加载世界、监听端口、主循环', 14, '类'],
+        ['启动参数解析', '世界目录、端口、EULA 等参数', 10, '参数']
+      ])
+    ], { code: 'net.minecraft.server.Main' }),
+    G('registry', '注册表', '名字到实例的全局目录，内容要在这里登记才能被游戏找到', 30, [
+      C('class-builtin-registries', 'BuiltInRegistries', '原版注册表的静态总入口：方块、物品、实体类型等都在这里登记', 34, [
+        A('registry-block', 'BLOCK', '方块注册表：ResourceLocation → Block', 20, { tag: '字段' }),
+        A('registry-item', 'ITEM', '物品注册表', 15, { tag: '字段' }),
+        A('registry-entity-type', 'ENTITY_TYPE', '实体类型注册表', 15, { tag: '字段' }),
+        A('registry-register', 'register', '把新实例放进指定注册表并建立键', 17, { tag: '方法' })
+      ]),
+      leafClass('class-registry', 'Registry', '一张从键到值的只读映射，可以冻结并支持标签', 26, [
+        ['get', '按键读取值或默认值', 10, '方法'], ['getKey', '由值反查键', 10, '方法'], ['freeze', '冻结注册表，禁止继续登记', 10, '方法']
+      ]),
+      leafClass('class-registry-access', 'RegistryAccess', '读取某个注册表视图的入口，区分静态与动态注册表', 20, [
+        ['registryOrThrow', '按资源键取得注册表', 10, '方法'], ['lookupOrThrow', '带 Holder 语义的查询', 10, '方法']
+      ])
+    ], { code: 'core.registries · core.Registry' }),
+    G('bootstrap', '引导初始化', '游戏开始前把常量、注册表和内置内容准备好', 14, [
+      ...atoms('bootstrap', [
+        ['Bootstrap.bootStrap', '初始化 SharedConstants 并加载原版注册表内容', 12, '方法'],
+        ['SharedConstants', '版本、协议与全局常量', 10, '类'],
+        ['CreativeModeTabs', '创造模式物品栏分页与内容', 10, '类']
+      ])
+    ], { code: 'Bootstrap · SharedConstants' }),
+    G('identity', '标识与配置', '一个内容怎样被唯一命名，世界用什么参数启动', 10, [
+      ...atoms('identity', [
+        ['ResourceLocation', '命名空间 + 路径，如 minecraft:stone', 12, '类'],
+        ['WorldOptions', '世界名称、种子、模式等启动参数', 10, '类'],
+        ['WorldData', '世界目录、生成器与存档元信息', 10, '类']
+      ])
+    ], { code: 'resources.ResourceLocation · world.level.storage' })
+  ], { code: 'client.main · server.Main · core.registries' }),
+
+  /* -- 09 基础机制 -- */
+  D('core', '基础机制', '被整个代码库反复使用的数学、调度、随机与数据容器', 10, [
+    G('math-space', '数学与空间', '坐标、向量、方向与包围盒', 24, [
+      ...atoms('math-space', [
+        ['Vec3', '三维浮点向量', 12, '类'], ['BlockPos', '方块坐标：三个整数', 12, '类'], ['Direction', '六个朝向与轴', 11, '枚举'], ['AABB', '轴对齐包围盒', 11, '类'], ['Mth', '常用数学工具', 9, '类']
+      ])
+    ], { code: 'world.phys · core' }),
+    G('random-noise', '随机与噪声', '随机数源与地形用到的多种噪声', 18, [
+      ...atoms('random-noise', [
+        ['RandomSource', '可复现的随机数源接口', 12, '接口'], ['RandomState', '按种子构建的随机与噪声状态', 12, '类'], ['NormalNoise', '法线噪声：地形的基础', 11, '类'], ['PerlinNoise', '柏林噪声实现', 10, '类'], ['BlendedNoise', '多尺度混合的噪声', 10, '类']
+      ])
+    ], { code: 'util.RandomSource · world.level.levelgen.noise' }),
+    G('thread-scheduling', '线程与调度', '主线程之外的任务怎样排队、执行并回主线程', 20, [
+      ...atoms('thread-scheduling', [
+        ['BlockableEventLoop', '带阻塞等待能力的任务循环', 13, '类'], ['ProcessorMailbox', '把任务排队到指定处理器', 11, '类'], ['ServerChunkCache', '服务端区块加载、生成与卸载调度', 14, '类'], ['ChunkTaskPriorityQueueScheduler', '区块任务优先级队列', 10, '类']
+      ])
+    ], { code: 'util.thread · server.level' }),
+    G('data-components', '数据组件与键', '给对象挂上可组合、可序列化的数据，而不是无限加字段', 18, [
+      ...atoms('data-components', [
+        ['DataComponentMap', '组件键到值的只读映射', 12, '类'], ['DataComponentPatch', '对组件映射的增量修改', 12, '类'], ['DataComponentType', '某一类组件的行为与编解码定义', 11, '类'], ['Holder', '对注册表条目的直接或延迟引用', 11, '接口'], ['HolderLookup', '按资源键查询 Holder 的入口', 10, '接口']
+      ])
+    ], { code: 'core.component' }),
+    G('util-context', '通用工具', '被各子系统复用的小型工具', 12, [
+      ...atoms('util-context', [
+        ['WeightedRandom', '按权重随机挑选一项', 11, '类'], ['CubicSampler', '对三维标量场做三次采样', 9, '类'], ['FastColor', '颜色分量的快速计算', 9, '类'], ['NonNullList', '不允许 null 元素的列表', 8, '类']
+      ])
+    ], { code: 'util' })
+  ], { code: 'world.phys · util · concurrent' });
+
+  const ROOT = node({ id: 'root', name: '全部源码', kind: 'domain', tag: '源码根', note: 'Minecraft 1.21.4 原版源码：客户端、专用服务器与共享内核', weight: 0, code: 'Minecraft 1.21.4', children: ['blocks', 'world', 'entities', 'items', 'network', 'client', 'resources', 'boot', 'core'].map(id => NODES.get(id)) });
+
+
+
+  /* ----------------------------------------------------------- tree wiring */
+  function linkTree(current, parent, domain) {
+    current.parent = parent;
+    if (current === ROOT) current.domain = ROOT;
+    else if (parent === ROOT) current.domain = current;
+    else current.domain = domain;
+    if (current.children) for (const child of current.children) linkTree(child, current, current.domain);
+  }
+  linkTree(ROOT, null, ROOT);
+  for (const current of NODES.values()) {
+    for (const rel of current.links || []) {
+      if (!NODES.has(rel.to)) throw new Error(`missing relation target: ${current.id} -> ${rel.to}`);
+    }
+  }
+
+  const STEPS = [
+    {
+      tone: 'inspect', phase: '定位', short: '在总图中找到方块与流体',
+      sentence: '正在总图里定位「方块与流体」',
+      detail: '先确定右键交互属于哪一块源码；全局地图按领域展开。',
+      action: '查看 · 领域卡片与目录', mode: '正在查看 · 只读',
+      targetId: 'blocks', viewId: 'root', symbol: 'world.block'
+    },
+    {
+      tone: 'inspect', phase: '下钻', short: '进入方块行为子系统',
+      sentence: '正在下钻到「方块行为」：所有方块的默认回应都在这里',
+      detail: '从领域卡片进入子系统，继续缩小范围。',
+      action: '查看 · 子系统卡片', mode: '正在查看 · 只读',
+      targetId: 'block-behaviour', viewId: 'blocks', symbol: 'BlockBehaviour'
+    },
+    {
+      tone: 'inspect', phase: '进入类', short: '打开 BlockBehaviour',
+      sentence: '正在打开 BlockBehaviour：方块行为的总起点',
+      detail: '这里定义了放置、右键、邻居变化等共享行为。',
+      action: '查看 · 类与成员', mode: '正在查看 · 只读',
+      targetId: 'class-block-behaviour', viewId: 'block-behaviour', symbol: 'BlockBehaviour'
+    },
+    {
+      tone: 'inspect', phase: '拆解', short: '拆解 useWithoutItem',
+      sentence: '正在拆解 useWithoutItem：一次右键怎样被方块接住',
+      detail: '五个输入、三段处理、四种结果——这段机制决定了右键之后发生什么。',
+      action: '查看 · 基础机制拆解', mode: '正在查看 · 只读',
+      targetId: 'use-without-item', viewId: 'use-without-item', symbol: 'useWithoutItem'
+    },
+    {
+      tone: 'edit', phase: '编写', short: '写入星辉灯的右键回应',
+      sentence: '正在把新的右键回应写进「星辉灯」卡片',
+      detail: '不是在文件里改几行，而是在知识图谱里长出一个新机制。',
+      action: '编写 · 模组元素 › 星辉灯', mode: '正在编写 · 模组元素',
+      targetId: 'star-lamp', viewId: 'mod-elements', symbol: 'xingye:star_lamp'
+    },
+    {
+      tone: 'verify', phase: '验证', short: '验证星辉灯的右键回应',
+      sentence: '星辉灯的右键回应已经成型，并在迷你世界中验证通过',
+      detail: '新机制接上了 BlockBehaviour.useWithoutItem 的覆写点，也接进了注册表与配方关系。',
+      action: '验证通过 · 可回看每一步', mode: '已验证 · 完成',
+      targetId: 'star-lamp-use', viewId: 'star-lamp-use', symbol: 'star_lamp.useWithoutItem'
+    }
+  ];
+
+  const view = { step: 0, playing: false, following: true, viewId: 'root', selectedId: 'blocks', timer: null };
+
+  /* ------------------------------------------------------------- utilities */
+  const $ = (id) => document.getElementById(id);
+  const app = $('app'), treemap = $('treemap'), atomicEl = $('atomic'), stageWrap = $('stageWrap');
+  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  const esc = (value) => String(value).replace(/[&<>"']/g, (ch) => ESC[ch]);
+  const asciiRatio = (value) => [...value].filter((ch) => ch.charCodeAt(0) < 128).length / Math.max(1, [...value].length);
+  const isSymbolName = (value) => asciiRatio(value) > 0.66;
+  const isAtomicNode = (n) => n.kind === 'atomic' || !n.children || n.children.length === 0;
+  const ancestorsOf = (n) => { const chain = []; let cur = n; while (cur) { chain.unshift(cur); cur = cur.parent || null; } return chain; };
+  const isAncestor = (ancestorId, nodeId) => { let cur = NODES.get(nodeId); while (cur && cur.parent) { if (cur.parent.id === ancestorId) return true; cur = cur.parent; } return false; };
+  const colorFor = (n) => (n.requiresEdit || n.id === 'mod-elements' ? COLORS.mod : (COLORS[n.domain && n.domain.id] || '#7d93a8'));
+
+  function visibleChildren(n) {
+    const kids = n.children || [];
+    return kids.filter((child) => {
+      if (child.requiresEdit && view.step < 4) return Boolean(child.placeholder && n.id === 'blocks');
+      return true;
+    });
+  }
+  function realVisibleChildren(n) {
+    return visibleChildren(n).filter((child) => !(child.placeholder && view.step < 4));
+  }
+
+  /* -------------------------------------------------------- squarified maps */
+  function worst(cells, sum, side) {
+    if (!sum || !side) return Infinity;
+    let max = 0, min = Infinity;
+    for (const cell of cells) { if (cell.area > max) max = cell.area; if (cell.area < min) min = cell.area; }
+    if (!min) return Infinity;
+    return Math.max((side * side * max) / (sum * sum), (sum * sum) / (side * side * min));
+  }
+  function squarify(items, x, y, w, h) {
+    if (!items.length || w <= 0 || h <= 0) return [];
+    const total = items.reduce((sum, item) => sum + Math.max(0.001, item.weight || 1), 0);
+    const scale = (w * h) / total;
+    const cells = [...items].sort((a, b) => (b.weight || 1) - (a.weight || 1)).map((item) => ({ item, area: Math.max(0.001, item.weight || 1) * scale }));
+    const out = [];
+    let rect = { x, y, w, h };
+    let i = 0;
+    while (i < cells.length) {
+      const side = Math.min(rect.w, rect.h);
+      let row = [cells[i]];
+      let rowArea = cells[i].area;
+      let best = worst(row, rowArea, side);
+      i += 1;
+      while (i < cells.length) {
+        const candidate = row.concat(cells[i]);
+        const candidateArea = rowArea + cells[i].area;
+        const score = worst(candidate, candidateArea, side);
+        if (score <= best) { row = candidate; rowArea = candidateArea; best = score; i += 1; } else break;
+      }
+      if (rect.w >= rect.h) {
+        const width = Math.min(rect.w, rowArea / rect.h);
+        let cy = rect.y;
+        for (const cell of row) {
+          const ch = rowArea > 0 ? cell.area / width : 0;
+          out.push({ item: cell.item, x: rect.x, y: cy, w: width, h: ch });
+          cy += ch;
+        }
+        rect = { x: rect.x + width, y: rect.y, w: Math.max(0, rect.w - width), h: rect.h };
+      } else {
+        const height = Math.min(rect.h, rowArea / rect.w);
+        let cx = rect.x;
+        for (const cell of row) {
+          const cw = rowArea > 0 ? cell.area / height : 0;
+          out.push({ item: cell.item, x: cx, y: rect.y, w: cw, h: height });
+          cx += cw;
+        }
+        rect = { x: rect.x, y: rect.y + height, w: rect.w, h: Math.max(0, rect.h - height) };
+      }
+    }
+    return out;
+  }
+
+  /* ----------------------------------------------------------- treemap view */
+  function atomPreviewHtml(n) {
+    const io = n.io;
+    if (!io) {
+      const kids = realVisibleChildren(n).length;
+      return `<div class="ap-col"><span class="ap-cap">类型</span><b>${esc(n.tag)}</b></div><span class="ap-arrow">→</span><div class="ap-core"><strong>${kids ? `${kids} 项` : '源要素'}</strong><span>概览</span></div><span class="ap-arrow">→</span><div class="ap-col is-out"><span class="ap-cap">关联</span><b>可查</b></div>`;
+    }
+    return `<div class="ap-col"><span class="ap-cap">输入</span><b>${io.inputs.length}</b></div>` +
+      `<span class="ap-arrow">→</span>` +
+      `<div class="ap-core"><strong>${esc(n.tag)}</strong><span>${io.stages.length} 阶段</span></div>` +
+      `<span class="ap-arrow">→</span>` +
+      `<div class="ap-col is-out"><span class="ap-cap">结果</span><b>${io.outputs.length} 种</b></div>`;
+  }
+
+  function fillMini(mini, n) {
+    const w = mini.clientWidth, h = mini.clientHeight;
+    if (w < 18 || h < 12) { mini.innerHTML = ''; return; }
+    const kids = realVisibleChildren(n);
+    if (!kids.length) { mini.innerHTML = '<div class="mini-empty">暂无子要素</div>'; return; }
+    const rects = squarify(kids.map((k) => ({ ...k, weight: Math.max(1, k.weight || 10) })), 0, 0, w, h);
+    mini.innerHTML = rects.map((r) => {
+      const gw = Math.max(0, r.w - 3), gh = Math.max(0, r.h - 3);
+      if (gw < 2 || gh < 2) return '';
+      const child = r.item;
+      const kidsN = realVisibleChildren(child).length;
+      let inner = `<span class="mb-name">${esc(child.name)}</span>`;
+      if (gw > 62 && gh > 24) inner += `<span class="mb-meta">${esc(child.tag || '要素')}${kidsN ? ` · ${kidsN} 项` : ''}</span>`;
+      if (gw > 98 && gh > 46) inner += `<span class="mb-note">${esc(child.note)}</span>`;
+      return `<div class="mini-block${child.kind === 'atomic' ? ' is-atomic' : ''}${child.requiresEdit ? ' is-mod' : ''}" style="left:${(r.x + 1.5).toFixed(1)}px;top:${(r.y + 1.5).toFixed(1)}px;width:${gw.toFixed(1)}px;height:${gh.toFixed(1)}px;--c:${colorFor(child)}" title="${esc(child.name)} — ${esc(child.note)}">${inner}</div>`;
+    }).join('');
+  }
+
+  function footCount(child, isGhost) {
+    if (isGhost) return '预留';
+    const kids = visibleChildren(child).filter((k) => !(k.placeholder && view.step < 4));
+    if (kids.length) return `${kids.length} 项`;
+    if (child.kind === 'atomic') return child.io ? `${child.io.stages.length} 阶段` : '要素';
+    return '';
+  }
+  function footState(child, isGhost) {
+    if (isGhost) return '尚未写入';
+    if (child.verifiedByStep && view.step >= child.verifiedByStep) return '已验证 · 新写入';
+    if (child.id === 'star-lamp' && view.step === 4) return 'Agent 正在编写';
+    if (child.id === 'star-lamp-use' && view.step === 4) return '写入中…';
+    if (child.requiresEdit && view.step >= 4) return '已写入';
+    if (child.kind === 'atomic') return child.io ? '基础机制拆解' : '源要素概览';
+    if (child.kind === 'class') return '类 · 成员已索引';
+    if (child.kind === 'group') return '子系统';
+    return '领域';
+  }
+
+  function renderMap(container) {
+    atomicEl.hidden = true;
+    treemap.hidden = false;
+    const W = treemap.clientWidth, H = treemap.clientHeight;
+    treemap.innerHTML = '';
+    if (W < 30 || H < 30) return;
+    const kids = visibleChildren(container);
+    if (!kids.length) {
+      const empty = document.createElement('div');
+      empty.className = 'mini-empty';
+      empty.style.cssText = 'position:absolute;inset:12px;font-size:12px';
+      empty.textContent = '这里还没有可展开的源要素';
+      treemap.appendChild(empty);
+      return;
+    }
+    const step = STEPS[view.step];
+    const rects = squarify(kids.map((k) => ({ ...k, weight: Math.max(1, k.weight || 10) })), 0, 0, W, H);
+    const tiles = [];
+
+    for (const r of rects) {
+      const child = r.item;
+      const x = r.x + 4, y = r.y + 4, w = r.w - 8, h = r.h - 8;
+      if (w < 18 || h < 18) continue;
+      const isGhost = Boolean(child.placeholder && view.step < 4);
+      const sym = isSymbolName(child.name);
+      const isTarget = child.id === step.targetId;
+      const verified = Boolean(child.verifiedByStep && view.step >= child.verifiedByStep);
+      const buildingNode = Boolean(child.id === 'star-lamp-use' && view.step === 4);
+
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = `tile kind-${child.kind}`;
+      tile.dataset.node = child.id;
+      tile.style.left = `${x}px`; tile.style.top = `${y}px`; tile.style.width = `${w}px`; tile.style.height = `${h}px`;
+      tile.style.setProperty('--c', colorFor(child));
+      if (w < 165 || h < 120) tile.classList.add('is-small');
+      if (w < 110 || h < 84) tile.classList.add('is-tiny');
+      if (child.name.length > 18) tile.classList.add('is-long');
+      if (w > 260 && h > 220) tile.classList.add('is-large');
+      if (child.id === view.selectedId) tile.classList.add('is-selected');
+      if (isGhost) {
+        tile.classList.add('is-ghost');
+        tile.disabled = true;
+        tile.setAttribute('aria-disabled', 'true');
+      }
+
+      let flags = '';
+      if (isGhost) flags += '<span class="flag flag-ghost">待写入</span>';
+      if (isTarget) {
+        if (step.tone === 'edit') { tile.classList.add('is-agent-target', 'is-edit'); flags += '<span class="flag flag-edit"><i></i>正在写</span>'; }
+        else if (step.tone === 'verify') { tile.classList.add('is-agent-target', 'is-verify'); flags += '<span class="flag flag-verified"><i></i>已验证</span>'; }
+        else { tile.classList.add('is-agent-target', 'is-inspect'); flags += '<span class="flag flag-view"><i></i>正在看</span>'; }
+      } else if (!isGhost && isAncestor(child.id, step.targetId)) {
+        tile.classList.add('is-agent-path');
+      }
+      if (verified) { tile.classList.add('is-done'); flags += '<span class="flag flag-verified"><i></i>已验证</span>'; }
+      else if (buildingNode) {
+        tile.classList.add('is-building');
+        flags += '<span class="flag flag-added">写入中</span>';
+      } else if (child.requiresEdit && view.step >= 4 && !isGhost && !isTarget) {
+        flags += '<span class="flag flag-added">新增</span>';
+      }
+
+      const note = isGhost ? 'Agent 还没有在这里写入内容；星辉灯、配方与碎片会在「编写」时出现在这里。' : child.note;
+      tile.innerHTML =
+        `<div class="tile-head"><div class="tile-tags"><span class="tile-tag">${esc(child.tag || '要素')}</span>${flags}</div></div>` +
+        `<h3 class="tile-name${sym ? ' is-symbol' : ''}">${esc(child.name)}</h3>` +
+        `${child.code && !sym ? `<div class="tile-code">${esc(child.code)}</div>` : ''}` +
+        `<p class="tile-note">${esc(note)}</p>` +
+        `<div class="tile-mini"></div>` +
+        `<div class="tile-foot"><span class="foot-state">${esc(footState(child, isGhost))}</span><span class="foot-count">${esc(footCount(child, isGhost))}</span></div>`;
+      if (tile.classList.contains('is-agent-path') && !tile.classList.contains('is-tiny')) {
+        const mark = document.createElement('span');
+        mark.className = 'agent-mark';
+        mark.title = 'Agent 正在这条路径上';
+        tile.appendChild(mark);
+      }
+      treemap.appendChild(tile);
+      tiles.push({ tile, child, isGhost });
+    }
+
+    for (const { tile, child, isGhost } of tiles) {
+      const mini = tile.querySelector('.tile-mini');
+      if (!mini || tile.classList.contains('is-tiny') || isGhost) continue;
+      if (isAtomicNode(child)) {
+        mini.classList.add('atom-preview');
+        mini.innerHTML = atomPreviewHtml(child);
+      } else {
+        fillMini(mini, child);
+      }
+    }
+    treemap.querySelectorAll('.tile:not(:disabled)').forEach((tile) => {
+      tile.addEventListener('click', () => openNode(tile.dataset.node));
+    });
+  }
+
+  /* ------------------------------------------------------ atomic mechanism */
+  function renderAtomic(n) {
+    treemap.hidden = true;
+    atomicEl.hidden = false;
+    atomicEl.scrollTop = 0;
+    const step = STEPS[view.step];
+    const isTarget = n.id === step.targetId;
+    const modActive = n.id === 'star-lamp-use' && view.step >= 4;
+    const tone = isTarget ? step.tone : (modActive ? (view.step >= 5 ? 'verify' : 'edit') : 'inspect');
+    const reading = Boolean(isTarget && step.tone === 'inspect');
+    const building = Boolean((isTarget && step.tone === 'edit') || (modActive && view.step < 5));
+    const verified = Boolean((isTarget && step.tone === 'verify') || (modActive && view.step >= 5));
+    const sym = isSymbolName(n.name);
+    const chain = ancestorsOf(n).slice(1).map((item) => item.name);
+    const agentLabel = isTarget || modActive
+      ? (tone === 'inspect' ? 'Agent 正在拆解' : tone === 'edit' ? 'Agent 正在编写' : '已验证')
+      : '';
+
+    let html = `<section class="atomic-view${n.io ? ' is-mechanism' : ''}${reading ? ' is-reading' : ''}${building ? ' is-building' : ''}${verified ? ' is-verified' : ''}" data-atomic-tone="${tone}">`;
+    html += `<header class="atom-head">` +
+      `<div class="atom-kicker">` +
+      `<span class="atom-kind${n.io ? ' is-mechanism' : ''}">${n.io ? '基础机制拆解' : '源要素概览'}</span>` +
+      `<span class="atom-kind">${esc(n.tag)}</span>` +
+      (agentLabel ? `<span class="inline-agent"><i></i>${esc(agentLabel)}</span>` : '') +
+      `</div>` +
+      `<div class="atom-title-row"><h2 class="atom-title${sym ? ' is-symbol' : ''}">${esc(n.name)}</h2>` +
+      `<span class="atom-path" title="${esc(chain.join(' / '))}">${esc(chain.join(' / '))}</span></div>` +
+      `<p class="atom-note">${esc(n.note)}</p>` +
+      `</header>`;
+
+    if (modActive) {
+      const status = view.step >= 5 ? '已验证' : '正在写入';
+      html += `<div class="atom-diff">` +
+        `<div class="diff-side"><span class="diff-label">写入前</span><span class="diff-before">沿用默认回应 PASS，右键没有任何回应</span></div>` +
+        `<span class="diff-arrow">→</span>` +
+        `<div class="diff-side"><span class="diff-label">写入后</span><span class="diff-after">返回 SUCCESS，扩散一圈星辉脉冲</span></div>` +
+        `<span class="diff-tag"><i></i>${status}</span>` +
+        `</div>`;
+    }
+
+    if (n.io) {
+      const io = n.io;
+      html += `<div class="atom-body">`;
+      html += `<section class="atom-panel"><div class="atom-panel-head"><h3>输入</h3><span>${io.inputs.length} 项</span></div><ul class="io-list">` +
+        io.inputs.map((it) => `<li class="io-item"><span class="io-term">${esc(it.term)}</span><span class="io-gloss">${esc(it.gloss)}</span></li>`).join('') +
+        `</ul></section>`;
+      html += `<section class="atom-panel"><div class="atom-panel-head"><h3>处理阶段</h3><span>${io.stages.length} 段</span></div><ol class="stage-list">` +
+        io.stages.map((st, i) => `<li class="stage-item${i > 0 && i < io.stages.length - 1 ? ' is-effect' : ''}">` +
+          `<span class="stage-no">${String(i + 1).padStart(2, '0')}</span>` +
+          `<div class="stage-content"><span class="stage-term">${esc(st.term)}</span><strong class="stage-title">${esc(st.title)}</strong><p class="stage-text">${esc(st.text)}</p></div>` +
+          `</li>`).join('') +
+        `</ol></section>`;
+      html += `<section class="atom-panel outputs"><div class="atom-panel-head"><h3>产出</h3><span>${io.outputs.length} 种</span></div><ul class="io-list">` +
+        io.outputs.map((it) => `<li class="io-item"><span class="io-term">${esc(it.term)}</span><span class="io-gloss">${esc(it.gloss)}</span></li>`).join('') +
+        `</ul></section>`;
+      html += `</div>`;
+      if (io.rules && io.rules.length) {
+        html += `<div class="atom-rules"><h3>机制约束</h3><ul>${io.rules.map((rule) => `<li>${esc(rule)}</li>`).join('')}</ul></div>`;
+      }
+    } else {
+      const parent = n.parent;
+      const siblingNote = parent && parent.children ? `与它同层的还有：${parent.children.filter((x) => x.id !== n.id).slice(0, 4).map((x) => x.name).join('、')}。` : '';
+      html += `<div class="atomic-overview">` +
+        `<section class="ov-card"><h3>它是什么</h3><p>${esc(n.note)}</p></section>` +
+        `<section class="ov-card"><h3>它在层级中的位置</h3><p>${esc(chain.slice(0, -1).join(' › ') || '根节点')}</p><div class="mini-path">${chain.map((name) => `<span>${esc(name)}</span>`).join('')}</div></section>` +
+        `<section class="ov-card"><h3>和周围的关系</h3><p>${esc(parent ? `属于「${parent.name}」。` : '')}${esc(siblingNote)}</p></section>` +
+        `<section class="ov-card"><h3>如何继续理解</h3><p>右侧「关联」列出它与其他要素的连线；完整索引会把这类源要素继续展开为输入、处理阶段与产出。</p></section>` +
+        `</div>`;
+    }
+    html += `</section>`;
+    atomicEl.innerHTML = html;
+  }
+
+  /* ------------------------------------------------------------- relations */
+  const SLOTS = {
+    1: [{ x: 50, y: 18 }],
+    2: [{ x: 24, y: 50 }, { x: 76, y: 50 }],
+    3: [{ x: 26, y: 23 }, { x: 74, y: 23 }, { x: 50, y: 82 }],
+    4: [{ x: 22, y: 23 }, { x: 78, y: 23 }, { x: 78, y: 77 }, { x: 22, y: 77 }],
+    5: [{ x: 50, y: 14 }, { x: 20, y: 47 }, { x: 80, y: 47 }, { x: 28, y: 84 }, { x: 72, y: 84 }]
+  };
+
+  function relationsFor(n) {
+    const rels = [];
+    const seen = new Set([n.id]);
+    const add = (entry) => {
+      const target = NODES.get(entry.to);
+      if (!target || seen.has(target.id)) return;
+      if (target.requiresEdit && view.step < 4) return;
+      if (target.placeholder && view.step < 4) return;
+      seen.add(target.id);
+      rels.push({ type: entry.type, target, why: entry.why, dir: entry.dir || 'out', hot: entry.hot !== false });
+    };
+    for (const link of n.links || []) add({ ...link, hot: true });
+    if (n.parent && n.parent.id !== 'root') add({ to: n.parent.id, type: '归属', why: `位于「${n.parent.name}」之下。`, hot: false });
+    for (const child of realVisibleChildren(n)) {
+      if (rels.length >= 5) break;
+      add({ to: child.id, type: '包含', why: child.note, hot: false });
+    }
+    if (rels.length < 4 && n.parent && n.parent.children) {
+      for (const sib of n.parent.children) {
+        if (rels.length >= 5) break;
+        if (sib.id === n.id || sib.requiresEdit && view.step < 4 || sib.placeholder && view.step < 4) continue;
+        add({ to: sib.id, type: '同属', why: `与它同属「${n.parent.name}」。`, hot: false });
+      }
+    }
+    return rels.slice(0, 5);
+  }
+
+  const relationLabel = (target) => target.kind === 'atomic' && target.parent && target.parent.kind === 'class' ? `${target.parent.name}.${target.name}` : target.name;
+
+  function renderRelations() {
+    let n = NODES.get(view.selectedId);
+    if (!n || (n.requiresEdit && view.step < 4) || (n.placeholder && view.step < 4)) n = NODES.get(view.viewId) || ROOT;
+    const rels = relationsFor(n);
+    const live = n.id === STEPS[view.step].targetId;
+    const relTitle = $('relTitle');
+    const centerLabel = relationLabel(n);
+    relTitle.textContent = centerLabel;
+    relTitle.title = centerLabel;
+    relTitle.classList.toggle('is-symbol', isSymbolName(centerLabel));
+    $('relCount').textContent = `${rels.length} 条`;
+
+    const graph = $('relGraph');
+    graph.className = 'rel-graph' + (live ? ' is-live' : '');
+    graph.dataset.count = String(rels.length);
+    const slots = SLOTS[rels.length] || SLOTS[5];
+    let html = `<svg class="rel-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">` +
+      rels.map((rel, i) => {
+        const s = slots[i];
+        return `<line class="rel-edge${rel.hot ? ' is-hot' : ''}" x1="50" y1="50" x2="${s.x}" y2="${s.y}"/>`;
+      }).join('') + `</svg>`;
+    html += `<div class="rel-node is-center" style="left:50%;top:50%" title="${esc(n.name)}"><span class="rel-node-type">${esc(n.tag)}</span><strong class="${isSymbolName(n.name) ? 'is-symbol' : ''}">${esc(n.name)}</strong></div>`;
+    rels.forEach((rel, i) => {
+      const s = slots[i];
+      const label = relationLabel(rel.target);
+      const arrow = rel.dir === 'in' ? '← ' : rel.dir === 'both' ? '↔ ' : '';
+      html += `<button type="button" class="rel-node" data-node="${rel.target.id}" style="left:${s.x}%;top:${s.y}%" title="${esc(label)} — ${esc(rel.why)}"><span class="rel-node-type">${esc(arrow + rel.type)}</span><strong class="${isSymbolName(label) ? 'is-symbol' : ''}">${esc(label)}</strong></button>`;
+    });
+    graph.innerHTML = html;
+    graph.querySelectorAll('button[data-node]').forEach((btn) => btn.addEventListener('click', () => openNode(btn.dataset.node)));
+
+    const list = $('relList');
+    list.className = 'rel-list' + (live ? ' is-live' : '');
+    list.innerHTML = rels.map((rel) => {
+      const arrow = rel.dir === 'in' ? '← ' : rel.dir === 'both' ? '↔ ' : '';
+      const label = relationLabel(rel.target);
+      return `<li class="rel-item${rel.hot ? ' is-hot' : ''}"><button type="button" data-node="${rel.target.id}">` +
+        `<span class="rel-type">${esc(arrow + rel.type)}</span>` +
+        `<span class="rel-body"><strong class="${isSymbolName(label) ? 'is-symbol' : ''}" title="${esc(label)}">${esc(label)}</strong><small>${esc(rel.why)}</small></span>` +
+        `</button></li>`;
+    }).join('');
+    list.querySelectorAll('button[data-node]').forEach((btn) => btn.addEventListener('click', () => openNode(btn.dataset.node)));
+  }
+
+  /* --------------------------------------------------------------- chrome */
+  function renderAgent() {
+    const step = STEPS[view.step];
+    $('agentCount').textContent = `第 ${view.step + 1} / ${STEPS.length} 步`;
+    $('agentPhase').textContent = step.phase;
+    $('agentMode').textContent = step.mode;
+    $('agentSentence').textContent = step.sentence;
+    $('agentDetail').textContent = step.detail;
+    $('agentAction').textContent = step.action;
+    const chain = ancestorsOf(NODES.get(step.targetId)).slice(1);
+    $('agentPath').innerHTML = chain.map((item, i) =>
+      `<span class="path-chip${isSymbolName(item.name) ? ' is-symbol' : ''}${i === chain.length - 1 ? ' is-last' : ''}" title="${esc(item.name)}">${esc(item.name)}</span>` +
+      (i < chain.length - 1 ? '<span class="path-sep">›</span>' : '')
+    ).join('');
+  }
+
+  function renderPhaseList() {
+    const list = $('phaseList');
+    list.innerHTML = STEPS.map((step, i) => {
+      const cls = i < view.step ? ' is-done' : i === view.step ? ' is-current' : '';
+      const dot = i < view.step ? '✓' : String(i + 1);
+      return `<li class="phase-item${cls}" data-tone="${step.tone}"><button class="phase-btn" type="button" data-step="${i}"${i === view.step ? ' aria-current="step"' : ''}>` +
+        `<span class="phase-dot">${dot}</span><span class="phase-name">${esc(step.phase)}</span><span class="phase-short">${esc(step.short)}</span><span class="phase-symbol">${esc(step.symbol)}</span></button></li>`;
+    }).join('');
+    list.querySelectorAll('.phase-btn').forEach((btn) => btn.addEventListener('click', () => {
+      stopPlaying();
+      setStep(Number(btn.dataset.step), true);
+    }));
+  }
+
+  function renderToolbar(viewNode) {
+    const chain = ancestorsOf(viewNode);
+    $('crumbs').innerHTML = chain.map((item, i) => {
+      const current = i === chain.length - 1;
+      const label = i === 0 ? '<span class="crumb-root">全部源码</span>' : esc(item.name);
+      return `<button type="button" class="crumb-btn${current ? ' is-current' : ''}" data-crumb="${item.id}"${current ? ' aria-current="page"' : ''} title="${esc(item.name)}">${label}</button>` +
+        (current ? '' : '<span class="crumb-sep">›</span>');
+    }).join('');
+    $('crumbs').querySelectorAll('.crumb-btn:not(.is-current)').forEach((btn) => btn.addEventListener('click', () => openNode(btn.dataset.crumb)));
+    const kids = isAtomicNode(viewNode) ? [] : visibleChildren(viewNode);
+    const unit = viewNode.id === 'root' ? '个领域' : isAtomicNode(viewNode) ? '基础机制拆解' : '项';
+    $('depthChip').textContent = isAtomicNode(viewNode) ? `第 ${chain.length} 层 · 基础机制拆解` : `第 ${chain.length} 层 · ${kids.length} ${unit}`;
+  }
+
+  function updateChrome() {
+    $('followBtn').classList.toggle('is-following', view.following);
+    $('followBtn').classList.toggle('is-away', !view.following);
+    $('followLabel').textContent = view.following ? '跟随现场中' : '回到 Agent 现场';
+    $('followBtn').title = view.following ? '视图正跟随 Agent 的当前步骤；点击可重新对齐' : '返回 Agent 当前所在的层级与要素';
+    $('roamNote').hidden = view.following;
+    updatePlayUi();
+  }
+
+  function updatePlayUi() {
+    const last = view.step >= STEPS.length - 1;
+    $('playBtn').setAttribute('aria-pressed', String(view.playing));
+    $('playGlyph').textContent = view.playing ? 'Ⅱ' : last ? '↺' : '▶';
+    $('playLabel').textContent = view.playing ? '暂停' : last ? '重播现场' : '播放现场';
+  }
+
+  function renderAll() {
+    const step = STEPS[view.step];
+    const viewNode = NODES.get(view.viewId) || ROOT;
+    app.dataset.step = String(view.step);
+    app.dataset.tone = step.tone;
+    app.dataset.edit = String(view.step >= 4);
+    app.dataset.verified = String(view.step >= 5);
+    renderAgent();
+    renderPhaseList();
+    renderRelations();
+    renderToolbar(viewNode);
+    if (isAtomicNode(viewNode)) renderAtomic(viewNode);
+    else renderMap(viewNode);
+    updateChrome();
+  }
+
+  /* ------------------------------------------------------------- navigation */
+  function openNode(id) {
+    const n = NODES.get(id);
+    if (!n) return;
+    if (n.requiresEdit && view.step < 4) return;
+    if (n.placeholder && view.step < 4) return;
+    view.following = false;
+    view.viewId = id;
+    view.selectedId = id;
+    renderAll();
+  }
+
+  function followCurrent() {
+    const step = STEPS[view.step];
+    view.following = true;
+    view.viewId = step.viewId;
+    view.selectedId = step.targetId;
+    renderAll();
+  }
+
+  function setStep(index, follow) {
+    view.step = Math.max(0, Math.min(STEPS.length - 1, index));
+    if (follow) {
+      view.following = true;
+      view.viewId = STEPS[view.step].viewId;
+      view.selectedId = STEPS[view.step].targetId;
+    }
+    renderAll();
+  }
+
+  function stopPlaying() {
+    view.playing = false;
+    if (view.timer) { clearTimeout(view.timer); view.timer = null; }
+    updatePlayUi();
+  }
+
+  function scheduleAuto() {
+    if (view.timer) { clearTimeout(view.timer); view.timer = null; }
+    if (!view.playing) return;
+    view.timer = setTimeout(() => {
+      if (!view.playing) return;
+      if (view.step >= STEPS.length - 1) { stopPlaying(); return; }
+      // Auto-advance never pulls a roaming viewer away: only the live-follow view moves.
+      setStep(view.step + 1, view.following);
+      if (view.step >= STEPS.length - 1) { stopPlaying(); return; }
+      scheduleAuto();
+    }, 5200);
+  }
+
+  function togglePlay() {
+    if (view.playing) { stopPlaying(); return; }
+    if (!view.following) followCurrent();
+    if (view.step >= STEPS.length - 1) setStep(0, true);
+    view.playing = true;
+    updatePlayUi();
+    scheduleAuto();
+  }
+
+  $('playBtn').addEventListener('click', togglePlay);
+  $('followBtn').addEventListener('click', () => {
+    if (view.following) { followCurrent(); return; }
+    followCurrent();
+  });
+
+  /* coverage + resize */
+  const allNodes = [...NODES.values()];
+  const countKind = (kind) => allNodes.filter((n) => n.kind === kind).length;
+  $('coverage').textContent = `覆盖范围：Minecraft 1.21.4 原版 · ${ROOT.children.length} 个领域 · ${countKind('group')} 个子系统 · ${countKind('class')} 个类 · ${countKind('atomic')} 个基础要素`;
+  $('phaseCount').textContent = `${STEPS.length} 步`;
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const viewNode = NODES.get(view.viewId) || ROOT;
+      if (!isAtomicNode(viewNode)) renderMap(viewNode);
+    }, 90);
+  });
+
+  window.__atlasDebug = { NODES, ROOT, STEPS, view, openNode, setStep, followCurrent, renderAll };
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

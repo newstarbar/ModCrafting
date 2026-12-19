@@ -12,7 +12,7 @@ description: Adaptive plugin-exclusive Plan Mode for complex Minecraft mods (con
 
 1. 调用 `mod_session` 创建会话，并调用 `mod_workbench`（传 `view: "plan"`，空目录/整合包/已有模组均支持，浏览器会通过 SSE 实时同步规划文档与里程碑）。
 2. 如为整合包需求（启用 `--toolsets=pack` 或含 `pack.json`），先用 `modpack_workspace`（`mode: "discover"`，英文能力短语且 `targetId` 放顶层）评估现成模组覆盖度，并规划通用**底座包**（`mode: "baseline"`）。
-3. 已有工程时先做**源码复盘**（`mod_project` `action: "scan"` + 读真实源码 + `mod_api_lookup` 核实 classpath 签名），用**需求 × 源码证据**确认现状与缺口，绝不凭空假设。
+3. 已有工程时先做**源码复盘**（`mod_project` `action: "scan"` + 读真实源码 + `mod_api_lookup` 核实 classpath 签名）；查看原版/Fabric 源码优先用 `mod_source`（`read` 带 `sessionId` 与一句通俗 `reason`，工作台会同步显示你读到的具体位置）。确定要改哪些行为后，用 `mod_source` 的 `change` 写清当前行为与期望行为，让用户能在「源码之旅 · 现场」看懂方案准备改什么，再用**需求 × 源码证据**确认现状与缺口，绝不凭空假设。
 
 ## 2. 按模组原型选择落地方案（拒绝一刀切）
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { GameInstance, JobSnapshot, SessionEvent, TaskSession, UserFeedbackItem, UserFeedbackKind } from './contracts.ts'
+import type { GameInstance, JobSnapshot, SessionEvent, SourceJourneyState, TaskSession, UserFeedbackItem, UserFeedbackKind } from './contracts.ts'
 import { PRIMARY_MEMBER_ID, type WorkspaceKind } from './workspace-model.ts'
 
 type SessionRecord = TaskSession & { schemaVersion: 1; backendOwner?: string; ownerPid?: number }
@@ -238,6 +238,35 @@ export class SessionRegistry {
       renameSync(temporary, target)
     } catch { /* non-fatal collaboration feed persistence */ }
     return capped
+  }
+
+  /**
+   * Source-lens state is stored beside the session, not inside the write-only
+   * collaboration feed. It contains only references and prose, never code.
+   */
+  readSourceJourney(sessionId: string): SourceJourneyState {
+    const empty: SourceJourneyState = { version: 1, revision: 0, looks: [], changes: [] }
+    const file = path.join(this.root, `${sessionId}.source.json`)
+    if (!existsSync(file)) return empty
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<SourceJourneyState>
+      return {
+        version: 1,
+        revision: typeof parsed.revision === 'number' && Number.isFinite(parsed.revision) ? parsed.revision : 0,
+        ...(typeof parsed.updatedAt === 'string' ? { updatedAt: parsed.updatedAt } : {}),
+        looks: Array.isArray(parsed.looks) ? parsed.looks : [],
+        changes: Array.isArray(parsed.changes) ? parsed.changes : []
+      }
+    } catch { return empty }
+  }
+
+  writeSourceJourney(sessionId: string, state: SourceJourneyState): void {
+    this.mustRead(sessionId)
+    mkdirSync(this.root, { recursive: true })
+    const target = path.join(this.root, `${sessionId}.source.json`)
+    const temporary = `${target}.${process.pid}.tmp`
+    writeFileSync(temporary, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 })
+    renameSync(temporary, target)
   }
 
   sync(sessionId: string, jobs: JobSnapshot[], instances: GameInstance[]): void {

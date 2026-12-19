@@ -21,6 +21,7 @@ const TOOLS: Record<string, Hint> = {
   mod_environment: ['Environment & toolchain', false, false, false, true],
   mod_project: ['Project scaffold & index', false, false, false, false],
   mod_api_lookup: ['API symbols & docs', true, false, true, false],
+  mod_source: ['Source journey & Agent lens', false, false, false, false],
   mod_validate: ['Validate mod project', true, false, true, false],
   mod_build: ['Build & diagnostics', false, false, false, true],
   mod_texture: ['Native texture studio', false, false, false, false],

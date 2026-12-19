@@ -91,12 +91,15 @@ await session({ MODCRAFTING_DATA: data, PATH: fixtures, JAVA_HOME: path.join(sco
   const { tools } = await bounded(client.listTools(), 'tools/list')
   toolCount = tools.length
   assert.equal(toolCount, EXPECTED_TOOL_COUNT, 'default core tool count differs from EXPECTED_TOOL_COUNT')
-  const coreSource = await readFile(path.join(root, 'plugins/modcrafting-fabric/src/tools/core-tools.ts'), 'utf8')
+  const coreSource = [
+    await readFile(path.join(root, 'plugins/modcrafting-fabric/src/tools/core-tools.ts'), 'utf8'),
+    await readFile(path.join(root, 'plugins/modcrafting-fabric/src/tools/source-tools.ts'), 'utf8')
+  ].join('\n')
   assert.equal((coreSource.match(/\bregisterTool\('/g) || []).length, EXPECTED_TOOL_COUNT, 'EXPECTED_TOOL_COUNT is stale')
 
   const names = tools.map((tool) => tool.name)
   assert.equal(new Set(names).size, names.length)
-  for (const name of ['mod_session', 'mod_workbench', 'mod_plan', 'mod_environment', 'mod_project', 'mod_api_lookup', 'mod_validate', 'mod_build', 'mod_texture', 'mod_model', 'mod_data', 'mc_client', 'mc_control', 'mc_observe', 'mc_test']) {
+  for (const name of ['mod_session', 'mod_workbench', 'mod_plan', 'mod_environment', 'mod_project', 'mod_api_lookup', 'mod_source', 'mod_validate', 'mod_build', 'mod_texture', 'mod_model', 'mod_data', 'mc_client', 'mc_control', 'mc_observe', 'mc_test']) {
     assert.ok(names.includes(name), `Missing core tool ${name}`)
   }
 
@@ -198,7 +201,7 @@ await session({ MODCRAFTING_DATA: data, PATH: fixtures, JAVA_HOME: path.join(sco
   assert.equal(exited.code, 0)
 })
 
-// Verify opt-in `--toolsets=all` exposes all 19 consolidated tools
+// Verify opt-in `--toolsets=all` exposes all 21 consolidated tools
 await session({ MODCRAFTING_DATA: path.join(scope, 'all-toolsets') }, async (client) => {
   const { tools } = await bounded(client.listTools(), 'all tools/list')
   assert.equal(tools.length, EXPECTED_ALL_TOOL_COUNT)

@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, openSync, readSync, closeSync, readdirSync, statSync } from 'node:fs'
-import { inflateRawSync } from 'node:zlib'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { inspectFabricProject } from '../node.ts'
 import { detectProjectMapping, type DetectedMapping } from '../project-index.ts'
+import { readZipDirectory, readZipEntryText, type ZipEntryMeta } from './jar-reader.ts'
 
 export interface DiscoveredJar {
   path: string
@@ -35,93 +35,6 @@ export interface InspectedClass {
   rawSignature: string
   sourceJarPath?: string
   sourceExcerpt?: string
-}
-
-interface ZipEntryMeta {
-  name: string
-  compressionMethod: number
-  compressedSize: number
-  uncompressedSize: number
-  localHeaderOffset: number
-}
-
-const zipEntryCache = new Map<string, { sig: string; entries: ZipEntryMeta[] }>()
-
-/**
- * Fast, zero-extraction ZIP Central Directory reader.
- * Reads only the End of Central Directory + Central Directory headers, indexing
- * a 20 MB Minecraft JAR (~8,000 classes) in ~15–25 ms.
- */
-function readZipDirectory(jarPath: string): ZipEntryMeta[] {
-  const st = statSync(jarPath)
-  const sig = `${st.size}:${Math.floor(st.mtimeMs)}`
-  const cached = zipEntryCache.get(jarPath)
-  if (cached && cached.sig === sig) return cached.entries
-
-  const fd = openSync(jarPath, 'r')
-  try {
-    const tailLen = Math.min(st.size, 65557)
-    const tail = Buffer.allocUnsafe(tailLen)
-    readSync(fd, tail, 0, tailLen, st.size - tailLen)
-
-    // Locate EOCD signature 0x06054b50 from the end
-    let eocdOffset = -1
-    for (let i = tailLen - 22; i >= 0; i -= 1) {
-      if (tail.readUInt32LE(i) === 0x06054b50) {
-        eocdOffset = i
-        break
-      }
-    }
-    if (eocdOffset < 0) return []
-    const cdSize = tail.readUInt32LE(eocdOffset + 12)
-    const cdOffset = tail.readUInt32LE(eocdOffset + 16)
-    if (cdOffset + cdSize > st.size || cdSize > 64 * 1024 * 1024) return []
-
-    const cd = Buffer.allocUnsafe(cdSize)
-    readSync(fd, cd, 0, cdSize, cdOffset)
-
-    const entries: ZipEntryMeta[] = []
-    let pos = 0
-    while (pos + 46 <= cd.length) {
-      if (cd.readUInt32LE(pos) !== 0x02014b50) break
-      const compressionMethod = cd.readUInt16LE(pos + 10)
-      const compressedSize = cd.readUInt32LE(pos + 20)
-      const uncompressedSize = cd.readUInt32LE(pos + 24)
-      const nameLen = cd.readUInt16LE(pos + 28)
-      const extraLen = cd.readUInt16LE(pos + 30)
-      const commentLen = cd.readUInt16LE(pos + 32)
-      const localHeaderOffset = cd.readUInt32LE(pos + 42)
-      const name = cd.toString('utf8', pos + 46, pos + 46 + nameLen)
-      entries.push({ name, compressionMethod, compressedSize, uncompressedSize, localHeaderOffset })
-      pos += 46 + nameLen + extraLen + commentLen
-    }
-    zipEntryCache.set(jarPath, { sig, entries })
-    return entries
-  } finally {
-    closeSync(fd)
-  }
-}
-
-function readZipEntryText(jarPath: string, entry: ZipEntryMeta): string | undefined {
-  if (entry.uncompressedSize > 2 * 1024 * 1024) return undefined
-  const fd = openSync(jarPath, 'r')
-  try {
-    const header = Buffer.allocUnsafe(30)
-    readSync(fd, header, 0, 30, entry.localHeaderOffset)
-    if (header.readUInt32LE(0) !== 0x04034b50) return undefined
-    const nameLen = header.readUInt16LE(26)
-    const extraLen = header.readUInt16LE(28)
-    const dataOffset = entry.localHeaderOffset + 30 + nameLen + extraLen
-    const raw = Buffer.allocUnsafe(entry.compressedSize)
-    readSync(fd, raw, 0, entry.compressedSize, dataOffset)
-    if (entry.compressionMethod === 0) return raw.toString('utf8')
-    if (entry.compressionMethod === 8) return inflateRawSync(raw).toString('utf8')
-    return undefined
-  } catch {
-    return undefined
-  } finally {
-    closeSync(fd)
-  }
 }
 
 function classifyJar(jarPath: string): { category: DiscoveredJar['category']; isSources: boolean } {

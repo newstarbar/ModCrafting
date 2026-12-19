@@ -16,8 +16,8 @@ flowchart LR
 
 | 路径 | 职责 |
 |---|---|
-| `packages/modcrafting-core/` | 多加载器（Fabric / Forge / NeoForge）工程检查与创建、资源准备、session、测试配置、Gradle/游戏任务、Observer、报告与创作工作区逻辑；默认发布目标为 `fabric@1.21.4`，Observer 运行时仅该目标；AI 物品贴图的像素化、质检、候选库与 revision 保存；体素 DSL 解析、贪心网格、图集与模型编译；BuildSpec 求值、设计检查、确定性结构 NBT 读写与 CPU PNG 预览 |
-| `packages/modcrafting-view/` | 配方、内容参数、AI 物品贴图、MC 界面、3D 体素模型、构建、游戏、测试及报告页面；按 session 保存草稿 |
+| `packages/modcrafting-core/` | 多加载器（Fabric / Forge / NeoForge）工程检查与创建、资源准备、session、测试配置、Gradle/游戏任务、Observer、报告与创作工作区逻辑；默认发布目标为 `fabric@1.21.4`，Observer 运行时仅该目标；AI 物品贴图的像素化、质检、候选库与 revision 保存；体素 DSL 解析、贪心网格、图集与模型编译；BuildSpec 求值、设计检查、确定性结构 NBT 读写与 CPU PNG 预览；源码之旅的 1.21.4 原创导览、本机 `sources.jar` 只读定位与按会话的 Agent 源码足迹；源码图谱的 class 文件解析（常量池与字节码，不反编译）、卡片树、关系图与模组叠加 |
+| `packages/modcrafting-view/` | 配方、内容参数、AI 物品贴图、MC 界面、3D 体素模型、构建、游戏、测试及报告页面；源码之旅的图解故事、可动手小实验与实时 Agent 现场；源码图谱的嵌套卡片地图、镜头式切换动效与 Agent 现场侧栏；按 session 保存草稿 |
 | `plugins/modcrafting-fabric/src/mcp-server.ts` | 工具注册和输入校验；将操作委托给 Core |
 | `plugins/modcrafting-fabric/src/browser-server.ts` | Token 鉴权、静态工作台服务、按 session 查询和操作 |
 | `plugins/modcrafting-fabric/src/workbench.ts` | 本地浏览器打开与链接返回 |

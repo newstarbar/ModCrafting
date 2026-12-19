@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { CoreEnvironmentStatus, FabricProject, GameRuntimeStatus, JobSnapshot, BridgeResult, TaskSession } from '../../modcrafting-core/src/contracts.ts'
+import type { CoreEnvironmentStatus, FabricProject, GameRuntimeStatus, JobSnapshot, BridgeResult, SourceJourneyState, TaskSession } from '../../modcrafting-core/src/contracts.ts'
 import type { BuildDiagnostic } from '../../modcrafting-core/src/api-intel/diagnostics-parser.ts'
 import { DEFAULT_TEST_PROFILE, gameTestTemplate, type TestProfile } from '../../modcrafting-core/src/domain.ts'
 import { isPanelId, type PanelId } from '../../modcrafting-core/src/panels.ts'
@@ -27,6 +27,8 @@ import { NativeTextureStudio } from './panels/studio/NativeTextureStudio.tsx'
 import { McModelStudio } from './panels/studio/McModelStudio.tsx'
 import { DataLangStudio } from './panels/studio/DataLangStudio.tsx'
 import { VisualTestsPanel } from './panels/studio/GameTestDeck.tsx'
+import { SourcePanel } from './panels/source/SourcePanel.tsx'
+import { AtlasPanel } from './panels/atlas/AtlasPanel.tsx'
 
 const labels: Record<string, string> = {
   build: '构建', minecraft: 'Minecraft', minecraft_prepare: '准备测试世界', game_test: '游戏测试',
@@ -127,6 +129,10 @@ export function App() {
   const followAgentRef = useRef(followAgent)
   followAgentRef.current = followAgent
   const [activeModule, setActiveModule] = useState<PanelId>(() => (isPanelId(initialView) ? initialView : 'overview'))
+  const activeModuleRef = useRef(activeModule)
+  activeModuleRef.current = activeModule
+  const [pendingSourceNav, setPendingSourceNav] = useState<PanelId>()
+  const [sourceJourney, setSourceJourney] = useState<SourceJourneyState>()
   const lastOpenedPath = useRef('')
   const prevSessionId = useRef(sessionId)
 
@@ -159,12 +165,26 @@ export function App() {
   const selected = runtime.instances.find((value) => value.instanceId === instanceId && value.sessionId === sessionId)
   const runningGame = Boolean(selected && sessionJobs.some((value) => value.id === selected.jobId && value.status === 'running'))
 
+  /**
+   * Auto-navigation must not pull someone out of the source journey mid-read
+   * or while they follow the live lens. Record the recommendation in-place so
+   * the page can offer a "go see" button instead.
+   */
+  function autoNavigate(target: PanelId) {
+    if ((activeModuleRef.current === 'source' || activeModuleRef.current === 'atlas') && target !== activeModuleRef.current) {
+      setPendingSourceNav(target)
+      return
+    }
+    setPendingSourceNav(undefined)
+    setActiveModule(target)
+  }
+
   async function refresh() {
     const value = await state(); setRuntime(value); setConnection('工作台已连接')
     setInstanceId((current) => current && value.instances.some((row) => row.instanceId === current) ? current : value.instances.at(-1)?.instanceId || '')
     const session = value.sessions?.find((row) => row.sessionId === sessionId)
     if (!viewerRef.current && followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
-      setActiveModule(session.recommendedModules[0])
+      autoNavigate(session.recommendedModules[0])
     }
   }
 
@@ -182,7 +202,7 @@ export function App() {
         setFeedbackRevision((n) => n + 1)
         const session = value.sessions?.find((row) => row.sessionId === sessionId)
         if (!viewerRef.current && followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
-          setActiveModule(session.recommendedModules[0])
+          autoNavigate(session.recommendedModules[0])
         }
         setInstanceId((current) => current && value.instances.some((row) => row.instanceId === current) ? current : value.instances.at(-1)?.instanceId || '')
       } catch (cause) {
@@ -205,7 +225,7 @@ export function App() {
           return { ...prev, sessions: exists ? list.map((row) => row.sessionId === updated.sessionId ? updated : row) : [updated, ...list] }
         })
         if (!viewerRef.current && updated.sessionId === sessionId && followAgentRef.current && updated.recommendedModules[0] && isPanelId(updated.recommendedModules[0])) {
-          setActiveModule(updated.recommendedModules[0])
+          autoNavigate(updated.recommendedModules[0])
         }
       },
       onActivity: (entry) => {
@@ -239,14 +259,15 @@ export function App() {
       },
       onNavigate: ({ view, projectPath: nextPath }) => {
         if (!active) return
-        if (followAgentRef.current && isPanelId(view)) setActiveModule(view)
+        if (followAgentRef.current && isPanelId(view)) autoNavigate(view)
         if (nextPath) {
           setPath(nextPath)
           void open(nextPath).catch(() => {})
         }
       },
       onFeedbackAdded: () => { setFeedbackRevision((n) => n + 1); void syncState() },
-      onFeedbackAcknowledged: () => { setFeedbackRevision((n) => n + 1); void syncState() }
+      onFeedbackAcknowledged: () => { setFeedbackRevision((n) => n + 1); void syncState() },
+      onSourceUpdated: (journey) => { if (active) setSourceJourney(journey) }
     })
     const fallbackTimer = setInterval(() => { void syncState() }, 15_000)
     return () => { active = false; unsubscribe(); clearInterval(fallbackTimer) }
@@ -259,6 +280,7 @@ export function App() {
     if (!switched) return
     lastOpenedPath.current = ''
     setProject(undefined); setGame(undefined); setSnapshot(undefined); setImage(''); setReport(undefined); setInstanceId(''); setWorkspaceModeOverride(undefined)
+    setSourceJourney(undefined); setPendingSourceNav(undefined)
     const session = runtime.sessions?.find((value) => value.sessionId === sessionId)
     setPath(session?.projectPath || session?.workspacePath || '')
     const recommended = session?.recommendedModules[0]
@@ -302,7 +324,7 @@ export function App() {
     if (!viewer) { wasViewer.current = false; return }
     if (wasViewer.current) return
     wasViewer.current = true
-    if (!['reports', 'tests', 'activity', 'plan', 'overview'].includes(activeModule)) setActiveModule('reports')
+    if (!['reports', 'tests', 'activity', 'plan', 'overview', 'source', 'atlas'].includes(activeModule)) setActiveModule('reports')
   }, [viewer, activeModule])
 
   async function run(name: string, work: () => Promise<void>) {
@@ -378,13 +400,14 @@ export function App() {
 
   function navigate(module: PanelId, opts?: { subTab?: string; assetId?: string }) {
     setDeepLink(opts ?? {})
+    setPendingSourceNav(undefined)
     setActiveModule(module)
     setFollowAgent(false)
     sessionStorage.setItem(`modcrafting-follow:${sessionId}`, 'false')
   }
 
   function follow() {
-    setFollowAgent(true); sessionStorage.setItem(`modcrafting-follow:${sessionId}`, 'true')
+    setFollowAgent(true); setPendingSourceNav(undefined); sessionStorage.setItem(`modcrafting-follow:${sessionId}`, 'true')
     const recommendation = currentTask?.recommendedModules[0]
     setActiveModule(recommendation && isPanelId(recommendation) ? recommendation : 'overview')
   }
@@ -647,6 +670,26 @@ export function App() {
 
   const renderers: Record<PanelId, () => ReactNode> = {
     overview,
+    source: () => <SourcePanel
+      sessionId={sessionId}
+      projectPath={project?.path || currentTask?.projectPath || (path.trim() || undefined)}
+      readOnly={Boolean(readOnly)}
+      viewer={Boolean(viewer)}
+      liveJourney={sourceJourney}
+      jobs={sessionJobs}
+      agentSuggestion={pendingSourceNav ? { id: pendingSourceNav, label: PANEL_META[pendingSourceNav].label } : undefined}
+      onGoToSuggestion={() => { const next = pendingSourceNav; setPendingSourceNav(undefined); if (next) navigate(next) }}
+      onDismissSuggestion={() => { setPendingSourceNav(undefined); setFollowAgent(false); sessionStorage.setItem(`modcrafting-follow:${sessionId}`, 'false') }}
+    />,
+    atlas: () => <AtlasPanel
+      sessionId={sessionId}
+      projectPath={project?.path || currentTask?.projectPath || (path.trim() || undefined)}
+      liveJourney={sourceJourney}
+      jobs={sessionJobs}
+      agentSuggestion={pendingSourceNav ? { id: pendingSourceNav, label: PANEL_META[pendingSourceNav].label } : undefined}
+      onGoToSuggestion={() => { const next = pendingSourceNav; setPendingSourceNav(undefined); if (next) navigate(next) }}
+      onDismissSuggestion={() => { setPendingSourceNav(undefined); setFollowAgent(false); sessionStorage.setItem(`modcrafting-follow:${sessionId}`, 'false') }}
+    />,
     plan: () => <PlanStudioPanel workspacePath={effectiveWorkspacePath} disabled={disabled} planRevision={revisions?.plan} onPlanSummaryChange={setOpenPlanComments} />,
     content: () => <ContentEditor key={`${sessionId}:content:${project!.path}`} projectPath={project!.path} modId={project!.modId!} revision={revisions?.project} />,
     textures: () => <NativeTextureStudio key={`${sessionId}:textures:${project!.path}`} projectPath={project!.path} modId={project!.modId!} disabled={disabled} projectRevision={revisions?.project} initialSubTab={deepLink.subTab} initialAssetId={deepLink.assetId} />,

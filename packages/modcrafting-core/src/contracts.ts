@@ -87,6 +87,65 @@ export type RealtimeEvent =
   | { type: 'job_status'; sessionId: string; job: JobSnapshot }
   | { type: 'feedback_added'; sessionId: string; item: UserFeedbackItem }
   | { type: 'feedback_acknowledged'; sessionId: string; ids: string[] }
+  | { type: 'source_updated'; sessionId: string; journey: SourceJourneyState }
+
+/**
+ * Location references used by the source-journey page. They carry names and
+ * line ranges only — never source text. `vanilla` points at a discovered
+ * sources jar, `mod` at a project-relative Java file, and `concept` at a
+ * curated atlas station.
+ */
+export interface SourceSpotRef {
+  kind: 'vanilla' | 'mod' | 'concept'
+  journeyId?: string
+  stationId?: string
+  label?: string
+  className?: string
+  mapping?: 'mojmap' | 'yarn' | 'unknown'
+  member?: string
+  memberKind?: 'method' | 'constructor'
+  occurrence?: number
+  /** Project-relative Java path; never absolute. */
+  path?: string
+  lineStart?: number
+  lineEnd?: number
+}
+
+export interface SourceLook {
+  id: string
+  at: string
+  /** `tool` is an exact read through mod_source; `api` is a coarser API lookup. */
+  via: 'tool' | 'api'
+  target: SourceSpotRef
+  reason?: string
+}
+
+export type SourceChangeStatus = 'planned' | 'editing' | 'verifying' | 'done' | 'blocked'
+
+/** A change the Agent described in plain language before or while editing. */
+export interface SourceChange {
+  id: string
+  createdAt: string
+  updatedAt: string
+  title: string
+  current: string
+  desired: string
+  target?: SourceSpotRef
+  modFiles: string[]
+  status: SourceChangeStatus
+  verificationJobId?: string
+  /** Filled by the project watcher when a listed file actually changes. */
+  observedFiles: Array<{ path: string; at: string }>
+}
+
+/** Per-session source lens state. Kept apart from write-only collaboration events. */
+export interface SourceJourneyState {
+  version: 1
+  revision: number
+  updatedAt?: string
+  looks: SourceLook[]
+  changes: SourceChange[]
+}
 /** One collaboration event shown to both the Agent and the browser workbench. */
 export type SessionEventSource = 'agent' | 'browser' | 'system'
 export type SessionEvent = {
