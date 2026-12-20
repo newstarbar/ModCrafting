@@ -73,6 +73,36 @@ Agent 走同一条行为：对 `modcrafting_session` 执行 `update` 并传入 `
 
 **只读、只读本机**：图谱只读取本机已存在的游戏包（不联网下载、不反编译、不写工程），模组一侧只读取当前工程内的 `.java` 相对路径。`atlas_overview` / `atlas_node` / `atlas_search` / `atlas_relations` / `atlas_live` 都是只读操作，离线回看同样可用。
 
+## 插件版本与更新
+
+顶栏右侧的版本胶囊显示当前 ModCrafting 版本。页面打开后，后端会在后台查询 GitHub 最新正式版（`releases/latest`，只接受 `vX.Y.Z`）：结果缓存 6 小时并带 ETag，启动检查不阻塞工作台；查询失败不会弹错，手动点“检查更新”才会显示原因。`MODCRAFTING_UPDATE_CHECK=0` 或弹层里的“自动检查更新”开关可关闭自动检查（开关存到安装器目录的 `update-prefs.json`）。浏览器不直接访问外网，所有查询与下载都由本机后端完成。
+
+- 发现新版时页面顶部出现可关闭的提示条，按版本记住“忽略”；点开弹层可看发布时间、纯文本更新说明和发布链接。
+- “更新到 vX”需要二次确认，并提示重启宿主会中断正在运行的构建、游戏与测试（更新本身不停止任何任务）。确认后后端在后台调用当前 bundle 自带的 `cli/bin/modcrafting.mjs update --bundle-version <最新版> --json`，更新进度通过 SSE 的 `plugin_update` 事件推送（安装中页面也会短暂轮询兜底）。
+- 更新成功只表示新版本已写入并通过安装器更新了宿主配置，页面显示“等待重启宿主”并列出各宿主的重启提示；当前进程仍是旧版本，不会被热替换或自动重启。宿主重启后新后端版本等于最新版，状态自然回到“已是最新”。
+- 只有安装器管理的副本（入口位于 `<安装器目录>/versions/<版本>/`、`state.json` 有安装记录且 bundle 内含 `cli/`）才提供更新按钮。开发目录、npx 临时目录、宿主原生插件目录和离线回看都会禁用自动更新，并显示当前运行入口路径与原因。仓库本地构建（例如项目 `.mcp.json` 指向仓库 `dist/mcp-server.js`）会明确提示“重新构建后重启宿主”；其他手动配置的副本才显示可复制的 `npx -y modcrafting@latest update`。更新前若存在未过期的 `update.lock`（另一个宿主进程正在更新），会直接拒绝并提示稍后再试。
+- 失败时旧版本保持可用，弹层显示“发生了什么”和手动重试命令；同一时间只允许一个更新任务。
+
+后端接口：`GET /api/plugin-update` 返回当前状态；`/api/action` 接受 `plugin_update_check`、`plugin_update_install`（`version` 必须等于刚才检查到的最新版且带 `confirm: true`）和 `plugin_update_preferences`。回看模式只允许读取状态，其余动作返回 `VIEWER_READONLY`。状态与实现约定见 `packages/modcrafting-core/src/plugin-update.ts` 与 `plugins/modcrafting-fabric/src/plugin-update-service.ts`。
+
+### 本地测试更新
+
+不需要等 GitHub 真的发布新版，也不需要发布 npm：
+
+1. 先 `pnpm run plugin:stage && pnpm run bundle:stage`，再运行 `pnpm run dev:update-fixture`。它只监听 `127.0.0.1:19777`，默认把当前 staged bundle 的次版本号升一位（如 `0.5.0 → 0.6.0`），生成仅版本号不同的测试 bundle 与 SHA-256 清单，并打印下面两步需要用的地址；也可用 `--bundle <目录> --version X.Y.Z` 指定来源和更高版本。
+2. 用**安装器管理的副本**手动启动一个工作台（不改宿主配置，也不需要先重启宿主）：
+
+```powershell
+$env:MODCRAFTING_RELEASE_API='http://127.0.0.1:19777'
+$env:MODCRAFTING_RELEASE_BASE='http://127.0.0.1:19777'
+$env:MODCRAFTING_DATA="$env:TEMP\mc-update-test-data"   # 可选：与正式宿主数据隔离
+node <安装器目录>\versions\<当前版本>\dist\mcp-server.js --web-only --web-port=19800
+```
+
+打开终端打印的链接，自动检查会显示测试版本；点“更新到 vX”、确认后即可看到下载/校验进度与“等待重启宿主”。安装器会把宿主配置（例如项目的 `.mcp.json`）与 `state.json` 指向新版本目录。之后关闭手动工作台并重启对应宿主，就会加载新版本；再次测试可重新安装回原版本，或把 `--bundle` 指向当前已安装目录并换一个更高的 `--version`。
+
+也可以把 `MODCRAFTING_RELEASE_API` 与 `MODCRAFTING_RELEASE_BASE` 临时加进宿主 MCP 条目的 `env` 后重启宿主，在现有工作台里测试。更新成功后安装器重写配置时会移除这两个临时变量，属正常现象。仓库本地构建（开发目录）始终不会出现更新按钮，这是有意的安全边界。
+
 ## 草稿和保存
 
 内容、配方和界面草稿按 session 与工程分别保留，不因切换模块自动保存。恢复前 Core 会重新核对工程版本；保存操作继续使用 `expectedRevision` 和预览 revision，冲突时保留草稿并要求重新读取。

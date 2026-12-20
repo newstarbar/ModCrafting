@@ -38,7 +38,7 @@
 ### Claude Code (`claude`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host claude`
+- 安装：`npx -y modcrafting@latest install --host claude`
 - 重启：重启 claude 会话；用 /mcp 确认已连接
 - 官方文档：https://code.claude.com/docs
 - 原生包：有（随发布包提供）
@@ -47,7 +47,7 @@
 ### OpenAI Codex CLI (`codex`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host codex`
+- 安装：`npx -y modcrafting@latest install --host codex`
 - 重启：重启 Codex 会话（或用 /mcp 查看连接状态）
 - 官方文档：https://developers.openai.com/codex/
 - 原生包：有（随发布包提供）
@@ -56,7 +56,7 @@
 ### Cursor (`cursor`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host cursor`
+- 安装：`npx -y modcrafting@latest install --host cursor`
 - 重启：重启 Cursor（或 Settings → MCP 里重新加载）
 - 官方文档：https://cursor.com/docs
 - 原生包：无
@@ -65,7 +65,7 @@
 ### GitHub Copilot CLI (`copilot`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host copilot`
+- 安装：`npx -y modcrafting@latest install --host copilot`
 - 重启：重启 copilot 会话；用 /mcp 查看服务器
 - 官方文档：https://docs.github.com/en/copilot/how-tos/use-copilot-agents/use-copilot-cli
 - 原生包：无
@@ -74,7 +74,7 @@
 ### Qoder (`qoder`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host qoder`
+- 安装：`npx -y modcrafting@latest install --host qoder`
 - 重启：重启 Qoder 或新建会话
 - 官方文档：https://docs.qoder.com/cli/mcp-reference
 - 原生包：有（随发布包提供）
@@ -83,7 +83,7 @@
 ### Gemini CLI (`gemini`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host gemini`
+- 安装：`npx -y modcrafting@latest install --host gemini`
 - 重启：重启 Gemini CLI 会话
 - 官方文档：https://github.com/google-gemini/gemini-cli
 - 原生包：有（随发布包提供）
@@ -92,7 +92,7 @@
 ### Cline (`cline`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host cline`
+- 安装：`npx -y modcrafting@latest install --host cline`
 - 重启：重启 VS Code，或在 Cline 的 MCP 面板重新加载
 - 官方文档：https://docs.cline.bot/mcp/configuring-mcp-servers
 - 原生包：有（随发布包提供）
@@ -101,7 +101,7 @@
 ### Roo Code (`roo`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host roo`
+- 安装：`npx -y modcrafting@latest install --host roo`
 - 重启：重启 VS Code，或在 Roo Code 的 MCP 面板重新加载
 - 官方文档：https://docs.roocode.com/features/mcp/using-mcp-in-roo
 - 原生包：有（随发布包提供）
@@ -110,7 +110,7 @@
 ### Devin Desktop (Windsurf) (`devin-desktop`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host devin-desktop`
+- 安装：`npx -y modcrafting@latest install --host devin-desktop`
 - 重启：完全退出并重新打开 Devin Desktop
 - 官方文档：https://docs.devin.ai
 - 原生包：无
@@ -118,7 +118,7 @@
 ### Devin CLI (`devin`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host devin`
+- 安装：`npx -y modcrafting@latest install --host devin`
 - 重启：重启 devin 会话，或用 devin mcp list 检查
 - 官方文档：https://docs.devin.ai/cli
 - 原生包：无
@@ -127,7 +127,7 @@
 ### OpenCode (`opencode`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host opencode`
+- 安装：`npx -y modcrafting@latest install --host opencode`
 - 重启：重启 opencode（新会话会自动加载 MCP）
 - 官方文档：https://opencode.ai/docs/mcp-servers/
 - 原生包：无
@@ -136,7 +136,7 @@
 ### Trae (`trae`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host trae`
+- 安装：`npx -y modcrafting@latest install --host trae`
 - 重启：重启 Trae；项目级配置需在 设置 → MCP 打开「项目级 MCP」
 - 官方文档：https://docs.trae.ai/ide/add-mcp-servers
 - 原生包：无
@@ -145,7 +145,7 @@
 ### WorkBuddy (`workbuddy`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host workbuddy`
+- 安装：`npx -y modcrafting@latest install --host workbuddy`
 - 重启：重启 WorkBuddy（钩子与技能在启动时加载）
 - 官方文档：https://www.workbuddy.cn/docs/workbuddy/Overview
 - 原生包：有（随发布包提供）
@@ -154,7 +154,7 @@
 ### CodeBuddy Code (`codebuddy`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host codebuddy`
+- 安装：`npx -y modcrafting@latest install --host codebuddy`
 - 重启：重启 codebuddy 会话
 - 官方文档：http://www.codebuddy.cn/docs/cli/codebuddy-dir
 - 原生包：有（随发布包提供）
@@ -163,7 +163,7 @@
 ### Kimi Code CLI (`kimi`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host kimi`
+- 安装：`npx -y modcrafting@latest install --host kimi`
 - 重启：重启 kimi，用 /mcp 查看连接
 - 官方文档：https://moonshotai.github.io/kimi-cli/zh/customization/mcp.html
 - 原生包：无
@@ -172,7 +172,7 @@
 ### Kiro (`kiro`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host kiro`
+- 安装：`npx -y modcrafting@latest install --host kiro`
 - 重启：重启 Kiro 会话
 - 官方文档：https://kiro.dev/docs
 - 原生包：有（随发布包提供）
@@ -181,7 +181,7 @@
 ### Qwen Code (`qwen`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host qwen`
+- 安装：`npx -y modcrafting@latest install --host qwen`
 - 重启：重启 Qwen Code 会话
 - 官方文档：https://github.com/QwenLM/qwen-code
 - 原生包：有（随发布包提供）
@@ -190,7 +190,7 @@
 ### Amazon Q Developer CLI (`amazon-q`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host amazon-q`
+- 安装：`npx -y modcrafting@latest install --host amazon-q`
 - 重启：重启 q 会话
 - 官方文档：https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/command-line.html
 - 原生包：有（随发布包提供）
@@ -199,7 +199,7 @@
 ### Goose (`goose`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host goose`
+- 安装：`npx -y modcrafting@latest install --host goose`
 - 重启：重启 goose 会话
 - 官方文档：https://block.github.io/goose/docs/getting-started/using-extensions
 - 原生包：有（随发布包提供）
@@ -208,7 +208,7 @@
 ### Crush (`crush`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host crush`
+- 安装：`npx -y modcrafting@latest install --host crush`
 - 重启：重启 crush 会话
 - 官方文档：https://github.com/charmbracelet/crush
 - 原生包：有（随发布包提供）
@@ -217,7 +217,7 @@
 ### Junie (`junie`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host junie`
+- 安装：`npx -y modcrafting@latest install --host junie`
 - 重启：重启 Junie 会话
 - 官方文档：https://www.jetbrains.com/help/junie/get-started-junie.html
 - 原生包：有（随发布包提供）
@@ -226,7 +226,7 @@
 ### Zed (`zed`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host zed`
+- 安装：`npx -y modcrafting@latest install --host zed`
 - 重启：重启 Zed
 - 官方文档：https://zed.dev/docs/ai/mcp
 - 原生包：有（随发布包提供）
@@ -235,7 +235,7 @@
 ### Warp (`warp`)
 
 - 状态：按文档核对
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host warp`
+- 安装：`npx -y modcrafting@latest install --host warp`
 - 重启：重启 Warp，或在 MCP 设置里重新加载
 - 官方文档：https://docs.warp.dev/knowledge-and-collaboration/mcp
 - 原生包：有（随发布包提供）
@@ -244,7 +244,7 @@
 ### Pi (`pi`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host pi`
+- 安装：`npx -y modcrafting@latest install --host pi`
 - 重启：重启 pi（/reload 也可重载配置）
 - 官方文档：https://pi.dev/docs/latest/configuration
 - 原生包：无
@@ -253,7 +253,7 @@
 ### ZCode (`zcode`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host zcode`
+- 安装：`npx -y modcrafting@latest install --host zcode`
 - 重启：重启 ZCode 会话
 - 官方文档：https://zcode.z.ai/docs/mcp-services
 - 原生包：无
@@ -262,7 +262,7 @@
 ### DeepSeek Harness (dsh) (`dsh`)
 
 - 状态：官方命令
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host dsh`
+- 安装：`npx -y modcrafting@latest install --host dsh`
 - 重启：必须完整重启 dsh web（插件与 MCP 只在启动时加载）
 - 官方文档：https://github.com/deepseek-ai/deepseek-harness
 - 原生包：有（随发布包提供）
@@ -271,7 +271,7 @@
 ### Antigravity (`antigravity`)
 
 - 状态：已验证
-- 安装：`npx -y github:newstarbar/ModCrafting#release install --host antigravity`
+- 安装：`npx -y modcrafting@latest install --host antigravity`
 - 重启：在 Antigravity MCP 设置中刷新服务或重启应用
 - 官方文档：https://antigravity.google/docs
 - 原生包：无

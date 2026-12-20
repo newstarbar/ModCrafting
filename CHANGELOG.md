@@ -4,6 +4,31 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.5.0] - 2026-12-20
+
+新增 Minecraft 源码可视化（源码之旅、源码图谱）、npm 正式安装入口与安装向导，以及工作台里的插件自动检查与确认更新。
+
+### 新增
+
+- **源码之旅（工作台面板）** — 三条原创白话图解故事（一帧游戏、右键方块、物品注册）配合 SVG 示意图与动手小实验，再按需展开真实源码并保留周围上下文；支持白话别名与类名查找。Agent 通过 `mod_source` 上报正在阅读的类/方法/行范围与原因，工作台把“Agent 说在做什么”和文件改动、关联构建/测试作业分开展示，源码来自本机匹配的 `sources.jar`，首次缺失仅由用户点击或 `mod_source prepare` 启动 `genSources`。
+- **源码图谱（工作台面板）** — 把本机 Minecraft 游戏包与本工程 Java 画成 `领域 → 包 → 类 → 方法/字段` 的嵌套卡片地图，卡片面积随代码量变化；方法级调用/读取/写入/构造关系与 `extends`/`implements`/Mixin 目标来自真实字节码解析（不反编译、不联网、不写工程），支持镜头式切换动效、Agent 现场高亮与只读回看。
+- **npm 正式安装入口与交互向导** — `npx -y modcrafting@latest` 在终端进入安装向导：自动检测宿主、空格勾选、确认后安装；`install` 未点名宿主时同样提供选择器。颜色、spinner 遵守 `NO_COLOR`/`CI`，`--json` 保持纯 JSON。GitHub npx 与离线包保留为备用入口。
+- **CLI 最新版发现与更新** — `modcrafting update` 查询 GitHub 最新正式版，已是最新时不下载不改配置；新增 `update --check` 只检查不写盘，`update --bundle-version <v>` 可固定版本，`MODCRAFTING_RELEASE_API` 可指向镜像。
+- **工作台插件更新** — 顶栏版本胶囊自动检查 GitHub 最新正式版（6 小时缓存 + ETag，不阻塞启动，`MODCRAFTING_UPDATE_CHECK=0` 或界面开关可关闭）；发现新版时出现可忽略提示条。确认后在后台调用随包安装器下载、校验并更新宿主配置，显示进度与各宿主重启提示；不静默安装、不停止任务、不自动重启。只对安装器管理的副本提供自动更新；开发目录、npx 临时目录、宿主原生插件与离线回看会禁用更新，并在弹层里显示当前运行入口路径与对应原因（仓库本地构建明确提示重新构建后重启，而不是给出无效的更新命令）。
+
+### 变更
+
+- **安装文档与模板** — 主命令改为 `npx -y modcrafting@latest`（Agent 使用 `install --auto --json`），README、安装指南、PROMPT、宿主矩阵与 Claude/Agent Pack 模板同步更新；GitHub npx 作为 npm 不可用时的备用入口。
+- **bundle 与 npm 包携带 CLI** — 运行时 bundle 增加 `cli/`（零依赖 CLI 原样拷贝与版本清单），`modcrafting-mcp` 一并包含，供工作台的确认更新直接调用，不再依赖本机 npx。
+- **工作台版本入口** — 顶栏新增版本胶囊与“版本与更新”弹层，展示当前/最新版本、更新说明、自动检查开关与重启说明；后端重启或 SSE 重连后自动刷新状态。
+- **项目级安装器目录与本地更新测试** — 后端可从运行入口路径推断安装器目录，项目本地安装（如 `epic-intro/.modcrafting/installer`）的宿主条目无需额外设置 `MODCRAFTING_HOME`，更新子进程固定使用同一目录；新增 `pnpm run dev:update-fixture`，在 `127.0.0.1` 提供仅版本号更高的测试 Release 与校验清单，用于在本地走通检查 → 确认 → 更新 → 等待重启的完整流程。
+- **新增工作台接口** — `GET /api/plugin-update`、动作 `plugin_update_check` / `plugin_update_install` / `plugin_update_preferences` 与 SSE 事件 `plugin_update`；回看模式保持只读。
+- **工具面** — 默认核心工具保持 16 个（含新增的 `mod_source`），全部工具 21 个；`tool-count`、技能与 Smoke 断言同步。
+
+### 修复
+
+- 本版本以新增能力为主，未单独记录既有版本缺陷修复条目。
+
 ## [0.4.1] - 2026-12-17
 
 新增独立贴图工作台，并修复 Observer 在界面操作时绕过 AI 控制守卫的问题；本版本同时收录自 `v0.4.0` 以来合入 `release` 的工作台、Code-First 与运行时改进。

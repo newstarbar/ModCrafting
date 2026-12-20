@@ -15,7 +15,7 @@
 
 > **English** — ModCrafting gives AI coding agents (Claude Code, Codex, Cursor, Qoder and 20+ others) 46 MCP tools and a local browser workbench for Minecraft mod development across Fabric, NeoForge and Forge, with 10 target milestones from 1.20.1 to 26.3. It does **not** ship the game, a launcher, or an account system.
 >
-> Install: `npx -y github:newstarbar/ModCrafting#release install --auto --json`
+> Install: `npx -y modcrafting@latest install --auto --json` (interactive: `npx -y modcrafting@latest`)
 
 ## 支持范围与证据
 
@@ -55,19 +55,25 @@
 装好 [Node.js 22.15+](https://nodejs.org) 后，在终端运行：
 
 ```powershell
-npx -y github:newstarbar/ModCrafting#release install --auto          # 自动认你的 AI 工具
-npx -y github:newstarbar/ModCrafting#release install --host claude   # 也可以直接点名，可重复
-npx -y github:newstarbar/ModCrafting#release doctor --json           # 检查装好没有
+npx -y modcrafting@latest                                         # 交互向导：检测宿主、勾选并确认后安装
+npx -y modcrafting@latest install --auto                          # 自动认你的 AI 工具
+npx -y modcrafting@latest install --host claude                   # 也可以直接点名，可重复
+npx -y modcrafting@latest update --check                          # 只检查有没有新版本
+npx -y modcrafting@latest doctor --json                           # 检查装好没有
 ```
 
 也可以把这句话直接发给 Agent，让它自己装：
 
 ```
-请安装 ModCrafting：运行 npx -y github:newstarbar/ModCrafting#release install --auto --json，
+请安装 ModCrafting：运行 npx -y modcrafting@latest install --auto --json，
 按返回的 restartHint 重启我当前的宿主，再运行 doctor --json 确认没有 problems。
 ```
 
 安装器只改你的 AI 工具配置里的 `modcrafting-fabric` 一项，改之前先备份成 `.bak`；不想要了运行 `uninstall` 就能干净还原。你原来的其它 MCP 服务器、模型设置和聊天记录都不受影响。
+
+启动可视化工作台后，顶栏的版本胶囊会自动检查 GitHub 上的最新正式版；有更新时点开即可查看说明、确认更新到新版本，再按提示重启宿主生效（不会静默安装或自动重启）。也可以随时运行 `npx -y modcrafting@latest update`。
+
+> npm 不可用或需要固定源码版本时，可用备用入口 `npx -y github:newstarbar/ModCrafting#release ...`，命令与上面完全一致。
 
 ### 离线安装
 
@@ -76,7 +82,7 @@ npx -y github:newstarbar/ModCrafting#release doctor --json           # 检查装
 ### 确认装好了
 
 ```powershell
-npx -y github:newstarbar/ModCrafting#release doctor --json
+npx -y modcrafting@latest doctor --json
 ```
 
 看到 `ok: true` 且 `problems` 为空就是成功了。如果在 AI 工具里找不到工具，先重启它，再对照 `doctor` 输出的 `config.file` 检查配置文件。

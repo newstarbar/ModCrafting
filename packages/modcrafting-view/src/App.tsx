@@ -28,6 +28,7 @@ import { McModelStudio } from './panels/studio/McModelStudio.tsx'
 import { DataLangStudio } from './panels/studio/DataLangStudio.tsx'
 import { VisualTestsPanel } from './panels/studio/GameTestDeck.tsx'
 import { SourcePanel } from './panels/source/SourcePanel.tsx'
+import { PluginUpdateBanner, PluginUpdateButton, usePluginUpdate } from './PluginUpdate.tsx'
 import { AtlasPanel } from './panels/atlas/AtlasPanel.tsx'
 
 const labels: Record<string, string> = {
@@ -135,6 +136,7 @@ export function App() {
   const [sourceJourney, setSourceJourney] = useState<SourceJourneyState>()
   const lastOpenedPath = useRef('')
   const prevSessionId = useRef(sessionId)
+  const pluginUpdate = usePluginUpdate()
 
   const currentTask = runtime.sessions?.find((value) => value.sessionId === sessionId)
   const currentTaskRef = useRef(currentTask)
@@ -214,7 +216,7 @@ export function App() {
     void action<CoreEnvironmentStatus>({ operation: 'environment' }).then((env) => { if (active) setEnvironment(env) }).catch(() => {})
 
     const unsubscribe = subscribeEvents(sessionId, {
-      onConnected: () => { if (active) { setConnection('工作台已连接'); void syncState() } },
+      onConnected: () => { if (active) { setConnection('工作台已连接'); void syncState(); void pluginUpdate.refresh() } },
       onDisconnected: (reason) => { if (active) setConnection(reason) },
       onReconnectedSession: (nextId) => { if (active) setSessionId(nextId) },
       onSessionUpdated: (updated) => {
@@ -267,7 +269,8 @@ export function App() {
       },
       onFeedbackAdded: () => { setFeedbackRevision((n) => n + 1); void syncState() },
       onFeedbackAcknowledged: () => { setFeedbackRevision((n) => n + 1); void syncState() },
-      onSourceUpdated: (journey) => { if (active) setSourceJourney(journey) }
+      onSourceUpdated: (journey) => { if (active) setSourceJourney(journey) },
+      onPluginUpdate: (status) => { if (active) pluginUpdate.applyStatus(status) }
     })
     const fallbackTimer = setInterval(() => { void syncState() }, 15_000)
     return () => { active = false; unsubscribe(); clearInterval(fallbackTimer) }
@@ -756,6 +759,7 @@ export function App() {
         <button type="button" className="header-quick" disabled={readOnly} aria-pressed={followAgent} onClick={followAgent ? () => { setFollowAgent(false); sessionStorage.setItem(`modcrafting-follow:${sessionId}`, 'false') } : follow}>
           {followAgent ? '跟随 AI：开' : '跟随 AI：关'}
         </button>
+        <PluginUpdateButton update={pluginUpdate} runningJobs={runningJobs} readOnly={Boolean(readOnly)} />
         <button type="button" className="icon-btn" title={theme === 'dark' ? '切换浅色主题' : '切换深色主题'} onClick={() => setTheme((prev) => prev === 'dark' ? 'light' : 'dark')}>
           {theme === 'dark' ? <IconSun size="sm" /> : <IconMoon size="sm" />}
         </button>
@@ -764,6 +768,7 @@ export function App() {
   )
 
   const banners = <>
+    <PluginUpdateBanner update={pluginUpdate} readOnly={Boolean(readOnly)} />
     {viewer && <div role="status" className="message top-message viewer-banner">实时工作台已结束 · 离线回看（只读）：可查看本次运行的测试报告、截图、动态帧接触表与协作记录；重新打开任务会话即可继续创作。</div>}
     {error && <div role="alert" className="message error top-message">{error}<button type="button" onClick={() => setError('')}>收起</button></div>}
     {(pending || notice) && <div role="status" className="message top-message">{pending ? `${pending}…` : notice}</div>}

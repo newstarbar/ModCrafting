@@ -20,6 +20,7 @@ const destination = path.join(root, 'temp/bundle-artifacts/modcrafting-bundle')
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
 const FILES = ['dist/mcp-server.js', 'assets/modcrafting.png', 'compatibility.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'README.md']
+const CLI_SOURCE = path.join(root, 'packages/modcrafting-cli')
 
 async function walk(directory, prefix = '') {
   const result = []
@@ -46,6 +47,14 @@ export async function stageBundle(output = destination) {
     await mkdir(path.join(output, 'skills', name), { recursive: true })
     await copyFile(path.join(source, 'skills', name, 'SKILL.md'), path.join(output, 'skills', name, 'SKILL.md'))
   }
+  // The browser workbench updates installer-managed hosts by running this CLI as a
+  // child process; it is zero-dependency source, so it ships verbatim inside the bundle.
+  await mkdir(path.join(output, 'cli', 'bin'), { recursive: true })
+  await copyFile(path.join(CLI_SOURCE, 'bin', 'modcrafting.mjs'), path.join(output, 'cli', 'bin', 'modcrafting.mjs'))
+  const cliLib = (await readdir(path.join(CLI_SOURCE, 'lib'), { withFileTypes: true })).filter((entry) => entry.isFile() && entry.name.endsWith('.mjs')).map((entry) => entry.name).sort()
+  await mkdir(path.join(output, 'cli', 'lib'), { recursive: true })
+  for (const name of cliLib) await copyFile(path.join(CLI_SOURCE, 'lib', name), path.join(output, 'cli', 'lib', name))
+  await writeFile(path.join(output, 'cli', 'package.json'), `${JSON.stringify({ name: 'modcrafting', version: manifest.version, type: 'module' }, null, 2)}\n`)
   const files = {}
   for (const file of await walk(output)) files[file] = sha256(await readFile(path.join(output, file)))
   const compatibility = JSON.parse(await readFile(path.join(output, 'compatibility.json'), 'utf8'))
@@ -58,11 +67,12 @@ export async function stageBundle(output = destination) {
     minecraft: compatibility.minecraft,
     entry: 'dist/mcp-server.js',
     skills,
+    cli: 'cli/bin/modcrafting.mjs',
     dataPlaceholder: 'MODCRAFTING_DATA',
     files
   }
   await writeFile(path.join(output, 'bundle.json'), `${JSON.stringify(bundle, null, 2)}\n`)
-  return { directory: output, version: bundle.version, fileCount: Object.keys(files).length + 1, coreBundleSha256: files['dist/mcp-server.js'], skills }
+  return { directory: output, version: bundle.version, fileCount: Object.keys(files).length + 1, coreBundleSha256: files['dist/mcp-server.js'], cliFiles: cliLib.length + 2, skills }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

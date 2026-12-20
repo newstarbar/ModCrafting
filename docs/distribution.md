@@ -29,24 +29,27 @@ release:package   → 8 个 Release 资产（含 SHA256SUMS 与 Release-Info）
   "minecraft": "1.21.4",
   "entry": "dist/mcp-server.js",
   "skills": ["fabric-game-validation", "fabric-mod-development", "modcrafting-plan", "modcrafting-start"],
+  "cli": "cli/bin/modcrafting.mjs",
   "dataPlaceholder": "MODCRAFTING_DATA",
-  "files": { "dist/mcp-server.js": "<sha256>", "...": "..." }
+  "files": { "dist/mcp-server.js": "<sha256>", "cli/bin/modcrafting.mjs": "<sha256>", "...": "..." }
 }
 ```
 
 安装器在解包到 `versions/<version>/` 之前校验每个文件的 SHA-256；任一不符即中止，不写宿主配置。
 
+`cli/` 是 `packages/modcrafting-cli/{bin,lib}` 的原样拷贝，外加一个只含 `name/version/type` 的 `cli/package.json`（让 `cliVersion()` 能读到版本）。工作台里的“更新插件”会用当前 bundle 自带的这份 CLI 执行 `update --bundle-version <最新版> --json`，因此不依赖本机 npm/npx，也不需要把安装逻辑写第二份。`stage-bundle` 把它计入 `bundle.json` 哈希，`package-npm` 把它一并放进 `modcrafting-mcp`，离线和 MCP Release 资产随整个 bundle 自动携带。
+
 ## npm 包
 
 | 包 | 内容 | 用途 |
 |---|---|---|
-| `modcrafting` | 根仓库 `files` 白名单（CLI + PROMPT.md + docs/install.md） | `npx modcrafting install`，与 `npx github:...` 同一份代码 |
-| `modcrafting-mcp` | `dist/mcp-server.js`、assets、skills、bundle.json、启动 shim | 宿主 `.mcp.json` 里用 `npx -y modcrafting-mcp@<v> --web`（`--web` 才会启动可视化工作台） |
+| `modcrafting` | 根仓库 `files` 白名单（CLI + PROMPT.md + docs/install.md） | `npx -y modcrafting@latest`（向导）或 `install ...`，与 `npx github:...` 同一份代码 |
+| `modcrafting-mcp` | `dist/mcp-server.js`、assets、skills、cli、bundle.json、启动 shim | 宿主 `.mcp.json` 里用 `npx -y modcrafting-mcp@<v> --web`（`--web` 才会启动可视化工作台） |
 | `modcrafting-skills` | 4 个 `SKILL.md` + `index.json` | 只想要技能时使用 |
 
-三者的 `version` 在打包时从根 `package.json` 注入，没有第四个需要手动 bump 的文件。
+三者的 `version` 在打包时从根 `package.json` 注入，没有第四个需要手动 bump 的文件。`modcrafting` 是文档里的主安装入口，GitHub npx 与离线包作为备用；仓库目前尚未把 `modcrafting` 发布到 npm，正式发布需要仓库配置 `NPM_TOKEN` 并执行 release 工作流。
 
-发布由 `.github/workflows/release.yml` 在 GitHub Release 创建之后执行，`NPM_TOKEN` 缺失时整步跳过；`publish-npm.mjs` 会先 `npm view` 判断版本是否已存在，重跑 tag 不会 403。
+发布由 `.github/workflows/release.yml` 在 GitHub Release 创建之后执行，`NPM_TOKEN` 缺失时整步跳过；`publish-npm.mjs` 会先 `npm view` 判断版本是否已存在，重跑 tag 不会 403。工作台的自动检查读取同一个 GitHub Release 的 `releases/latest`，所以 CLI 的 `update`、`update --check` 与工作台始终看到同一个“最新版”。
 
 ## Release 资产
 

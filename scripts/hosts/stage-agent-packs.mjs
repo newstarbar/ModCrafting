@@ -24,7 +24,7 @@ function starterReadme(pack, version) {
     '',
     '这是一个 starter pack，不是可一键安装的宿主扩展。',
     '',
-    `1. 运行 \`npx -y github:newstarbar/ModCrafting#release install --host ${pack.host}\` 写入 MCP 配置。`,
+    `1. 运行 \`npx -y modcrafting@latest install --host ${pack.host}\` 写入 MCP 配置。`,
     `2. 或把 \`${pack.snippet.file}\` 中的 \`MODCRAFTING_DATA\` 替换为绝对路径后粘贴到宿主设置。`,
     `3. 项目级规则：把 \`${pack.rules}\` 按相对路径复制到项目根目录。`
   ]
@@ -262,7 +262,7 @@ export async function stageAgentPacks({ source = path.join(root, 'temp/plugin-ar
       kind: pack.kind,
       version: manifest.version,
       status: 'documented',
-      install: pack.install ?? `运行 npx -y github:newstarbar/ModCrafting#release install --host ${pack.host}，或按 README 复制`,
+      install: pack.install ?? `运行 npx -y modcrafting@latest install --host ${pack.host}，或按 README 复制`,
       files
     }, null, 2)}\n`)
     staged.push({ host: pack.host, directory, files: Object.keys(files).length + 1 })

@@ -3,15 +3,23 @@
 一句话给 Agent：
 
 ```
-npx -y github:newstarbar/ModCrafting#release install --auto --json
+npx -y modcrafting@latest install --auto --json
+```
+
+自己在本机终端安装时，更推荐直接运行交互向导：自动列出已检测的宿主，用空格勾选、确认后安装：
+
+```powershell
+npx -y modcrafting@latest
 ```
 
 安装器会下载自包含 MCP bundle（SHA-256 校验）、写入宿主 MCP 配置（写前备份）、装上 4 个技能，并在 `~/.modcrafting/state.json` 记账。完整的一句话模板见 [PROMPT.md](../PROMPT.md)。
 
+> npm 不可用或需要固定源码分支时，可把 `npx -y modcrafting@latest` 换成 `npx -y github:newstarbar/ModCrafting#release`，后续参数完全相同。
+
 ## 前置条件
 
 - Node.js 22.15 或更新版本（`node --version`）。
-- 首次安装需要能访问 GitHub Releases，且 `v<CLI 版本>` 已经发布（否则下载 404）；被墙/代理环境请用[离线包](#离线包qq-群下载)。
+- 首次安装需要能访问 npm（`npx modcrafting`）与 GitHub Releases，且 `v<CLI 版本>` 已经发布（否则下载 404）；被墙/代理环境请用[离线包](#离线包qq-群下载)或 GitHub npx 备用入口。
 - 游戏构建按目标选择 JDK 17 / 21 / 25（1.20.1 / 1.20.4 用 17，1.20.6–1.21.11 用 21，26.x 用 25），这与安装无关。
 - 实机自动测试目前仅 `fabric@1.21.4` 有内置 Observer（JDK 21）；其他目标构建后需人工验收。
 
@@ -27,6 +35,9 @@ npx -y github:newstarbar/ModCrafting#release install --auto --json
 | `install --hooks` | 安装宿主可选钩子（当前仅 Kiro 全局，默认关闭） |
 | `install --from-zip <zip>` | 从离线 ZIP 安装 |
 | `install --bundle-version <v>` | 指定 bundle 版本；必须是已发布的 tag（如 `0.2.8` 或 `v0.2.8`） |
+| `update` | 查询并安装最新正式版；已是最新时不下载、不改配置 |
+| `update --check` | 只查询最新版本，不写任何文件 |
+| `update --bundle-version <v>` | 更新到指定版本（不查询 GitHub API） |
 | `mcp --remove` | 只移除 MCP 条目 |
 | `skills --remove` | 只移除技能 |
 | `doctor` | 只读体检（配置、技能、缓存、Node） |
@@ -34,6 +45,19 @@ npx -y github:newstarbar/ModCrafting#release install --auto --json
 | `uninstall` | 按安装记录精确回滚 |
 
 退出码：`0` 成功｜`1` 用法错误｜`2` 宿主歧义/未检测到｜`3` 配置冲突｜`4` 下载或校验失败｜`5` 宿主不支持。
+
+## 升级
+
+```powershell
+npx -y modcrafting@latest update --check   # 看看有没有新版本
+npx -y modcrafting@latest update           # 更新所有已安装宿主
+```
+
+总是带 `@latest`：npx 可能缓存旧 CLI，而旧 CLI 不知道如何发现新版。更新沿用同一套校验与备份流程，成功后需重启对应宿主。
+
+可视化工作台启动后也会自动检查 GitHub 最新正式版（结果缓存 6 小时，`MODCRAFTING_UPDATE_CHECK=0` 可关闭）：顶栏版本胶囊出现提示后，点开查看更新说明并确认，即可在浏览器里完成更新；随后按列出的宿主提示重启生效。只对安装器管理的安装提供该按钮，开发目录、npx 临时目录或宿主原生插件会改为显示手动命令。更新不会静默执行，也不会自动重启宿主。
+
+`update` 默认访问 `https://api.github.com/repos/newstarbar/ModCrafting/releases/latest`；镜像或测试环境可用 `MODCRAFTING_RELEASE_API` 覆盖（只接受 https 或本机 http），下载基址仍由 `MODCRAFTING_RELEASE_BASE` 控制。
 
 ## 宿主矩阵
 
@@ -129,7 +153,7 @@ Cursor、Trae、Devin Desktop、WorkBuddy、CodeBuddy、Qoder、Pi 由图形界�
 ## 卸载
 
 ```
-npx -y github:newstarbar/ModCrafting#release uninstall --host cursor
+npx -y modcrafting@latest uninstall --host cursor
 ```
 
 只删除安装器写入的条目与内容未变的技能文件；你手动改过的文件会保留并告警。

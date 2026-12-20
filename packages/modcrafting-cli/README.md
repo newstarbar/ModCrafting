@@ -1,24 +1,32 @@
 # modcrafting CLI
 
-`ModCrafting Fabric` 的多宿主安装器。零依赖、无构建、源码即产物，因此可以直接从仓库运行：
+`ModCrafting` 的多宿主安装器。零依赖、无构建、源码即产物，发布在 npm 上：
 
 ```
-npx -y github:newstarbar/ModCrafting#release install --auto
+npx -y modcrafting@latest                       # 交互向导：检测宿主、勾选确认后安装
+npx -y modcrafting@latest install --auto        # 自动检测宿主（Agent 用 --auto --json）
 ```
+
+npm 不可用时可从仓库直接运行，参数相同：`npx -y github:newstarbar/ModCrafting#release ...`。
 
 ## 命令
 
 ```
+modcrafting                                 终端安装向导（管道/CI 下打印帮助）
 modcrafting install [--host <id>|--auto|--all-detected] [--dry-run] [--json]
 modcrafting mcp     [--host <id>] [--remove]
 modcrafting skills  [--host <id>] [--remove] [--project]
 modcrafting doctor  [--host <id>] [--json]
-modcrafting update  [--bundle-version <v>]
+modcrafting update  [--check] [--bundle-version <v>] [--host <id>]
 modcrafting uninstall [--host <id>|--all-detected]
 modcrafting versions
 ```
 
 `install` 的 bundle 来源优先级：`--from-zip` > `--bundle-dir` > `~/.modcrafting/versions/<v>` 缓存 > GitHub Release 下载。未指定 `--bundle-version` 时默认使用 CLI 自身版本，不做 `latest` 回退；`--bundle-version` 接受 `0.1.8` 或 `v0.1.8`，但必须对应已发布的 tag。下载后会对照 `SHA256SUMS` 与包内 `bundle.json` 双重校验。
+
+`update` 不带 `--bundle-version` 时会查询 GitHub Releases 的最新正式版（`vX.Y.Z`，跳过预发布），已安装宿主都已是该版本时直接报告“已是最新”而不下载；`--check` 只查询、不写文件。查询地址可用 `MODCRAFTING_RELEASE_API` 覆盖。`--json` 输出保持机器可读。
+
+终端体验：向导与进度只在真实 TTY 启用（遵守 `NO_COLOR`、`CI`）；`--json` 永远输出纯 JSON。
 
 ## 会写什么
 

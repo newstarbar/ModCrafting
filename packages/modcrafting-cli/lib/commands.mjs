@@ -10,12 +10,13 @@ import { installSkills, removeSkills, skillsStatus } from './skills.mjs'
 import { installRules, removeRules, rulesStatus } from './rules.mjs'
 import { installCommands, removeCommands, commandsStatus } from './host-commands.mjs'
 import { installHooks, removeHooks, hooksStatus } from './hooks.mjs'
-import { cachedVersions, resolveBundle, verifyBundle } from './bundle.mjs'
+import { cachedVersions, compareVersions, resolveBundle, verifyBundle } from './bundle.mjs'
+import { fetchLatestRelease } from './releases.mjs'
 import { readState, writeState, recordHost, forgetHost, installedHosts } from './state.mjs'
 import { appData, configHome, rootDir, stateFile, userHome } from './paths.mjs'
 import { exists } from './fsx.mjs'
 
-function baseContext() {
+export function baseContext() {
   return { platform: process.platform, env: process.env, home: userHome(), appData: appData(), configHome: configHome() }
 }
 
@@ -284,11 +285,78 @@ export async function doctor(options) {
 }
 
 export async function update(options) {
+  const current = cliVersion()
+  const explicit = options.bundleVersion
+  const check = options.flags.has('check')
+  const noNetwork = options.flags.has('no-network') || Boolean(process.env.MODCRAFTING_NO_NETWORK)
+  const timeout = Number(options.values?.get('timeout') ?? 15000)
+
+  // Only ask GitHub when the caller did not pin an exact version.
+  let release
+  if (!explicit) {
+    if (noNetwork) {
+      throw new CliError(
+        '离线模式不会查询最新版本；请用 --bundle-version <v> 指定已缓存版本，或联网后重试。',
+        { code: 'NETWORK', exitCode: EXIT.BUNDLE }
+      )
+    }
+    release = await fetchLatestRelease({ timeout: Number.isFinite(timeout) && timeout > 0 ? timeout : 15000 })
+  }
+  const target = explicit ?? release.version
+  const checkedAt = new Date().toISOString()
+
+  if (check) {
+    return {
+      ok: true,
+      command: 'update',
+      check: true,
+      current,
+      latest: target,
+      updateAvailable: compareVersions(target, current) > 0,
+      ...(release ? { release } : {}),
+      checkedAt
+    }
+  }
+
   const state = readState()
-  if (!installedHosts(state).length) throw new CliError('还没有安装过任何宿主，请先运行 modcrafting install', { code: 'USAGE' })
-  const hosts = options.hosts.length ? options.hosts : installedHosts(state)
-  const merged = { ...options, hosts }
-  return install(merged)
+  const installed = installedHosts(state)
+  if (!installed.length) throw new CliError('还没有安装过任何宿主，请先运行 modcrafting install', { code: 'USAGE' })
+  const requested = options.hosts.length ? options.hosts : installed
+  const hosts = []
+  for (const value of requested) {
+    const id = resolveHost(value).id
+    if (!hosts.includes(id)) hosts.push(id)
+  }
+
+  const alreadyAtTarget = hosts.every((id) => state.installs[id]?.bundleVersion === target)
+  if (alreadyAtTarget) {
+    return {
+      ok: true,
+      command: 'update',
+      upToDate: true,
+      current,
+      latest: target,
+      targetVersion: target,
+      hosts: hosts.map((id) => ({ host: id, label: resolveHost(id).label, version: target })),
+      ...(release ? { release } : {}),
+      checkedAt
+    }
+  }
+
+  const previous = Object.fromEntries(hosts.map((id) => [id, state.installs[id]?.bundleVersion]))
+  const values = new Map(options.values)
+  values.set('bundle-version', target)
+  const result = await install({ ...options, values, hosts, bundleVersion: target })
+  return {
+    ...result,
+    command: 'update',
+    upToDate: false,
+    current,
+    previous,
+    latest: target,
+    ...(release ? { release } : {}),
+    updatedAt: checkedAt
+  }
 }
 
 export function uninstall(options) {

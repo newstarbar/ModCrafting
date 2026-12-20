@@ -80,7 +80,7 @@ export function renderHostsDoc(hosts = HOSTS) {
     lines.push('')
     lines.push(`- 状态：${STATUS_LABEL[statusOf(host)]}`)
     if (host.id === 'generic') lines.push('- 安装：`modcrafting install --host generic --config-path <JSON 文件>`')
-    else lines.push(`- 安装：\`npx -y github:newstarbar/ModCrafting#release install --host ${host.id}\``)
+    else lines.push(`- 安装：\`npx -y modcrafting@latest install --host ${host.id}\``)
     lines.push(`- 重启：${host.restartHint ?? '重启宿主'}`)
     if (host.docsUrl) lines.push(`- 官方文档：${host.docsUrl}`)
     lines.push(`- 原生包：${capabilities.native ? '有（随发布包提供）' : '无'}`)

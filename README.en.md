@@ -52,19 +52,23 @@ All links point to `v0.2.10`. See the [Releases page](https://github.com/newstar
 Requires [Node.js 22.15+](https://nodejs.org). Give this to your agent:
 
 ```
-Install ModCrafting: run npx -y github:newstarbar/ModCrafting#release install --auto --json,
+Install ModCrafting: run npx -y modcrafting@latest install --auto --json,
 restart my current host as indicated by restartHint, then run doctor --json and confirm there are no problems.
 ```
 
 Or run it yourself:
 
 ```powershell
-npx -y github:newstarbar/ModCrafting#release install --auto          # detect hosts automatically
-npx -y github:newstarbar/ModCrafting#release install --host cursor   # or name a host, repeatable
-npx -y github:newstarbar/ModCrafting#release doctor --json           # read-only health check
+npx -y modcrafting@latest                                         # interactive guide: detect, pick, confirm
+npx -y modcrafting@latest install --auto                          # detect hosts automatically
+npx -y modcrafting@latest install --host cursor                   # or name a host, repeatable
+npx -y modcrafting@latest update --check                          # check for a newer release
+npx -y modcrafting@latest doctor --json                           # read-only health check
 ```
 
 The installer writes exactly one `modcrafting-fabric` entry into your host config, backs it up as `.bak` first, and `uninstall` rolls back precisely what it wrote. Other MCP servers, model settings and chat history are untouched.
+
+The browser workbench also checks GitHub Releases automatically: its header version pill shows newer versions, lets you review notes and update after a confirmation, then tells you which hosts to restart. It never installs silently or restarts a host. From a terminal, `npx -y modcrafting@latest update` does the same. If npm is unavailable, `npx -y github:newstarbar/ModCrafting#release ...` remains supported with identical commands.
 
 > Behind a corporate proxy: Node's `fetch` ignores `HTTPS_PROXY`. Use the offline installer from the table above instead.
 
@@ -75,7 +79,7 @@ Unzip the offline package and double-click `install.cmd`, or hand its `PROMPT.md
 ### Confirm it worked
 
 ```powershell
-npx -y github:newstarbar/ModCrafting#release doctor --json
+npx -y modcrafting@latest doctor --json
 ```
 
 `ok: true` with an empty `problems` list means success. If the host shows no tools, restart it first, then check `config.file` from the `doctor` output.

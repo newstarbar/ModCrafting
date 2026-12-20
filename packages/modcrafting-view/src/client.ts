@@ -1,5 +1,6 @@
 import type { BrowserAction } from '../../../plugins/modcrafting-fabric/src/browser-server.ts'
 import type { CoreRuntimeState, JobSnapshot, SessionEvent, SourceJourneyState, TaskSession, UserFeedbackItem } from '../../modcrafting-core/src/contracts.ts'
+import type { PluginUpdateStatus } from '../../modcrafting-core/src/plugin-update.ts'
 import type { WorkspaceRevisions } from '../../modcrafting-core/src/revisions.ts'
 import type { QuestRequest } from '../../modcrafting-core/src/quest-workspace.ts'
 import type { QuestBookResponse } from './panels/quest/types.ts'
@@ -142,6 +143,7 @@ export async function uploadTextureSource(file: File): Promise<{ sourceToken: st
 /** `/api/state` is still the Core snapshot; revisions are a browser-only addition. */
 export type BrowserState = CoreRuntimeState & { revisions?: WorkspaceRevisions; viewer?: boolean }
 export const state = () => request<BrowserState>('/api/state')
+export const pluginUpdateStatus = () => request<PluginUpdateStatus>('/api/plugin-update')
 
 export function questBook(workspace: string, member?: string, locale?: string): Promise<QuestBookResponse> {
   const query = new URLSearchParams({ workspace })
@@ -175,6 +177,7 @@ export interface WorkbenchSseHandlers {
   onFeedbackAcknowledged?: (ids: string[]) => void
   onReconnectedSession?: (sessionId: string) => void
   onSourceUpdated?: (journey: SourceJourneyState) => void
+  onPluginUpdate?: (status: PluginUpdateStatus) => void
 }
 
 /**
@@ -233,6 +236,7 @@ export function subscribeEvents(sessionId: string, handlers: WorkbenchSseHandler
     listen<{ item: UserFeedbackItem }>('feedback_added', (data) => handlers.onFeedbackAdded?.(data.item))
     listen<{ ids: string[] }>('feedback_acknowledged', (data) => handlers.onFeedbackAcknowledged?.(data.ids))
     listen<{ journey: SourceJourneyState }>('source_updated', (data) => handlers.onSourceUpdated?.(data.journey))
+    listen<PluginUpdateStatus>('plugin_update', (data) => handlers.onPluginUpdate?.(data))
 
     es.onerror = () => {
       if (closed) return

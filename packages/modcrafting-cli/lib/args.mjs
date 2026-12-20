@@ -18,7 +18,7 @@ export class CliError extends Error {
 
 export const COMMANDS = ['install', 'mcp', 'skills', 'doctor', 'update', 'uninstall', 'versions', 'version']
 
-const BOOLEAN = new Set(['auto', 'all-detected', 'dry-run', 'json', 'no-network', 'project', 'force', 'delegate', 'print-snippet', 'remove', 'hooks', 'help', 'quiet', 'offline', 'create-dirs', 'yes'])
+const BOOLEAN = new Set(['auto', 'all-detected', 'dry-run', 'json', 'no-network', 'project', 'force', 'delegate', 'print-snippet', 'remove', 'hooks', 'help', 'quiet', 'offline', 'create-dirs', 'yes', 'check'])
 const REPEATABLE = new Set(['host'])
 const VALUE = new Set(['host', 'from-zip', 'bundle-dir', 'node', 'data-root', 'config-path', 'bundle-version', 'profile', 'timeout'])
 
@@ -120,18 +120,24 @@ const HOST_HELP_LINES = (() => {
   return lines
 })()
 
-export const HELP = `ModCrafting Fabric 安装器
+export const HELP = `ModCrafting 安装器
 
 用法：
+  modcrafting                             在终端打开安装向导（npx -y modcrafting@latest）
   modcrafting install [--host <id>|--auto|--all-detected] [选项]
   modcrafting mcp     [--host <id>] [--remove]
   modcrafting skills  [--host <id>] [--remove] [--project]
   modcrafting doctor  [--host <id>] [--json]
-  modcrafting update  [--bundle-version <v>]
+  modcrafting update  [--check] [--bundle-version <v>] [--host <id>]
   modcrafting uninstall [--host <id>|--all-detected]
   modcrafting versions
   modcrafting verify [<bundle 目录>]
   modcrafting help
+
+升级：
+  update                    发现并安装最新正式版（已是最新时不下载）
+  update --check            只查询最新版本，不写任何文件
+  npx -y modcrafting@latest 总是先拿到最新 CLI，再执行上面的命令
 
 宿主（--host）：${HOST_HELP_LINES.join('\n                  ')}
 

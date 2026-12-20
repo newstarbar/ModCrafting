@@ -26,6 +26,7 @@ import { encodePng, pngDataUrl } from '../../../packages/modcrafting-core/src/te
 import { visualAssets } from '../../../packages/modcrafting-core/src/visual-assets.ts'
 import { discoveryReaderFor } from './registry-reader.ts'
 import { ProjectWatcher } from './project-watcher.ts'
+import { createPluginUpdateService, type PluginUpdateController } from './plugin-update-service.ts'
 import { DEFAULT_TEST_PROFILE, gameTestTemplate, gameTestSpecSchema, testProfileSchema, type GameFeatureType } from '../../../packages/modcrafting-core/src/domain.ts'
 
 const projectPath = z.string().min(1), instanceId = z.string().min(1)
@@ -132,7 +133,15 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('atlas_search'), projectPath: projectPath.optional(), query: z.string().min(1).max(120) }).strict(),
   /** Just the card and its relations: what hovering a card needs, without its children. */
   z.object({ operation: z.literal('atlas_relations'), projectPath: projectPath.optional(), nodeId: z.string().min(1).max(80) }).strict(),
-  z.object({ operation: z.literal('atlas_live'), projectPath: projectPath.optional() }).strict()
+  z.object({ operation: z.literal('atlas_live'), projectPath: projectPath.optional() }).strict(),
+  /** Plugin self-update: check, confirm-and-install (background job), and auto-check preference. */
+  z.object({ operation: z.literal('plugin_update_check') }).strict(),
+  z.object({
+    operation: z.literal('plugin_update_install'),
+    version: z.string().regex(/^\d+\.\d+\.\d+$/),
+    confirm: z.boolean()
+  }).strict(),
+  z.object({ operation: z.literal('plugin_update_preferences'), autoCheck: z.boolean() }).strict()
 ])
 export type BrowserAction = z.input<typeof actionSchema>
 export type BrowserAssets = { html: string; js: string; css: string }
@@ -376,7 +385,7 @@ export async function startBrowserView(
   runtime: FabricRuntime,
   assets: BrowserAssets,
   port = 0,
-  options: { embed?: boolean; bootstrapSession?: boolean; cwd?: string; preferredPorts?: number[]; viewer?: boolean; exactPort?: boolean; viewerIdleMs?: number } = {}
+  options: { embed?: boolean; bootstrapSession?: boolean; cwd?: string; preferredPorts?: number[]; viewer?: boolean; exactPort?: boolean; viewerIdleMs?: number; updates?: PluginUpdateController } = {}
 ): Promise<BrowserViewHandle> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('INVALID_BROWSER_PORT')
   const viewer = options.viewer === true
@@ -409,6 +418,20 @@ export async function startBrowserView(
     }
     return delivered
   }
+
+  /**
+   * Plugin update checks and installer-managed updates. Injected by tests; the
+   * real service reads the installer home, checks GitHub Releases in the
+   * background and spawns the bundle's own CLI to apply an update.
+   */
+  const updates: PluginUpdateController = options.updates ?? createPluginUpdateService({
+    currentVersion: runtime.version,
+    dataRoot: runtime.paths.dataRoot,
+    entryScript: process.argv[1],
+    env: process.env,
+    readOnly: viewer,
+    onChange: (status) => { broadcastSession(undefined, 'plugin_update', status) }
+  })
 
   /**
    * Which `Host` header may open the workbench.
@@ -651,6 +674,10 @@ export async function startBrowserView(
         return
       }
 
+      if (request.method === 'GET' && url.pathname === '/api/plugin-update') {
+        json(200, { ...updates.status() })
+        return
+      }
       if (request.method === 'GET' && url.pathname === '/api/state') {
         const value = viewer ? runtime.readState(sessionId) : runtime.state(sessionId)
         const current = value.sessions?.find((row) => row.sessionId === value.sessionId)
@@ -1181,6 +1208,18 @@ export async function startBrowserView(
           value = { ok: true, job: compactSourceJob(job as unknown as Record<string, unknown>) }
           break
         }
+        case 'plugin_update_check': {
+          value = await updates.check({ manual: true })
+          break
+        }
+        case 'plugin_update_install': {
+          value = await updates.install(action.version, action.confirm)
+          break
+        }
+        case 'plugin_update_preferences': {
+          value = await updates.setAutoCheck(action.autoCheck)
+          break
+        }
       }
       const event = browserEvent(action)
       if (event && !viewer) {
@@ -1243,6 +1282,7 @@ export async function startBrowserView(
   const actualPort = (server.address() as { port: number }).port
   origin = `http://127.0.0.1:${actualPort}`
   if (!viewer) writeWorkbenchState(runtime.paths.dataRoot, { origin, port: actualPort, backendId: runtime.backendId, pid: process.pid, startedAt: new Date().toISOString() })
+  updates.startAutoCheck()
 
   let bootstrap = ''
   if (options.bootstrapSession) {
@@ -1281,6 +1321,7 @@ export async function startBrowserView(
   const close = () => closing ??= new Promise<void>((resolve, reject) => {
     clearInterval(keepalive)
     if (idleTimer) clearInterval(idleTimer)
+    updates.dispose()
     unsubscribeRuntime()
     watcher.close()
     for (const client of sseClients) {

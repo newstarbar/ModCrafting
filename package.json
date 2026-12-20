@@ -1,10 +1,23 @@
 {
   "name": "modcrafting",
   "type": "module",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "ModCrafting Fabric Core, MCP tools, and visual workbench",
   "author": "newstarbar",
   "license": "GPL-3.0",
+  "homepage": "https://github.com/newstarbar/ModCrafting#readme",
+  "bugs": {
+    "url": "https://github.com/newstarbar/ModCrafting/issues"
+  },
+  "keywords": [
+    "minecraft",
+    "fabric",
+    "neoforge",
+    "forge",
+    "mcp",
+    "agent",
+    "modding"
+  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/newstarbar/ModCrafting.git"
@@ -25,6 +38,7 @@
   ],
   "scripts": {
     "dev": "pnpm run plugin:build && pnpm run view:start",
+    "dev:update-fixture": "node scripts/dev/update-fixture.mjs",
     "build": "pnpm run plugin:build && pnpm run bench:build",
     "preview": "pnpm run view:start",
     "start": "pnpm run view:start",

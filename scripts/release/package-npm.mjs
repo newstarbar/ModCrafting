@@ -89,7 +89,7 @@ export async function packageNpm({ output = outputRoot } = {}) {
   // 2. MCP: bundle payload + a launcher shim.
   const mcpDir = path.join(work, 'modcrafting-mcp')
   await mkdir(path.join(mcpDir, 'bin'), { recursive: true })
-  for (const entry of ['dist', 'assets', 'skills']) await cp(path.join(bundleDir, entry), path.join(mcpDir, entry), { recursive: true })
+  for (const entry of ['dist', 'assets', 'skills', 'cli']) await cp(path.join(bundleDir, entry), path.join(mcpDir, entry), { recursive: true })
   for (const file of ['bundle.json', 'compatibility.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt']) await cp(path.join(bundleDir, file), path.join(mcpDir, file))
   await writeFile(path.join(mcpDir, 'bin/modcrafting-mcp.mjs'), MCP_SHIM)
   await writeFile(path.join(mcpDir, 'README.md'), [
@@ -101,14 +101,15 @@ export async function packageNpm({ output = outputRoot } = {}) {
     JSON.stringify({ mcpServers: { 'modcrafting-fabric': { command: 'npx', args: ['-y', `modcrafting-mcp@${version}`, '--web'], env: { MODCRAFTING_DATA: '<绝对路径>' } } } }, null, 2),
     '```', '',
     '推荐直接用安装器，它会写绝对 node 路径、装技能并记账：', '',
-    '```', 'npx -y github:newstarbar/ModCrafting#release install --auto', '```', ''
+    '```', 'npx -y modcrafting@latest install --auto', '```', '',
+    '也可以在浏览器工作台里自动检查并更新（随包附带安装器 `cli/`）。', ''
   ].join('\n'))
   await writeFile(path.join(mcpDir, 'package.json'), `${JSON.stringify(packageJson({
     name: 'modcrafting-mcp',
     version,
     description: 'Self-contained ModCrafting Fabric MCP server (stdio) for Codex, Claude Code, Cursor and other agents.',
     bin: { 'modcrafting-mcp': './bin/modcrafting-mcp.mjs' },
-    files: ['bin/', 'dist/', 'assets/', 'skills/', 'bundle.json', 'compatibility.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'README.md'],
+    files: ['bin/', 'dist/', 'assets/', 'skills/', 'cli/', 'bundle.json', 'compatibility.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'README.md'],
     keywords: ['minecraft', 'fabric', 'mcp', 'modding']
   }), null, 2)}\n`)
 
@@ -126,7 +127,7 @@ export async function packageNpm({ output = outputRoot } = {}) {
     '# modcrafting-skills', '',
     'ModCrafting 的可移植 Agent Skills（SKILL.md 格式）。', '',
     '安装到任意支持 Agent Skills 的宿主：', '',
-    '```', `npx -y github:newstarbar/ModCrafting#release skills --host <id>`, '```', '',
+    '```', 'npx -y modcrafting@latest skills --host <id>', '```', '',
     '技能列表：', '', ...index.map((item) => `- \`${item.name}\` — ${item.description}`), ''
   ].join('\n'))
   await writeFile(path.join(skillsDir, 'package.json'), `${JSON.stringify(packageJson({
