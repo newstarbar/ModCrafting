@@ -535,16 +535,8 @@ public final class GameQueries {
         return m;
     }
 
-    /** 防重入标志：截图进行中拒绝新触发 */
-    private static volatile boolean screenshotInProgress = false;
-    /** 临时隐藏 Observer 自身 HUD（供干净截图与帧序列录制使用） */
-    private static volatile boolean cleanCaptureActive = false;
-    /** 冷却时间：两次截图间至少间隔 500ms */
-    private static long lastScreenshotTime = 0;
-    private static final long SCREENSHOT_COOLDOWN_MS = 500;
-
     public static boolean isCleanCaptureActive() {
-        return cleanCaptureActive;
+        return CaptureGuard.isCleanCaptureActive();
     }
 
     /**
@@ -556,7 +548,8 @@ public final class GameQueries {
         if (!cleanHud || GamePreparation.isHudHidden()) {
             return ClientTasks.supply(GameQueries::screenshot, 15_000);
         }
-        cleanCaptureActive = true;
+        boolean previousClean = CaptureGuard.isCleanCaptureActive();
+        CaptureGuard.setCleanCaptureActive(true);
         try {
             try {
                 Thread.sleep(90);
@@ -565,7 +558,7 @@ public final class GameQueries {
             }
             return ClientTasks.supply(GameQueries::screenshot, 15_000);
         } finally {
-            cleanCaptureActive = false;
+            CaptureGuard.setCleanCaptureActive(previousClean);
         }
     }
 
@@ -575,9 +568,18 @@ public final class GameQueries {
      * native 4-column contact-sheet.png so both AI and browser users can judge motion.
      */
     public static Map<String, Object> captureSequence(Map<String, Object> body) {
-        if (screenshotInProgress) {
+        if (!CaptureGuard.tryBeginCapture()) {
             return error("BUSY", "已有截图或录制正在进行，请稍后再试");
         }
+        try {
+            return captureLiveSequence(body);
+        } catch (RuntimeException error) {
+            CaptureGuard.endCapture();
+            throw error;
+        }
+    }
+
+    private static Map<String, Object> captureLiveSequence(Map<String, Object> body) {
         int frames = 8;
         if (body.get("frames") instanceof Number n) frames = n.intValue();
         frames = Math.max(2, Math.min(24, frames));
@@ -590,9 +592,8 @@ public final class GameQueries {
         String rawLabel = body.get("label") == null ? "" : String.valueOf(body.get("label")).replaceAll("[^A-Za-z0-9_-]", "");
         if (rawLabel.length() > 32) rawLabel = rawLabel.substring(0, 32);
 
-        screenshotInProgress = true;
-        boolean prevClean = cleanCaptureActive;
-        if (hideHud) cleanCaptureActive = true;
+        boolean prevClean = CaptureGuard.isCleanCaptureActive();
+        if (hideHud) CaptureGuard.setCleanCaptureActive(true);
         List<Map<String, Object>> captured = new ArrayList<>();
         List<Path> framePaths = new ArrayList<>();
         long seqStart = System.currentTimeMillis();
@@ -699,13 +700,12 @@ public final class GameQueries {
             }
             return out;
         } finally {
-            cleanCaptureActive = prevClean;
-            screenshotInProgress = false;
-            lastScreenshotTime = System.currentTimeMillis();
+            CaptureGuard.setCleanCaptureActive(prevClean);
+            CaptureGuard.endCapture();
         }
     }
 
-    private static boolean buildContactSheet(List<Path> framePaths, Path outFile) {
+    static boolean buildContactSheet(List<Path> framePaths, Path outFile) {
         if (framePaths.isEmpty()) return false;
         int cols = Math.min(4, framePaths.size());
         int rows = (framePaths.size() + cols - 1) / cols;
@@ -750,12 +750,11 @@ public final class GameQueries {
 
     public static Map<String, Object> screenshot() {
         // 防重入：截图进行中拒绝新触发
-        if (screenshotInProgress) {
+        if (CaptureGuard.isCaptureInProgress()) {
             return error("BUSY", "截图进行中，请稍后再试");
         }
         // 冷却：两次截图间至少间隔 SCREENSHOT_COOLDOWN_MS
-        long now = System.currentTimeMillis();
-        if (now - lastScreenshotTime < SCREENSHOT_COOLDOWN_MS) {
+        if (CaptureGuard.screenshotCooldownActive()) {
             return error("BUSY", "截图请求过于频繁，请稍后再试");
         }
 
@@ -771,8 +770,10 @@ public final class GameQueries {
             return error("NOT_IN_WORLD", "世界正在加载中，无法截图");
         }
 
-        screenshotInProgress = true;
-        lastScreenshotTime = now;
+        if (!CaptureGuard.tryBeginCapture()) {
+            return error("BUSY", "截图进行中，请稍后再试");
+        }
+        CaptureGuard.markScreenshotStart();
         try {
             Path dir = client.runDirectory.toPath().resolve("modcrafting-shots");
             try {
@@ -807,7 +808,7 @@ public final class GameQueries {
                 image.close();
             }
         } finally {
-            screenshotInProgress = false;
+            CaptureGuard.endCapture();
         }
     }
 

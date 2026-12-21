@@ -44,7 +44,7 @@ const STARTER_TEMPLATES: Record<'content' | 'visual' | 'modpack', { label: strin
 
 ## 2. 验收矩阵
 - 编译校验：\`mod_validate\` + \`mod_build (compileJava / build)\`
-- 动态视觉验收：\`mc_observe (capture_sequence, hideObserverHud=true)\` 输出 8–12 帧接触表并交工作台画廊审阅
+- 动态视觉验收：\`mc_observe (capture_sequence, mode:"ticks", hideObserverHud=true)\` 按 tick 单步输出帧序列与接触表并交工作台画廊审阅
 `
   },
   content: {

@@ -75,6 +75,22 @@ public final class ObservationTrace {
     public static synchronized List<Map<String, Object>> renderSnapshot() { return new ArrayList<>(RENDER); }
     public static synchronized List<Map<String, Object>> combatSnapshot() { return new ArrayList<>(COMBAT); }
 
+    /** Latest sequence numbers per observation ring, used to slice traces aligned to a capture window. */
+    public static synchronized Map<String, Object> cursors() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("hudTrace", lastSequence(HUD));
+        out.put("renderTrace", lastSequence(RENDER));
+        out.put("combatTrace", lastSequence(COMBAT));
+        return out;
+    }
+
+    private static long lastSequence(Deque<Map<String, Object>> ring) {
+        Map<String, Object> last = ring.peekLast();
+        if (last == null) return 0L;
+        Object value = last.get("sequence");
+        return value instanceof Number number ? number.longValue() : 0L;
+    }
+
     public static synchronized void combatDeath(Entity victim, Entity attacker, String damageType) {
         if (victim == null) return;
         Map<String, Object> entry = base();

@@ -22,7 +22,7 @@ description: Deterministic Minecraft runtime verification workflow: live Observe
   - **Headless 通道**（`mode: "headless"`）：仅依赖服务端命令、背包、方块与实体状态时优先使用（`batch` 单次 JVM 最多 20 场景）。
 - **视觉/运镜/动画/着色器取证** — `mc_observe`：
   - 单帧干净画面：`action: "screenshot"`, `hideObserverHud: true`, `inline: true`。
-  - **动态帧序列与缩略图总表**：`action: "capture_sequence"`, `frames: 8..12`, `intervalMs: 400..800`, `hideObserverHud: true` — 自动隐藏 Observer 横幅、按时间轴抓取连续帧并合成 4 列 `contact-sheet.png` + FPS 统计，同时在工作台「报告」视觉画廊实时呈现。
+  - **按 tick 单步的动态帧序列（推荐）**：`action: "capture_sequence"`, `mode: "ticks"`, `frames: 20..40`, `preRoll: 1`, `triggerCommands: ["..."]`, `hideObserverHud: true` — 自动 `/tick freeze` 并等待客户端时间同步后，每个 `/tick step 1t` 抓取一帧渲染画面；每帧带 `worldTick`/`tickOffset`，最多 120 帧，生成 4 列 `contact-sheet.png` 与 `capture.json`（含 `traceCursors`）。玩家驱动的效果改用 `tickRate: 5` 慢放模式。旧 `mode: "live"`（`intervalMs: 400..800`）仅用于兼容的间隔抽帧，两次采样之间的事件可能被漏掉。
   - 其他观测：`snapshot` / `entity_query` / `widgets` / `entity_nbt`；配合 `mc_control`（`command` / `input`）触发指定场景。
 
 ## 3. 验收三态铁律（禁止伪 PASS）

@@ -177,6 +177,7 @@ test('Browser exposes real Core verdicts/reports and bridge images; no arbitrary
   const gameDir = client.gameDirectory
   let sequence = 0
   let guardMode: 'off' | 'ai' | 'manual' = 'off'
+  let captureBody: Record<string, unknown> | undefined
   const observer = createServer((req, res) => {
     let text = ''
     req.on('data', (part) => { text += String(part) })
@@ -187,6 +188,19 @@ test('Browser exposes real Core verdicts/reports and bridge images; no arbitrary
         const next = body.mode
         if (next === 'ai' || next === 'manual' || next === 'off') guardMode = next
         res.end(JSON.stringify({ ok: true, mode: guardMode, active: guardMode !== 'off', locked: guardMode === 'ai', since: Date.now() }))
+        return
+      }
+      if (req.url === '/v1/capture-sequence') {
+        captureBody = body
+        res.end(JSON.stringify({
+          ok: true,
+          mode: body.mode ?? 'live',
+          directory: path.join(gameDir, 'modcrafting-shots', 'seq-fixture'),
+          frameCount: 2,
+          frames: [{ index: 0, worldTick: 10 }],
+          contactSheetBase64: 'aGVsbG8=',
+          ...(body.mode === 'ticks' ? { ticks: { frozen: true, restored: true, startWorldTick: 10, endWorldTick: 12, stepped: 2 } } : {})
+        }))
         return
       }
       res.end(JSON.stringify(req.url === '/v2/capabilities' ? { ok: true, protocolVersion: 2 }
@@ -217,6 +231,17 @@ test('Browser exposes real Core verdicts/reports and bridge images; no arbitrary
   assert.deepEqual(takeoverEvents.map((event: { operation: string }) => event.operation), ['take', 'release'], 'status reads stay out of the collaboration feed')
   assert.equal((await f.call({ operation: 'snapshot', instanceId })).data.worldName, GAME_TEST_WORLD)
   assert.equal((await f.call({ operation: 'screenshot', instanceId })).image, 'data:image/png;base64,aGVsbG8=')
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if ((await f.call({ operation: 'runtime', instanceId })).canRunTests) break
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  const captured = await f.call({ operation: 'capture_sequence', instanceId, mode: 'ticks', frames: 12, preRoll: 1, triggerCommands: ['/summon minecraft:arrow ~ ~2 ~'], tickRate: 5, hideObserverHud: true, label: 'view' })
+  assert.equal(captured.ok, true)
+  assert.equal(captured.mode, 'ticks')
+  assert.equal(captured.contactSheetImage, 'data:image/png;base64,aGVsbG8=')
+  assert.deepEqual(captureBody, { mode: 'ticks', frames: 12, preRoll: 1, hideObserverHud: true, triggerCommands: ['/summon minecraft:arrow ~ ~2 ~'], tickRate: 5, label: 'view' })
+  assert.equal((await f.call({ operation: 'capture_sequence', instanceId, mode: 'bad' })).code, 'INVALID_ARGUMENT')
+  assert.equal((await f.call({ operation: 'capture_sequence', instanceId, triggerCommands: Array.from({ length: 9 }, () => 'say x') })).code, 'INVALID_ARGUMENT')
   let successfulJobId = ''
   for (const [id, assertion, verdict] of [
     ['view-pass', { type: 'snapshot_value', source: 'player', pointer: '/health', equals: 20 }, 'PASS'],

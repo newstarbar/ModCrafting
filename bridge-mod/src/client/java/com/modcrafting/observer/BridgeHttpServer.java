@@ -143,7 +143,9 @@ public final class BridgeHttpServer {
                 if ("/v2/reload".equals(finalPath)) {
                     result = ReloadApi.reload();
                 } else if ("/v1/capture-sequence".equals(finalPath)) {
-                    result = GameQueries.captureSequence(finalBody);
+                    result = CaptureApi.captureSequence(finalBody);
+                } else if ("/v2/diagnostics/tail-probe".equals(finalPath)) {
+                    result = DiagnosticsApi.tailProbe(finalBody);
                 } else {
                     result = ClientTasks.supply(() -> routePost(finalPath, finalBody), timeout);
                 }
@@ -201,6 +203,7 @@ public final class BridgeHttpServer {
             case "/v1/input-guard" -> InputGuard.snapshot();
             case "/v2/capabilities" -> GameTestApi.capabilities();
             case "/v2/test-preparation" -> GamePreparation.status();
+            case "/v2/diagnostics" -> DiagnosticsApi.diagnostics();
             default -> Map.of("ok", false, "code", "NOT_FOUND", "error", "未知路径: " + path);
         };
     }
@@ -216,6 +219,7 @@ public final class BridgeHttpServer {
             case "/v2/snapshot" -> GameTestApi.snapshot(body);
             case "/v2/player-state" -> GameTestApi.playerState(body);
             case "/v2/query" -> GameTestApi.query(body);
+            case "/v2/diagnostics/probe" -> DiagnosticsApi.probe(body);
             default -> Map.of("ok", false, "code", "NOT_FOUND", "error", "未知路径: " + path);
         };
     }
@@ -250,7 +254,8 @@ public final class BridgeHttpServer {
         if ("NOT_FOUND".equals(code)) return 404;
         if ("MANUAL_TAKEOVER_ACTIVE".equals(code)) return 409;
         if ("WORLD_UNAVAILABLE".equals(code)) return 409;
-        if ("NOT_IN_WORLD".equals(code) || "NOT_IN_INTEGRATED_WORLD".equals(code) || "BAD_REQUEST".equals(code)) return 400;
+        if ("TICK_STATE_CONFLICT".equals(code)) return 409;
+        if ("NOT_IN_WORLD".equals(code) || "NOT_IN_INTEGRATED_WORLD".equals(code) || "BAD_REQUEST".equals(code) || "COMMAND_DENIED".equals(code) || "TRIGGER_FAILED".equals(code)) return 400;
         return 500;
     }
 

@@ -73,6 +73,7 @@ async function observer(t: { after: (work: () => Promise<void>) => void }, direc
       : request.url === '/v2/test-preparation' ? { ok: true, phase: 'test_ready', ready: true, failed: false, screen: { simpleName: 'TitleScreen' } }
       : request.url === '/v1/screenshot' ? { ok: true, path: path.join(directory, 'fixture-shot.png') }
       : request.url === '/v2/reload' ? { ok: true, reloaded: true, server: true, client: true, recipeCount: 1 }
+      : request.url === '/v1/capture-sequence' ? { ok: true, mode: body.mode ?? 'live', directory: path.join(directory, 'modcrafting-shots', 'seq-fixture'), frameCount: Number(body.frames) || 0, frames: [], echo: body }
       : request.url === '/v2/snapshot' ? { ok: true, worldName: GAME_TEST_WORLD, requestId: `${label}_${++sequence}`, observedAt: Date.now(), inventory: { ok: true, hotbar: [], main: [{ id: 'minecraft:stone', count: 1 }], armor: [], offhand: [] }, player: { health: 20 } }
       : { ok: true, executed: true }
     response.end(JSON.stringify(data))
@@ -369,6 +370,41 @@ test('Safe reload runs in the test world and is refused during a test or manual 
 
   await f.runtime.control('take', launched.instanceId, launched.sessionId)
   await assert.rejects(f.runtime.reloadAssets(launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'MANUAL_TAKEOVER_ACTIVE')
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
+test('Tick-stepped capture sends tick parameters and is refused during a test or manual control', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'ticks game'))
+  const bridge = await observer(t, launched.gameDirectory, 'ticks')
+  await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).canRunTests, 'test world readiness')
+
+  const ticks = await f.runtime.captureSequence({ mode: 'ticks', frames: 25.8, preRoll: 2, triggerCommands: ['/summon minecraft:arrow ~ ~2 ~', '  '], tickRate: 5, hideObserverHud: true, label: 'fx' }, launched.instanceId, launched.sessionId)
+  assert.equal(ticks.ok, true)
+  const tickRequest = bridge.requests.find((row) => row.api === '/v1/capture-sequence' && row.body.mode === 'ticks')
+  assert.ok(tickRequest)
+  assert.deepEqual(tickRequest.body, { mode: 'ticks', frames: 25, preRoll: 2, hideObserverHud: true, triggerCommands: ['/summon minecraft:arrow ~ ~2 ~'], tickRate: 5, label: 'fx' })
+
+  const clamped = await f.runtime.captureSequence({ mode: 'ticks', frames: 999, preRoll: 9, triggerCommands: Array.from({ length: 12 }, (_, index) => `say ${index}`), tickRate: 99 }, launched.instanceId, launched.sessionId)
+  assert.equal(clamped.ok, true)
+  const clampedRequest = bridge.requests.filter((row) => row.api === '/v1/capture-sequence' && row.body.mode === 'ticks').at(-1)!
+  assert.equal(clampedRequest.body.frames, 120)
+  assert.equal(clampedRequest.body.preRoll, 3)
+  assert.equal((clampedRequest.body.triggerCommands as string[]).length, 8)
+  assert.equal(clampedRequest.body.tickRate, 20)
+
+  const live = await f.runtime.captureSequence({ frames: 99, intervalMs: 5000, hideObserverHud: false, label: 'legacy' }, launched.instanceId, launched.sessionId)
+  assert.equal(live.ok, true)
+  const liveRequest = bridge.requests.filter((row) => row.api === '/v1/capture-sequence' && row.body.mode === 'live').at(-1)!
+  assert.deepEqual(liveRequest.body, { mode: 'live', frames: 24, intervalMs: 3000, hideObserverHud: false, label: 'legacy' })
+
+  const slow: GameTestSpec = { version: 2, id: 'ticks-running', featureType: 'new_item', subject: {}, setup: [], actions: [{ type: 'wait', ms: 300 }], assertions: [{ type: 'inventory_contains', itemId: 'minecraft:stone' }], cleanup: [] }
+  const job = f.runtime.startTest(slow, launched.instanceId, launched.sessionId)
+  await assert.rejects(f.runtime.captureSequence({ mode: 'ticks', frames: 4 }, launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'TEST_IN_PROGRESS')
+  await finished(f.runtime, job.jobId, launched.sessionId)
+
+  await f.runtime.control('take', launched.instanceId, launched.sessionId)
+  await assert.rejects(f.runtime.captureSequence({ mode: 'ticks', frames: 4 }, launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'MANUAL_TAKEOVER_ACTIVE')
   f.runtime.stopClient(launched.instanceId, launched.sessionId)
   await finished(f.runtime, launched.jobId, launched.sessionId)
 })

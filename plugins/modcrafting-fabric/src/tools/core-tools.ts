@@ -673,15 +673,19 @@ export function registerCoreTools(ctx: ToolContext): void {
   // 13. mc_observe
   registerTool('mc_observe', {
     ...metaFor('mc_observe'),
-    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, clean `screenshot` (optional `hideObserverHud` & `inline`), multi-frame burst `capture_sequence` (captures N frames + 4-col contact sheet + FPS telemetry with clean HUD for cinematic/visual verification), `entity_query`, GUI `widgets`, or `entity_nbt`.',
+    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, clean `screenshot` (optional `hideObserverHud` & `inline`), multi-frame sequence `capture_sequence`, `entity_query`, GUI `widgets`, or `entity_nbt`. `capture_sequence` supports `mode: "ticks"` (default recommended: `/tick freeze`, then one `/tick step 1t` per frame with each frame tagged by `worldTick`/`tickOffset`; optional `preRoll` and `triggerCommands`; `frames` up to 120; optional `tickRate` 1–20 slows ticks for player-driven effects instead of freezing) and legacy `mode: "live"` (N frames spaced by `intervalMs`).',
     inputSchema: z.object({
       action: z.enum(['snapshot', 'screenshot', 'capture_sequence', 'entity_query', 'widgets', 'entity_nbt']),
       sessionId: z.string().uuid(),
       instanceId: z.string().optional(),
       inline: z.boolean().optional(),
       hideObserverHud: z.boolean().optional(),
-      frames: z.number().int().min(2).max(24).optional(),
+      mode: z.enum(['live', 'ticks']).optional(),
+      frames: z.number().int().min(2).max(120).optional(),
       intervalMs: z.number().int().min(120).max(3000).optional(),
+      preRoll: z.number().int().min(0).max(3).optional(),
+      triggerCommands: z.array(z.string().min(1).max(500)).max(8).optional(),
+      tickRate: z.number().min(1).max(20).optional(),
       label: z.string().max(32).optional(),
       radius: z.number().int().min(1).max(64).optional(),
       includeRecipes: z.boolean().optional(),
@@ -723,8 +727,12 @@ export function registerCoreTools(ctx: ToolContext): void {
       }
       if (request.action === 'capture_sequence') {
         const value = await runtime.captureSequence({
+          mode: request.mode,
           frames: request.frames,
           intervalMs: request.intervalMs,
+          preRoll: request.preRoll,
+          triggerCommands: request.triggerCommands,
+          tickRate: request.tickRate,
           hideObserverHud: request.hideObserverHud,
           label: request.label
         }, request.instanceId, request.sessionId)

@@ -6,7 +6,7 @@
 
 ## 宿主退出后的离线回看
 
-浏览器工作台与宿主拉起的 MCP 进程共用后端。宿主结束任务或退出时会关闭该进程；已保存的运行产物仍在磁盘上：会话记录里的作业与实例（含 `reportPath` 和 `gameDirectory`）、`reports/` 中的测试报告（含 `snapshots` 证据）、会话游戏目录 `modcrafting-shots/` 里的截图与 `seq-*/contact-sheet.png` 帧序列。
+浏览器工作台与宿主拉起的 MCP 进程共用后端。宿主结束任务或退出时会关闭该进程；已保存的运行产物仍在磁盘上：会话记录里的作业与实例（含 `reportPath` 和 `gameDirectory`）、`reports/` 中的测试报告（含 `snapshots` 证据）、会话游戏目录 `modcrafting-shots/` 里的截图与 `seq-*/contact-sheet.png` 帧序列（`mode:"ticks"` 序列旁保存 `capture.json`，记录逐帧 `worldTick`/`tickOffset` 与时间轴 `traceCursors`）。
 
 工作台启动时会在后台准备一个脱离宿主进程树的只读回看进程（standby）。宿主 MCP 退出后，它在约 30 秒内接管原来的本机端口和 Token，同一链接自动重连为「离线回看（只读）」：可以查看测试报告、截图、动态帧接触表、协作记录和已持久化的计划，不再能保存、构建、启动游戏、运行测试或发送反馈（写操作返回 `VIEWER_READONLY`）。回看进程不抢会话锁、不创建或恢复 session、不启动游戏；没有任何浏览器连接和请求约 10 分钟后自动退出。若新启动的宿主后端占用了原端口，回看进程直接退出，旧标签页会自动重连新后端。
 

@@ -10,7 +10,8 @@
     "DrawContextMixin",
     "EntityRenderDispatcherMixin",
     "LivingEntityMixin",
-    "IntegratedServerLoaderMixin"
+    "IntegratedServerLoaderMixin",
+    "GameRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

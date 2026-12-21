@@ -89,7 +89,7 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('runtime'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('snapshot'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('screenshot'), instanceId: instanceId.optional(), hideObserverHud: z.boolean().optional() }).strict(),
-  z.object({ operation: z.literal('capture_sequence'), instanceId: instanceId.optional(), frames: z.number().int().min(2).max(24).optional(), intervalMs: z.number().int().min(120).max(3000).optional(), hideObserverHud: z.boolean().optional(), label: z.string().max(32).optional() }).strict(),
+  z.object({ operation: z.literal('capture_sequence'), instanceId: instanceId.optional(), mode: z.enum(['live', 'ticks']).optional(), frames: z.number().int().min(2).max(120).optional(), intervalMs: z.number().int().min(120).max(3000).optional(), preRoll: z.number().int().min(0).max(3).optional(), triggerCommands: z.array(z.string().min(1).max(500)).max(8).optional(), tickRate: z.number().min(1).max(20).optional(), hideObserverHud: z.boolean().optional(), label: z.string().max(32).optional() }).strict(),
   z.object({ operation: z.literal('test'), instanceId: instanceId.optional(), spec: gameTestSpecSchema, mode: z.enum(['auto', 'live', 'headless']).optional(), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('takeover'), action: z.enum(['status', 'take', 'release']), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('gui-texture'), request: guiTextureRequestSchema }).strict(),
@@ -1073,8 +1073,12 @@ export async function startBrowserView(
         }
         case 'capture_sequence': {
           const seq = await runtime.captureSequence({
+            mode: action.mode,
             frames: action.frames,
             intervalMs: action.intervalMs,
+            preRoll: action.preRoll,
+            triggerCommands: action.triggerCommands,
+            tickRate: action.tickRate,
             hideObserverHud: action.hideObserverHud,
             label: action.label
           }, action.instanceId, sessionId)

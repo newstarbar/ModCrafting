@@ -1253,16 +1253,48 @@ export class FabricRuntime {
     const query = options?.hideObserverHud ? '?clean=1' : ''
     return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', `/v1/screenshot${query}`)
   }
-  async captureSequence(options: { frames?: number; intervalMs?: number; hideObserverHud?: boolean; label?: string } = {}, id?: string, requestedSessionId?: string) {
+  async captureSequence(options: { mode?: 'live' | 'ticks'; frames?: number; intervalMs?: number; preRoll?: number; triggerCommands?: string[]; tickRate?: number; hideObserverHud?: boolean; label?: string } = {}, id?: string, requestedSessionId?: string) {
     const sessionId = this.sessionId(requestedSessionId)
+    const current = this.instance(id, sessionId)
+    if (options.mode === 'ticks') {
+      const running = (this.jobs.list(sessionId) as unknown as JobSnapshot[]).find((job) => job.kind === 'game_test' && job.status === 'running')
+      if (running) throw new CoreError('TEST_IN_PROGRESS', '有游戏测试正在运行；请等它结束后再按 tick 抓帧，避免测试中途状态变化。')
+      const frames = Math.max(2, Math.min(120, Math.floor(options.frames ?? 20)))
+      const preRoll = Math.max(0, Math.min(3, Math.floor(options.preRoll ?? 1)))
+      const triggerCommands = Array.isArray(options.triggerCommands)
+        ? options.triggerCommands.map((value) => String(value).trim()).filter((value) => value.length > 0).slice(0, 8)
+        : []
+      const tickRate = typeof options.tickRate === 'number' && Number.isFinite(options.tickRate)
+        ? Math.max(1, Math.min(20, options.tickRate))
+        : undefined
+      const timeoutMs = Math.max(30_000, (frames + preRoll + 1) * 2_000 + 15_000)
+      await this.requireGameReady(current, sessionId)
+      const discovery = await this.readyDiscovery(current)
+      await this.ensureAiControl(current, discovery)
+      return this.translateControlRefusal(current, await bridgeRequest(
+        discovery,
+        'POST',
+        '/v1/capture-sequence',
+        {
+          mode: 'ticks',
+          frames,
+          preRoll,
+          hideObserverHud: options.hideObserverHud !== false,
+          ...(triggerCommands.length > 0 ? { triggerCommands } : {}),
+          ...(tickRate !== undefined ? { tickRate } : {}),
+          ...(options.label ? { label: options.label } : {})
+        },
+        timeoutMs
+      ))
+    }
     const frames = Math.max(2, Math.min(24, Math.floor(options.frames ?? 8)))
     const intervalMs = Math.max(150, Math.min(3000, Math.floor(options.intervalMs ?? 500)))
     const timeoutMs = Math.max(20_000, frames * intervalMs + 15_000)
     return bridgeRequest(
-      await this.readyDiscovery(this.instance(id, sessionId)),
+      await this.readyDiscovery(current),
       'POST',
       '/v1/capture-sequence',
-      { frames, intervalMs, hideObserverHud: options.hideObserverHud !== false, ...(options.label ? { label: options.label } : {}) },
+      { mode: 'live', frames, intervalMs, hideObserverHud: options.hideObserverHud !== false, ...(options.label ? { label: options.label } : {}) },
       timeoutMs
     )
   }

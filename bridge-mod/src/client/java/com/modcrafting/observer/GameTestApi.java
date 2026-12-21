@@ -445,7 +445,7 @@ public final class GameTestApi {
         return error("UNSUPPORTED_QUERY", "不支持的 V2 query kind: " + kind);
     }
 
-    private static boolean isDangerous(String command) {
+    static boolean isDangerous(String command) {
         String head = command.trim().toLowerCase(Locale.ROOT);
         return head.matches("^(?:stop|save-all|op|deop|ban|pardon|kick|whitelist|publish|reload)(?:\\s|$).*");
     }
