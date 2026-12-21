@@ -5,7 +5,7 @@ Core/MCP bundle 与 Skills 在各宿主之间复用；宿主清单和安装机�
 | 路径 | 谁改宿主配置 | 覆盖宿主 |
 |---|---|---|
 | Stage 脚本（`plugin:stage` / `host:stage` / `workbuddy:stage` / `plugin:qoder`） | **不改**，只生成目录或 ZIP | Codex、Claude Code、Qoder、WorkBuddy |
-| 安装器（`modcrafting install`） | **默认直写**，写前 `.bak`、幂等、只动自己的键 | 26 个具名宿主 + generic，见 [安装指南](install.md) |
+| 安装器（`modcrafting install`） | **默认直写**，写前 `.bak`、幂等、只动自己的键 | 27 个具名宿主 + generic，见 [安装指南](install.md) |
 
 ## 宿主清单
 

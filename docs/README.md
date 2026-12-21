@@ -2,7 +2,7 @@
 
 | 文档 | 内容 |
 |---|---|
-| [安装指南](install.md) | 26 个具名宿主 + generic 的配置路径、技能目录与排错（`hosts:matrix` 生成） |
+| [安装指南](install.md) | 27 个具名宿主 + generic 的配置路径、技能目录与排错（`hosts:matrix` 生成） |
 | [宿主矩阵](hosts.md) | 各宿主 MCP/Skills/Rules/Commands/Hooks/Native 能力与安装命令（`hosts:matrix` 生成） |
 | [宿主验证记录](hosts-verification.md) | 新增宿主的核对来源、日期与证据类型 |
 | [分发产物](distribution.md) | `bundle.json` 契约、npm 包、Release 资产与版本 bump 清单 |

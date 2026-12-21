@@ -50,7 +50,7 @@ function prompt(version) {
 Windows 用户也可以直接双击 \`install.cmd\`（会把参数原样传给安装器）。
 macOS / Linux 运行 \`./install.sh\`。
 
-宿主 id：codex claude cursor devin devin-desktop opencode pi zcode dsh qoder trae
+宿主 id：codex claude claude-desktop cursor devin devin-desktop opencode pi zcode dsh qoder trae
           workbuddy codebuddy copilot kimi generic
 `
 }

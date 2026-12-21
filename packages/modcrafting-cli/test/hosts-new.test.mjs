@@ -932,3 +932,46 @@ test('zed refuses a trailing-comma JSONC file without touching it', () => {
   assert.equal(fs.readFileSync(settingsFile, 'utf8'), original)
   assert.equal(fs.existsSync(path.join(configDir, 'AGENTS.md')), false)
 })
+
+test('claude-desktop auto-detects, writes the Claude Desktop config with an absolute node path, and preserves other servers', () => {
+  const home = makeHome('claude-desktop')
+  const directory = path.join(home, 'AppData', 'Roaming', 'Claude')
+  fs.mkdirSync(directory, { recursive: true })
+  const file = path.join(directory, 'claude_desktop_config.json')
+  fs.writeFileSync(file, `${JSON.stringify({
+    mcpServers: { github: { command: 'npx', args: ['-y', 'github-mcp'] } },
+    preferences: { theme: 'dark' }
+  }, null, 2)}\n`)
+
+  const installed = run(['install', '--auto', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.equal(installed.json.hosts[0].host, 'claude-desktop')
+  const document = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.deepEqual(document.preferences, { theme: 'dark' })
+  assert.deepEqual(document.mcpServers.github, { command: 'npx', args: ['-y', 'github-mcp'] })
+  const entry = document.mcpServers['modcrafting-fabric']
+  assert.equal(entry.command, process.execPath)
+  assert.equal(path.isAbsolute(entry.command), true)
+  assert.match(entry.args[0], /mcp-server\.js$/)
+  assert.equal(entry.args.at(-1), '--web')
+  assert.equal(path.isAbsolute(entry.env.MODCRAFTING_DATA), true)
+
+  const again = run(['install', '--host', 'claude-desktop', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(again.status, 0, again.stderr)
+  assert.equal(again.json.hosts[0].config.action, 'unchanged')
+
+  const removed = run(['uninstall', '--host', 'claude-desktop', '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  const after = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.equal(after.mcpServers['modcrafting-fabric'], undefined)
+  assert.ok(after.mcpServers.github)
+})
+
+test('claude-desktop creates the Claude directory when explicitly requested', () => {
+  const home = makeHome('claude-desktop-new')
+  const file = path.join(home, 'AppData', 'Roaming', 'Claude', 'claude_desktop_config.json')
+  assert.equal(fs.existsSync(file), false)
+  const installed = run(['install', '--host', 'claude-desktop', '--bundle-dir', bundle, '--json'], { home })
+  assert.equal(installed.status, 0, installed.stderr)
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers['modcrafting-fabric'])
+})

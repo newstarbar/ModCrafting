@@ -2,6 +2,24 @@
 
 本清单区分源码构建、插件接口、浏览器、Minecraft 实机与真实宿主聊天证据。每次正式交付均须如实标注已运行项与未验收项。
 
+## v0.6.1 候选
+
+`release` 工作区（基线 `d8db5e4` 加上本版本改动），产品版本 `0.6.1`。安装器新增 Claude Desktop 宿主（`claude-desktop`），并同步宿主矩阵与文档。
+
+| 项目 | 结果 |
+|---|---|
+| Core / Widget / View 类型检查 | 通过（`pnpm run typecheck`） |
+| 插件回归 | 通过 615/615（`pnpm test`） |
+| CLI 安装器回归 | 263 项：262 通过、1 跳过（`pnpm run cli:test`，含 `claude-desktop` 自动识别、写入 node 绝对路径、保留其它服务器与设置、幂等、卸载与新建目录用例） |
+| 宿主矩阵与 Agent Pack 测试 | 通过 40/40（`pnpm run hosts:test`） |
+| 插件结构校验 / MCP Smoke / 离线 Bench | `plugin:validate`、`plugin:smoke`（`plan: PASS`，默认 16 / 全部 22 工具）、`bench:fabric`（fixture 21/21 匹配）通过 |
+| 宿主矩阵 / Claude 副本 / npm 打包检查 | `hosts:check`、`claude:check`、`cli:pack:check` 通过；宿主矩阵已更新为 27 个具名宿主 + generic |
+| Observer 编译与完整候选构建 | JDK 21 `candidate:build` 通过（Observer V2 `2.0.0`、Builder `0.1.0`，core bundle `f43ce8dd…`） |
+| 产品与多宿主分发 | `bundle:stage` 指纹与候选一致；`release:npm`（0.6.1 三个包）、`release:offline`、`release:package --tag v0.6.1` 通过，生成 9 个 Release 资产与校验清单 |
+| Claude Desktop 配置布局核对 | 官方 MCP 配置文档 + 本机 `%APPDATA%\Claude\claude_desktop_config.json` 的 `mcpServers` 结构核对；未重启真实 Claude Desktop 做会话验收 |
+| 真实 Claude Desktop 重启后加载安装器版本并完成工具调用 | **未执行**（需要人工在桌面应用中确认） |
+| 真实 npm 发布后的 `npx -y modcrafting@latest install --host claude-desktop` | **未执行**（以 release 工作流 npm 发布结果与后续实测为准） |
+
 ## v0.6.0 候选
 
 `release` 工作区（基线 `c61f3b5` 加上本版本改动），产品版本 `0.6.0`。新增可选的模组增强工作流 `mod_enhance`（离线检查、测试包装配与试玩反馈），并修复 Claude Desktop 等宿主中后台进程弹出黑色 cmd/node 窗口的问题。

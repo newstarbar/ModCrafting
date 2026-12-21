@@ -4,6 +4,7 @@
 
 | 宿主 | 来源 | 核对日期 | 证据类型 | 备注 |
 |---|---|---|---|---|
+| Claude Desktop | https://modelcontextprotocol.io/quickstart/user | 2026-12-21 | 官方文档 + 本机配置结构核对 | Windows 写 `%APPDATA%\Claude\claude_desktop_config.json`（macOS 为 `~/Library/Application Support/Claude/`，Linux 为 `~/.config/Claude/`）；只写 `mcpServers` 条目并写 node 绝对路径，不改动其他服务器与设置；未重启真实 Claude Desktop 做会话验收 |
 | Gemini CLI | https://github.com/google-gemini/gemini-cli | 2026-11-29 | 官方仓库文档 | `gemini-extension.json` 扩展包结构已校验；未登录真实会话 |
 | Qwen Code | https://github.com/QwenLM/qwen-code | 2026-11-29 | 官方仓库文档 | `qwen-extension.json` 扩展包结构已校验；未登录真实会话 |
 | Amazon Q Developer CLI | https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/command-line.html | 2026-11-29 | AWS 官方文档 | 只写已存在的 `~/.aws/amazonq` 目录；全局规则无官方机制，项目级写入 `.amazonq/rules/` |

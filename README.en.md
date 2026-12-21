@@ -95,7 +95,7 @@ Unknown or externally modified Java files stay read-only. A screenshot, a succes
 
 ## Supported hosts
 
-The installer covers **26 named hosts plus `generic`**, driven by a single capability description across MCP / Skills / Rules / Commands / Hooks / Native. Only mechanisms confirmed by a host's official documentation are written.
+The installer covers **27 named hosts plus `generic`**, driven by a single capability description across MCP / Skills / Rules / Commands / Hooks / Native. Only mechanisms confirmed by a host's official documentation are written.
 
 See the full matrix in the [Chinese README](README.md#支持的-agent-宿主). Per-host config paths and troubleshooting: [install guide](docs/install.md) (Chinese).
 

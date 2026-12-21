@@ -5,6 +5,7 @@
 | 宿主 | `--host` | MCP | Skills | Rules | Commands | Hooks | Native | 状态 |
 |---|---|---|---|---|---|---|---|---|
 | Claude Code | `claude` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| Claude Desktop | `claude-desktop` | ✓ | — | — | — | — | — | 已验证 |
 | OpenAI Codex CLI | `codex` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
 | Cursor | `cursor` | ✓ | ✓ | — | — | — | — | 已验证 |
 | GitHub Copilot CLI | `copilot` | ✓ | ✓ | — | — | — | — | 已验证 |
@@ -43,6 +44,15 @@
 - 官方文档：https://code.claude.com/docs
 - 原生包：有（随发布包提供）
 - 注意：~/.claude.json 同时保存会话状态，文件较大或刚被写入时改用 claude mcp add -s user
+
+### Claude Desktop (`claude-desktop`)
+
+- 状态：已验证
+- 安装：`npx -y modcrafting@latest install --host claude-desktop`
+- 重启：完全退出并重新打开 Claude Desktop
+- 官方文档：https://modelcontextprotocol.io/quickstart/user
+- 原生包：无
+- 注意：桌面 GUI 启动，配置里写 node 绝对路径；只写 MCP 配置；不读取本安装器的 Skills 目录；与 Claude Code（claude）是两个不同宿主
 
 ### OpenAI Codex CLI (`codex`)
 

@@ -18,7 +18,7 @@ import { appData, backupsDir, configHome, dataDir as defaultDataDir, userHome } 
 const configOf = (host) => capabilitiesOf(host).mcp
 
 /** GUI hosts are launched without a login shell, so `node` alone often is not on PATH. */
-const ABSOLUTE_NODE = new Set(['cursor', 'trae', 'devin-desktop', 'workbuddy', 'codebuddy', 'qoder', 'pi', 'zed', 'warp', 'cline', 'roo', 'kiro', 'junie', 'antigravity'])
+const ABSOLUTE_NODE = new Set(['cursor', 'trae', 'devin-desktop', 'workbuddy', 'codebuddy', 'qoder', 'claude-desktop', 'pi', 'zed', 'warp', 'cline', 'roo', 'kiro', 'junie', 'antigravity'])
 const EXTRA_FLAGS = new Map([
   ['workbuddy', ['--web', '--workbench=builtin', '--text=digest']],
   ['codebuddy', ['--web', '--text=digest']]

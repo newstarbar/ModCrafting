@@ -131,6 +131,27 @@ export const HOSTS = [
     quirks: ['~/.claude.json 同时保存会话状态，文件较大或刚被写入时改用 claude mcp add -s user']
   },
   {
+    id: 'claude-desktop',
+    aliases: ['claude-app', 'claude-desktop-app'],
+    label: 'Claude Desktop',
+    docsUrl: 'https://modelcontextprotocol.io/quickstart/user',
+    verified: 'yes',
+    restartHint: '完全退出并重新打开 Claude Desktop',
+    config: {
+      kind: 'json',
+      // Windows %APPDATA%\Claude; macOS ~/Library/Application Support/Claude;
+      // Linux ~/.config/Claude — appData() resolves all three roots.
+      paths: (ctx) => [path.join(ctx.appData, 'Claude', 'claude_desktop_config.json')],
+      rootKey: ['mcpServers'],
+      createParents: true,
+      entry: (ctx) => stdioEntry(ctx)
+    },
+    skills: { global: () => [], project: () => null },
+    plugin: null,
+    detect: { env: [], paths: (ctx) => [path.join(ctx.appData, 'Claude')] },
+    quirks: ['桌面 GUI 启动，配置里写 node 绝对路径', '只写 MCP 配置；不读取本安装器的 Skills 目录', '与 Claude Code（claude）是两个不同宿主']
+  },
+  {
     id: 'codex',
     aliases: ['codex-cli'],
     label: 'OpenAI Codex CLI',

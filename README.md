@@ -98,15 +98,16 @@ npx -y modcrafting@latest doctor --json
 
 ## 支持的 Agent 宿主
 
-安装器支持 **26 个具名宿主 + generic**，每个宿主都按它官方文档确认过的方式写入，不会瞎猜路径。
+安装器支持 **27 个具名宿主 + generic**，每个宿主都按它官方文档确认过的方式写入，不会瞎猜路径。
 
 <details>
-<summary>展开完整宿主矩阵（26 个具名宿主 + generic）</summary>
+<summary>展开完整宿主矩阵（27 个具名宿主 + generic）</summary>
 
 <!-- hosts:begin -->
 | 宿主 | `--host` | MCP | Skills | Rules | Commands | Hooks | Native | 状态 |
 |---|---|---|---|---|---|---|---|---|
 | Claude Code | `claude` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
+| Claude Desktop | `claude-desktop` | ✓ | — | — | — | — | — | 已验证 |
 | OpenAI Codex CLI | `codex` | ✓ | ✓ | — | — | — | ✓ | 已验证 |
 | Cursor | `cursor` | ✓ | ✓ | — | — | — | — | 已验证 |
 | GitHub Copilot CLI | `copilot` | ✓ | ✓ | — | — | — | — | 已验证 |
@@ -181,7 +182,7 @@ Stage 脚本只写 `temp/`，不改宿主配置；唯一会写宿主配置的是
 
 ## 文档
 
-- [安装指南](docs/install.md) — 26 个具名宿主的配置路径、技能目录与排错
+- [安装指南](docs/install.md) — 27 个具名宿主的配置路径、技能目录与排错
 - [分发产物与发布流程](docs/distribution.md) — bundle 契约、npm 包、Release 资产
 - [命令清单](docs/commands.md) — 构建、测试、候选包与游戏验证
 - [宿主分发](docs/host-distribution.md) — Stage 与安装器的职责边界

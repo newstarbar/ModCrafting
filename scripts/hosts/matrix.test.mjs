@@ -29,6 +29,7 @@ test('readme matrix renders representative capability and status cells', () => {
   assert.match(table, /^\| OpenAI Codex CLI \| `codex` \| ✓ \| ✓ \| — \| — \| — \| ✓ \| 已验证 \|$/m)
   assert.match(table, /^\| DeepSeek Harness \(dsh\) \| `dsh` \| 官方命令 \| — \| — \| — \| — \| ✓ \| 官方命令 \|$/m)
   assert.match(table, /^\| Trae \| `trae` \| ✓ \| ✓ \| — \| — \| — \| — \| 按文档核对 \|$/m)
+  assert.match(table, /^\| Claude Desktop \| `claude-desktop` \| ✓ \| — \| — \| — \| — \| — \| 已验证 \|$/m)
   assert.match(table, /^\| 其它 MCP 客户端 \| `generic` \| 指定文件 \| — \| — \| — \| — \| — \| 按文档核对 \|$/m)
 })
 

@@ -4,6 +4,23 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.6.1] - 2026-12-21
+
+安装器新增 Claude Desktop 宿主支持：Claude Desktop 的 MCP 配置改由安装器写入与记账，工作台即可对它提供“更新到最新版”和一键更新。
+
+### 新增
+
+- **Claude Desktop 宿主（`claude-desktop`）** — `npx -y modcrafting@latest install --host claude-desktop` 会写入 `%APPDATA%\Claude\claude_desktop_config.json`（macOS 为 `~/Library/Application Support/Claude/claude_desktop_config.json`，Linux 为 `~/.config/Claude/claude_desktop_config.json`）中的 `modcrafting-fabric` 条目：使用 node 绝对路径，带独立 `MODCRAFTING_DATA` 与 `--web`，合并时保留其它 MCP 服务器与设置，写入前备份为 `.bak`，并在 `state.json` 记录安装，供 `update` 与工作台自动更新使用。`--auto` 可通过 `%APPDATA%\Claude` 目录自动识别；只写 MCP 配置，不写 Skills / Rules / Commands / Hooks。
+- **宿主矩阵更新** — 宿主总数更新为 27 个具名宿主 + `generic`，README、安装指南、宿主矩阵、宿主验证记录与离线包说明同步加入 Claude Desktop。
+
+### 变更
+
+- **Claude Desktop 与 Claude Code 区分** — 两者是不同宿主：`claude` 仍是 Claude Code，`claude-desktop` 管理桌面应用的 `claude_desktop_config.json`。
+
+### 修复
+
+- **定时 probe 工作流失败** — `.github/workflows/probe.yml` 固定的 pnpm 9 与 `packageManager: pnpm@10.34.7` 冲突（`Multiple versions of pnpm specified`），每次定时运行都在安装阶段失败；现已对齐到 `pnpm/action-setup@v6` + `10.34.7`，并同步 checkout / setup-node / setup-java 版本。release 工作流里 npm 发布步骤的名称改为 `Publish npm packages (when NPM_TOKEN is configured)`，不再误导为“skipped”。
+
 ## [0.6.0] - 2026-12-21
 
 新增可选的模组增强工作流 `mod_enhance`：为已构建模组记录增强变体，做离线可证检查，并装配本机测试包与试玩单；同时修复在 Claude Desktop 等宿主中后台进程弹出黑色 cmd/node 窗口的问题。

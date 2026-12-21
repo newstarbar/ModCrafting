@@ -57,7 +57,7 @@ modcrafting versions
 bin/modcrafting.mjs   入口
 lib/args.mjs          参数、帮助、退出码
 lib/paths.mjs         home / APPDATA / XDG / 根目录
-lib/hosts.mjs         15 个宿主的数据注册表
+lib/hosts.mjs         27 个宿主的数据注册表
 lib/detect.mjs        强弱证据判定
 lib/fsx.mjs           原子写、备份、JSON 读取
 lib/toml.mjs          Codex config.toml 定点补丁

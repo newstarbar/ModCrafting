@@ -67,6 +67,7 @@ npx -y modcrafting@latest update           # 更新所有已安装宿主
 | 宿主 | `--host` | MCP 配置 | 技能目录 | 状态 |
 |---|---|---|---|---|
 | Claude Code | `claude` | `~\.claude.json` | `~\.claude\skills/` | 已验证 |
+| Claude Desktop | `claude-desktop` | `%APPDATA%\Claude\claude_desktop_config.json` | — | 已验证 |
 | OpenAI Codex CLI | `codex` | `~\.codex\config.toml` | `~\.codex\skills/`、`~\.agents\skills/` | 已验证 |
 | Cursor | `cursor` | `~\.cursor\mcp.json` | `~\.cursor\skills/` | 已验证 |
 | GitHub Copilot CLI | `copilot` | `~\.copilot\mcp-config.json` | `~\.copilot\skills/`、`~\.agents\skills/` | 已验证 |
