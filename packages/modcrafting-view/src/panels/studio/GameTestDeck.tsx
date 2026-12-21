@@ -15,7 +15,7 @@ const PRESETS: ReadonlyArray<{ type: GameFeatureType; title: string; desc: strin
 
 interface SequenceCaptureResult {
   ok: boolean
-  mode?: 'live' | 'ticks'
+  mode?: 'live' | 'ticks' | 'frames'
   frameCount?: number
   intervalMs?: number
   durationMs?: number
@@ -35,6 +35,31 @@ interface SequenceCaptureResult {
     restoreError?: string
   }
   warnings?: string[]
+  capture?: {
+    requestedDurationMs?: number
+    elapsedMs?: number
+    renderFrames?: number
+    capturedFrames?: number
+    droppedFrames?: number
+    gaps?: Array<{ afterIndex?: number; missed?: number }>
+    avgFps?: number
+    renderMs?: { avg?: number; p95?: number; max?: number }
+    bytes?: number
+    scale?: number
+    format?: string
+    readback?: string
+    pboFrames?: number
+    screenshotFrames?: number
+    truncated?: boolean
+    stopReason?: string
+  }
+  metrics?: {
+    frameCount?: number
+    duplicateFrames?: number
+    maxDiffFrame?: number
+    maxDiffValue?: number
+    keyFrames?: number[]
+  }
   contactSheetPath?: string
   contactSheetImage?: string
   error?: string
@@ -66,12 +91,17 @@ export function VisualTestsPanel({
   const [selectedPreset, setSelectedPreset] = useState<GameFeatureType>('player_interaction')
   const [lane, setLane] = useState<'auto' | 'live' | 'headless'>('auto')
   const [cleanHud, setCleanHud] = useState(true)
-  const [seqMode, setSeqMode] = useState<'ticks' | 'live'>('ticks')
+  const [seqMode, setSeqMode] = useState<'ticks' | 'frames' | 'live'>('ticks')
   const [seqFrames, setSeqFrames] = useState(20)
   const [seqInterval, setSeqInterval] = useState(500)
   const [seqPreRoll, setSeqPreRoll] = useState(1)
   const [seqTrigger, setSeqTrigger] = useState('')
   const [seqTickRate, setSeqTickRate] = useState('')
+  const [seqDuration, setSeqDuration] = useState(3000)
+  const [seqMaxFrames, setSeqMaxFrames] = useState(900)
+  const [seqScale, setSeqScale] = useState(0.5)
+  const [seqFormat, setSeqFormat] = useState<'jpg' | 'png'>('jpg')
+  const [seqReadback, setSeqReadback] = useState<'auto' | 'screenshot' | 'pbo'>('auto')
   const [seqBusy, setSeqBusy] = useState(false)
   const [seqResult, setSeqResult] = useState<SequenceCaptureResult>()
   const [showRawJson, setShowRawJson] = useState(false)
@@ -132,21 +162,30 @@ export function VisualTestsPanel({
   async function runSequenceCapture() {
     setSeqBusy(true); setPinStatus('')
     try {
-      const triggerCommands = seqMode === 'ticks'
+      const triggerCommands = seqMode !== 'live'
         ? seqTrigger.split(/\r?\n/).map((value) => value.trim().replace(/^\//, '')).filter(Boolean)
         : []
       const tickRateValue = seqMode === 'ticks' && seqTickRate.trim() !== '' ? Number(seqTickRate) : undefined
       const res = await action<SequenceCaptureResult>({
         operation: 'capture_sequence',
         mode: seqMode,
-        frames: seqFrames,
+        ...(seqMode === 'ticks' ? { frames: seqFrames } : {}),
         ...(seqMode === 'live'
-          ? { intervalMs: seqInterval }
-          : {
-              preRoll: seqPreRoll,
-              ...(triggerCommands.length > 0 ? { triggerCommands } : {}),
-              ...(tickRateValue !== undefined && Number.isFinite(tickRateValue) ? { tickRate: tickRateValue } : {})
-            }),
+          ? { frames: seqFrames, intervalMs: seqInterval }
+          : seqMode === 'ticks'
+            ? {
+                preRoll: seqPreRoll,
+                ...(triggerCommands.length > 0 ? { triggerCommands } : {}),
+                ...(tickRateValue !== undefined && Number.isFinite(tickRateValue) ? { tickRate: tickRateValue } : {})
+              }
+            : {
+                durationMs: seqDuration,
+                maxFrames: seqMaxFrames,
+                scale: seqScale,
+                format: seqFormat,
+                readback: seqReadback,
+                ...(triggerCommands.length > 0 ? { triggerCommands } : {})
+              }),
         hideObserverHud: cleanHud,
         label: parsed.ok ? parsed.value.id.slice(0, 20) : 'capture'
       })
@@ -289,22 +328,54 @@ export function VisualTestsPanel({
             <h3><IconFilm size="sm" /> 动态帧序列 & 接触表录制（渲染 / 动画 / 运镜专用）</h3>
             <p className="muted">{seqMode === 'ticks'
               ? '按 tick 单步抓帧：冻结世界后每个 tick 推进一帧并记录 worldTick/tickOffset（可选触发命令与慢放，最多 120 帧），同步生成 4 列接触表与 capture.json。'
-              : '旧版按真实时间间隔抽帧（2–24 帧）：两次采样之间的事件可能被漏掉，仅用于兼容旧流程。'}</p>
+              : seqMode === 'frames'
+                ? '实时全帧录制：录制窗口内每个渲染帧都抓取（默认 PBO 延迟读回，失败自动回退截图读回），后台异步编码并产出 frames.json / metrics.json / 关键帧 / 接触表。'
+                : '旧版按真实时间间隔抽帧（2–24 帧）：两次采样之间的事件可能被漏掉，仅用于兼容旧流程。'}</p>
           </div>
           <div className="row wrap">
             <label className="inline-select"><span>模式</span>
-              <select value={seqMode} onChange={(e) => setSeqMode(e.target.value === 'live' ? 'live' : 'ticks')} style={{ width: 128, margin: 0, padding: '5px 7px' }}>
+              <select value={seqMode} onChange={(e) => setSeqMode(e.target.value === 'live' ? 'live' : e.target.value === 'frames' ? 'frames' : 'ticks')} style={{ width: 132, margin: 0, padding: '5px 7px' }}>
                 <option value="ticks">按 tick 单步</option>
+                <option value="frames">实时全帧录制</option>
                 <option value="live">间隔抽帧（旧）</option>
               </select>
             </label>
-            <label className="inline-select"><span>帧数</span><input type="number" min={2} max={seqMode === 'ticks' ? 120 : 24} value={seqFrames} onChange={(e) => setSeqFrames(Number(e.target.value) || (seqMode === 'ticks' ? 20 : 8))} style={{ width: 64, margin: 0, padding: '5px 7px' }} /></label>
-            {seqMode === 'ticks' ? (
+            {seqMode !== 'frames' && (
+              <label className="inline-select"><span>帧数</span><input type="number" min={2} max={seqMode === 'ticks' ? 120 : 24} value={seqFrames} onChange={(e) => setSeqFrames(Number(e.target.value) || (seqMode === 'ticks' ? 20 : 8))} style={{ width: 64, margin: 0, padding: '5px 7px' }} /></label>
+            )}
+            {seqMode === 'ticks' && (
               <>
                 <label className="inline-select"><span>触发前帧</span><input type="number" min={0} max={3} value={seqPreRoll} onChange={(e) => setSeqPreRoll(Math.max(0, Math.min(3, Number(e.target.value) || 0)))} style={{ width: 58, margin: 0, padding: '5px 7px' }} /></label>
                 <label className="inline-select"><span>慢放 TPS</span><input type="text" inputMode="decimal" value={seqTickRate} onChange={(e) => setSeqTickRate(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="留空=冻结" style={{ width: 84, margin: 0, padding: '5px 7px' }} /></label>
               </>
-            ) : (
+            )}
+            {seqMode === 'frames' && (
+              <>
+                <label className="inline-select"><span>时长 ms</span><input type="number" min={200} max={15000} step={100} value={seqDuration} onChange={(e) => setSeqDuration(Math.max(200, Math.min(15000, Number(e.target.value) || 3000)))} style={{ width: 78, margin: 0, padding: '5px 7px' }} /></label>
+                <label className="inline-select"><span>帧上限</span><input type="number" min={60} max={1800} step={30} value={seqMaxFrames} onChange={(e) => setSeqMaxFrames(Math.max(60, Math.min(1800, Number(e.target.value) || 900)))} style={{ width: 70, margin: 0, padding: '5px 7px' }} /></label>
+                <label className="inline-select"><span>缩放</span>
+                  <select value={seqScale} onChange={(e) => setSeqScale(Number(e.target.value) || 0.5)} style={{ width: 76, margin: 0, padding: '5px 7px' }}>
+                    <option value={1}>1.0</option>
+                    <option value={0.5}>0.5</option>
+                    <option value={0.25}>0.25</option>
+                  </select>
+                </label>
+                <label className="inline-select"><span>格式</span>
+                  <select value={seqFormat} onChange={(e) => setSeqFormat(e.target.value === 'png' ? 'png' : 'jpg')} style={{ width: 72, margin: 0, padding: '5px 7px' }}>
+                    <option value="jpg">jpg</option>
+                    <option value="png">png</option>
+                  </select>
+                </label>
+                <label className="inline-select"><span>读回</span>
+                  <select value={seqReadback} onChange={(e) => setSeqReadback(e.target.value === 'pbo' ? 'pbo' : e.target.value === 'screenshot' ? 'screenshot' : 'auto')} style={{ width: 112, margin: 0, padding: '5px 7px' }}>
+                    <option value="auto">auto（PBO优先）</option>
+                    <option value="pbo">pbo</option>
+                    <option value="screenshot">screenshot</option>
+                  </select>
+                </label>
+              </>
+            )}
+            {seqMode === 'live' && (
               <label className="inline-select"><span>间隔 ms</span><input type="number" min={150} max={3000} step={50} value={seqInterval} onChange={(e) => setSeqInterval(Number(e.target.value) || 500)} style={{ width: 78, margin: 0, padding: '5px 7px' }} /></label>
             )}
             <button type="button" className="primary" disabled={disabled || !game?.bridgeReady || seqBusy} onClick={() => void runSequenceCapture()}>
@@ -312,13 +383,15 @@ export function VisualTestsPanel({
             </button>
           </div>
         </div>
-        {seqMode === 'ticks' && (
+        {seqMode !== 'live' && (
           <textarea
             className="code-editor"
             rows={2}
             value={seqTrigger}
             onChange={(e) => setSeqTrigger(e.target.value)}
-            placeholder="触发命令（可选，每行一条，在冻结/慢放状态下执行；例如 summon minecraft:lightning_bolt ~ ~ ~2）"
+            placeholder={seqMode === 'frames'
+              ? '触发命令（可选，每行一条，录制窗口开始时执行；例如 summon minecraft:lightning_bolt ~ ~ ~2）'
+              : '触发命令（可选，每行一条，在冻结/慢放状态下执行；例如 summon minecraft:lightning_bolt ~ ~ ~2）'}
             style={{ marginTop: 8 }}
           />
         )}
@@ -327,13 +400,25 @@ export function VisualTestsPanel({
           <div className="studio-stack">
             <div className="row wrap">
               <span className="pill pill-ok">已抓取 {seqResult.frameCount} 帧 · {seqResult.durationMs}ms</span>
-              {seqResult.mode && <span className="pill">{seqResult.mode === 'ticks' ? '按 tick 单步' : '间隔抽帧'}</span>}
+              {seqResult.mode && <span className="pill">{seqResult.mode === 'ticks' ? '按 tick 单步' : seqResult.mode === 'frames' ? '实时全帧' : '间隔抽帧'}</span>}
               {seqResult.ticks && (
                 <>
                   <span className="pill">{seqResult.ticks.slowMode ? `慢放 ${seqResult.ticks.tickRate} TPS` : '冻结单步'}</span>
                   <span className="pill">worldTick {seqResult.ticks.startWorldTick} → {seqResult.ticks.endWorldTick}（step {seqResult.ticks.stepped}）</span>
                   <span className={`pill ${seqResult.ticks.restored === false ? 'pill-bad' : 'pill-ok'}`}>{seqResult.ticks.restored === false ? 'tick 状态未恢复' : 'tick 状态已恢复'}</span>
                 </>
+              )}
+              {seqResult.capture && (
+                <>
+                  <span className="pill">渲染 {seqResult.capture.renderFrames} → 写入 {seqResult.capture.capturedFrames} · 丢弃 {seqResult.capture.droppedFrames}</span>
+                  {typeof seqResult.capture.avgFps === 'number' && <span className="pill">录制 {seqResult.capture.avgFps} FPS</span>}
+                  {seqResult.capture.readback && <span className="pill">读回 {seqResult.capture.readback}</span>}
+                  {typeof seqResult.capture.renderMs?.avg === 'number' && <span className="pill">帧尾开销 {seqResult.capture.renderMs.avg}ms（p95 {seqResult.capture.renderMs.p95}ms）</span>}
+                  {seqResult.capture.truncated && <span className="pill pill-bad">提前截断{seqResult.capture.stopReason ? `：${seqResult.capture.stopReason}` : ''}</span>}
+                </>
+              )}
+              {seqResult.metrics && (
+                <span className="pill">重复帧 {seqResult.metrics.duplicateFrames} · 最大变化帧 #{seqResult.metrics.maxDiffFrame}（{seqResult.metrics.maxDiffValue}）</span>
               )}
               {seqResult.fps && <span className="pill">FPS 均值 {seqResult.fps.avg}（{seqResult.fps.min}–{seqResult.fps.max}）</span>}
               {seqResult.cleanHud && <span className="pill pill-accent">纯净无 Observer HUD</span>}

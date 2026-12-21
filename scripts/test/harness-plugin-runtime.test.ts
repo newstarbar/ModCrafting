@@ -408,6 +408,37 @@ test('Tick-stepped capture sends tick parameters and is refused during a test or
   f.runtime.stopClient(launched.instanceId, launched.sessionId)
   await finished(f.runtime, launched.jobId, launched.sessionId)
 })
+test('Full-frame recording sends capture window parameters and is refused during a test or manual control', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'frames game'))
+  const bridge = await observer(t, launched.gameDirectory, 'frames')
+  await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).canRunTests, 'test world readiness')
+
+  const frames = await f.runtime.captureSequence({ mode: 'frames', durationMs: 2500.9, maxFrames: 400.2, scale: 0.25, format: 'png', readback: 'pbo', triggerCommands: ['/say frames', '  '], hideObserverHud: false, label: 'all' }, launched.instanceId, launched.sessionId)
+  assert.equal(frames.ok, true)
+  const request = bridge.requests.find((row) => row.api === '/v1/capture-sequence' && row.body.mode === 'frames')
+  assert.ok(request)
+  assert.deepEqual(request.body, { mode: 'frames', durationMs: 2500, maxFrames: 400, scale: 0.25, format: 'png', readback: 'pbo', hideObserverHud: false, triggerCommands: ['/say frames'], label: 'all' })
+
+  const clamped = await f.runtime.captureSequence({ mode: 'frames', durationMs: 5, maxFrames: 99999, scale: 9, format: 'bmp' as never, readback: 'weird' as never }, launched.instanceId, launched.sessionId)
+  assert.equal(clamped.ok, true)
+  const last = bridge.requests.filter((row) => row.api === '/v1/capture-sequence' && row.body.mode === 'frames').at(-1)!
+  assert.equal(last.body.durationMs, 200)
+  assert.equal(last.body.maxFrames, 1800)
+  assert.equal(last.body.scale, 1)
+  assert.equal(last.body.format, 'jpg')
+  assert.equal(last.body.readback, 'auto')
+
+  const slow: GameTestSpec = { version: 2, id: 'frames-running', featureType: 'new_item', subject: {}, setup: [], actions: [{ type: 'wait', ms: 300 }], assertions: [{ type: 'inventory_contains', itemId: 'minecraft:stone' }], cleanup: [] }
+  const job = f.runtime.startTest(slow, launched.instanceId, launched.sessionId)
+  await assert.rejects(f.runtime.captureSequence({ mode: 'frames', durationMs: 500 }, launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'TEST_IN_PROGRESS')
+  await finished(f.runtime, job.jobId, launched.sessionId)
+
+  await f.runtime.control('take', launched.instanceId, launched.sessionId)
+  await assert.rejects(f.runtime.captureSequence({ mode: 'frames', durationMs: 500 }, launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'MANUAL_TAKEOVER_ACTIVE')
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
 test('A queued game test keeps its session-owned instance while another project runs in another session', async (t) => {
   const f = await fixture(t, true)
   const a = f.runtime.runClient(f.project, path.join(f.root, 'game A')); const observerA = await observer(t, a.gameDirectory, 'a')

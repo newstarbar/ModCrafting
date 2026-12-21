@@ -29,7 +29,7 @@ description: Adaptive plugin-exclusive Plan Mode for complex Minecraft mods (con
    - 整合包场景列出**模组总清单**（来源、**前置依赖**、**客户端/服务端**侧、**许可证**与冲突处置）及底座包选择。
 2. **Agent 版 `.modcrafting/plan.agent.md`**（`doc: "agent"`，面向执行）：
    - 架构与代码落点（包路径、注册类、渲染/相机/着色器/音频模块、Mixin 目标类与方法描述符、资源清单）。
-   - **测试矩阵**：逐项标明编译校验、无头 GameTest、Observer V2 实机断言，或视觉类 `mc_observe`（`capture_sequence` `mode:"ticks"` 按 tick 帧序列 + 干净截图 + 音频试听）人工验收项。
+   - **测试矩阵**：逐项标明编译校验、无头 GameTest、Observer V2 实机断言，或视觉类 `mc_observe`（`capture_sequence` `mode:"ticks"` 按 tick 帧序列 / `mode:"frames"` 实时全帧录制 + 干净截图 + 音频试听）人工验收项。
 
 ## 4. 审阅、批注与确认闭环
 

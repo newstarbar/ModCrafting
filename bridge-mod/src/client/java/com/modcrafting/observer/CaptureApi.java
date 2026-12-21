@@ -19,6 +19,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -50,6 +51,9 @@ public final class CaptureApi {
     private static final DateTimeFormatter SHOT_TS = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS").withZone(ZoneOffset.UTC);
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
     private static final AtomicReference<PendingFrame> PENDING_FRAME = new AtomicReference<>();
+    private static final AtomicReference<FrameRecorder> ACTIVE_RECORDER = new AtomicReference<>();
+    private static final long FRAMES_WRITER_BUDGET_BYTES = 160L * 1024 * 1024;
+    private static final long FRAME_DISK_QUOTA_BYTES = 2L * 1024 * 1024 * 1024;
     private static final int MAX_TICK_FRAMES = 120;
     private static final int MAX_PRE_ROLL = 3;
     private static final int MAX_TRIGGER_COMMANDS = 8;
@@ -154,20 +158,25 @@ public final class CaptureApi {
     /** Called by {@link RenderFrameClock} at the TAIL of every rendered frame. */
     public static void onFrameTail() {
         PendingFrame pending = PENDING_FRAME.getAndSet(null);
-        if (pending == null) return;
-        try {
-            pending.future().complete(pending.session().captureAtTail(pending));
-        } catch (Throwable error) {
-            pending.future().completeExceptionally(error);
+        if (pending != null) {
+            try {
+                pending.future().complete(pending.session().captureAtTail(pending));
+            } catch (Throwable error) {
+                pending.future().completeExceptionally(error);
+            }
+            return;
         }
+        FrameRecorder recorder = ACTIVE_RECORDER.get();
+        if (recorder != null) recorder.onFrameRendered();
     }
 
     public static Map<String, Object> captureSequence(Map<String, Object> body) {
         Map<String, Object> safeBody = body == null ? Map.of() : body;
         String mode = string(safeBody.get("mode"), "live");
         if ("ticks".equals(mode)) return captureTicks(safeBody);
+        if ("frames".equals(mode)) return captureFrames(safeBody);
         if ("live".equals(mode) || mode.isBlank()) return GameQueries.captureSequence(safeBody);
-        return error("BAD_REQUEST", "未知的 capture mode: " + mode + "（支持 live / ticks）");
+        return error("BAD_REQUEST", "未知的 capture mode: " + mode + "（支持 live / ticks / frames）");
     }
 
     // ---------------------------------------------------------------- ticks mode
@@ -474,6 +483,305 @@ public final class CaptureApi {
             }
         }
         return response == null ? error("CAPTURE_FAILED", "抓帧未返回结果") : response;
+    }
+
+    // --------------------------------------------------------------- frames mode
+
+    private static Map<String, Object> captureFrames(Map<String, Object> body) {
+        boolean prevClean = CaptureGuard.isCleanCaptureActive();
+        if (!CaptureGuard.tryBeginCapture()) return error("BUSY", "已有截图或录制正在进行，请稍后再试");
+
+        Map<String, Object> response = null;
+        FrameWriter writer = null;
+        FrameRecorder recorder = null;
+        boolean recorderArmed = false;
+        try {
+            int durationMs = clamp(intValue(body.get("durationMs"), 3000), 200, 15000);
+            int maxFrames = clamp(intValue(body.get("maxFrames"), 900), 60, 1800);
+            float scale = 0.5f;
+            if (body.get("scale") instanceof Number number) {
+                float value = number.floatValue();
+                if (Float.isNaN(value) || value < 0.25f || value > 1f) {
+                    throw new CaptureFailure("BAD_REQUEST", "scale 必须在 0.25–1.0 之间");
+                }
+                scale = value;
+            }
+            FrameWriter.ImageFormat format = FrameWriter.ImageFormat.parse(body.get("format"), null);
+            if (format == null) throw new CaptureFailure("BAD_REQUEST", "format 只支持 jpg 或 png");
+            String readback = body.get("readback") == null ? "auto" : String.valueOf(body.get("readback")).trim().toLowerCase(Locale.ROOT);
+            if (!List.of("auto", "screenshot", "pbo").contains(readback)) {
+                throw new CaptureFailure("BAD_REQUEST", "readback 只支持 auto / screenshot / pbo");
+            }
+            boolean hideHud = !Boolean.FALSE.equals(body.get("hideObserverHud"));
+            String label = sanitizeLabel(body.get("label"));
+            List<String> triggers = parseTriggerCommands(body.get("triggerCommands"));
+
+            boolean aiAllowed;
+            try {
+                aiAllowed = Boolean.TRUE.equals(ClientTasks.supply(InputGuard::ensureAiControl, 5_000));
+            } catch (Exception error) {
+                throw new CaptureFailure("CAPTURE_FAILED", "无法确认 AI 控制状态：" + message(error));
+            }
+            if (!aiAllowed) throw new CaptureFailure("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
+            boolean inWorld = Boolean.TRUE.equals(ClientTasks.supply(() -> {
+                MinecraftClient current = MinecraftClient.getInstance();
+                return current != null && current.player != null && current.world != null && current.getServer() != null;
+            }, 5_000));
+            if (!inWorld) throw new CaptureFailure("NOT_IN_INTEGRATED_WORLD", "需要已进入单人集成服务器世界才能全帧录制");
+            MinecraftClient client = MinecraftClient.getInstance();
+            MinecraftServer server = client.getServer();
+            if (server == null) throw new CaptureFailure("NOT_IN_INTEGRATED_WORLD", "需要已进入单人集成服务器世界才能全帧录制");
+            if (!GamePreparation.isTestWorld(server)) {
+                throw new CaptureFailure("WORLD_UNAVAILABLE", "全帧录制只允许在本次会话的 ModCrafting 测试世界中运行");
+            }
+            List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+
+            if (hideHud) CaptureGuard.setCleanCaptureActive(true);
+            waitRenderedFrames(RenderFrameClock.frames() + 1, 1_200);
+
+            String folderName = "seq-" + (label.isEmpty() ? "" : label + "-") + SHOT_TS.format(Instant.now());
+            Path seqDir = ClientTasks.supply(() -> {
+                MinecraftClient current = MinecraftClient.getInstance();
+                if (current == null || current.runDirectory == null) return null;
+                try {
+                    Path dir = current.runDirectory.toPath().resolve("modcrafting-shots").resolve(folderName);
+                    Files.createDirectories(dir);
+                    return dir;
+                } catch (IOException error) {
+                    return null;
+                }
+            }, 8_000);
+            if (seqDir == null) throw new CaptureFailure("IO_ERROR", "无法创建帧序列目录");
+
+            int frameWorkers = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 4));
+            writer = new FrameWriter("modcrafting-frame-writer", FRAMES_WRITER_BUDGET_BYTES, frameWorkers);
+            long startMs = System.currentTimeMillis();
+            FrameRecorder rec = new FrameRecorder(folderName, seqDir, startMs, durationMs, maxFrames, scale, format,
+                    readback, writer, FRAME_DISK_QUOTA_BYTES, warnings);
+            recorder = rec;
+            if (!ACTIVE_RECORDER.compareAndSet(null, rec)) throw new CaptureFailure("BUSY", "已有帧录制正在进行");
+            recorderArmed = true;
+
+            Map<String, Object> traceBefore = ObservationTrace.cursors();
+            Map<String, Object> triggerInfo = new LinkedHashMap<>();
+            triggerInfo.put("commands", triggers);
+            triggerInfo.put("executed", true);
+            triggerInfo.put("failedIndex", null);
+            for (int ci = 0; ci < triggers.size(); ci++) {
+                if (InputGuard.isManual()) throw new CaptureFailure("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制，已中止全帧录制");
+                Map<String, Object> result = ServerTasks.execute(server, triggers.get(ci), 5_000);
+                if (!ServerTasks.executed(result)) {
+                    triggerInfo.put("executed", false);
+                    triggerInfo.put("failedIndex", ci);
+                    triggerInfo.put("result", result);
+                    throw new CaptureFailure("TRIGGER_FAILED", "触发命令执行失败（第 " + (ci + 1) + " 条）：" + result.get("error"));
+                }
+            }
+
+            while (!rec.isWindowClosed()) {
+                if (InputGuard.isManual()) throw new CaptureFailure("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制，已中止全帧录制");
+                if (System.currentTimeMillis() - startMs >= durationMs) break;
+                try {
+                    Thread.sleep(5);
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    throw new CaptureFailure("CAPTURE_INTERRUPTED", "全帧录制被中断");
+                }
+            }
+            try {
+                ClientTasks.supply(() -> {
+                    rec.disarmAndFlush();
+                    return Boolean.TRUE;
+                }, 5_000);
+            } catch (Exception error) {
+                throw new CaptureFailure("CAPTURE_FAILED", "停止录制失败：" + message(error));
+            }
+            recorderArmed = false;
+            ACTIVE_RECORDER.compareAndSet(rec, null);
+            long elapsedMs = System.currentTimeMillis() - startMs;
+            try {
+                writer.awaitAll(30_000);
+            } catch (IOException error) {
+                throw new CaptureFailure("IO_ERROR", error.getMessage());
+            }
+
+            List<Map<String, Object>> frames = rec.framesSnapshot();
+            List<Path> frameFiles = new ArrayList<>(frames.size());
+            for (Map<String, Object> frame : frames) frameFiles.add(Path.of(String.valueOf(frame.get("path"))));
+            Map<String, Object> metrics = null;
+            try {
+                metrics = FrameMetrics.analyze(frames, frameFiles);
+            } catch (Throwable error) {
+                warnings.add("指标计算失败：" + message(error));
+            }
+            List<Integer> keyIndices = new ArrayList<>();
+            if (metrics != null && metrics.get("keyFrames") instanceof List<?> list) {
+                for (Object value : list) if (value instanceof Number number) keyIndices.add(number.intValue());
+            }
+            List<Map<String, Object>> keyFrames = new ArrayList<>();
+            for (int index : keyIndices) {
+                if (index < 0 || index >= frames.size()) continue;
+                Map<String, Object> frame = frames.get(index);
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("index", index);
+                row.put("file", frame.get("file"));
+                row.put("relativePath", frame.get("relativePath"));
+                row.put("path", frame.get("path"));
+                row.put("tMs", frame.get("tMs"));
+                row.put("worldTick", frame.get("worldTick"));
+                if (metrics != null && metrics.get("diffSeries") instanceof List<?> diffSeries && index < diffSeries.size()) {
+                    row.put("diff", diffSeries.get(index));
+                }
+                keyFrames.add(row);
+            }
+            List<Map<String, Object>> gaps = new ArrayList<>();
+            for (int i = 1; i < frames.size(); i++) {
+                long previousFrame = longValue(frames.get(i - 1).get("renderFrame"), -1);
+                long currentFrame = longValue(frames.get(i).get("renderFrame"), -1);
+                if (previousFrame >= 0 && currentFrame > previousFrame + 1) {
+                    Map<String, Object> gap = new LinkedHashMap<>();
+                    gap.put("afterIndex", frames.get(i - 1).get("index"));
+                    gap.put("afterRenderFrame", previousFrame);
+                    gap.put("beforeIndex", frames.get(i).get("index"));
+                    gap.put("missed", (int) (currentFrame - previousFrame - 1));
+                    gaps.add(gap);
+                }
+            }
+
+            List<Integer> sheetIndices = FrameMetrics.chooseContactSheetIndices(frameFiles.size(), keyIndices, 24);
+            Path contactSheet = seqDir.resolve("contact-sheet.png");
+            String contactSheetBase64 = null;
+            boolean sheetOk = FrameMetrics.buildContactSheet(frameFiles, sheetIndices, contactSheet);
+            if (sheetOk) {
+                try {
+                    byte[] sheetBytes = Files.readAllBytes(contactSheet);
+                    if (sheetBytes.length <= 2_200_000) contactSheetBase64 = Base64.getEncoder().encodeToString(sheetBytes);
+                } catch (IOException ignored) {
+                }
+            } else if (!frameFiles.isEmpty()) {
+                warnings.add("接触表生成失败，逐帧图片仍已保存");
+            }
+
+            double avgFps = 0;
+            if (frames.size() >= 2) {
+                long first = longValue(frames.get(0).get("tMs"), 0);
+                long last = longValue(frames.get(frames.size() - 1).get("tMs"), 0);
+                if (last > first) avgFps = Math.round((frames.size() - 1) * 10000.0 / (last - first)) / 10.0;
+            }
+            Map<String, Object> capture = new LinkedHashMap<>();
+            capture.put("requestedDurationMs", durationMs);
+            capture.put("elapsedMs", elapsedMs);
+            capture.put("renderFrames", rec.renderFrameCount());
+            capture.put("capturedFrames", rec.capturedFrameCount());
+            capture.put("droppedFrames", rec.droppedFrameCount());
+            capture.put("gaps", gaps);
+            capture.put("avgFps", avgFps);
+            capture.put("renderMs", rec.hookStats());
+            capture.put("queueHighWater", rec.queueHighWater());
+            capture.put("bytes", writer.bytesWritten());
+            capture.put("scale", scale);
+            capture.put("format", format.extension);
+            capture.put("readbackRequested", readback);
+            capture.put("readback", rec.readbackUsed());
+            capture.put("pboFrames", rec.pboFrameCount());
+            capture.put("screenshotFrames", rec.screenshotFrameCount());
+            capture.put("truncated", rec.isTruncated());
+            capture.put("stopReason", rec.stopReason());
+            capture.put("maxFrames", maxFrames);
+            capture.put("maxDiskBytes", FRAME_DISK_QUOTA_BYTES);
+
+            List<String> warningsSnapshot = new ArrayList<>(warnings);
+            Map<String, Object> traceCursors = new LinkedHashMap<>();
+            traceCursors.put("before", traceBefore);
+            traceCursors.put("after", ObservationTrace.cursors());
+
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("mode", "frames");
+            out.put("directory", seqDir.toAbsolutePath().toString());
+            out.put("relativeDirectory", "modcrafting-shots/" + folderName);
+            out.put("frameCount", rec.capturedFrameCount());
+            out.put("durationMs", elapsedMs);
+            out.put("cleanHud", hideHud);
+            out.put("fps", fpsSummary(rec.fpsValuesSnapshot()));
+            out.put("capture", capture);
+            if (metrics != null) out.put("metrics", metrics);
+            out.put("keyFrames", keyFrames);
+            out.put("framesJsonPath", seqDir.resolve("frames.json").toAbsolutePath().toString());
+            out.put("metricsJsonPath", seqDir.resolve("metrics.json").toAbsolutePath().toString());
+            out.put("traceCursors", traceCursors);
+            out.put("trigger", triggerInfo);
+            out.put("warnings", warningsSnapshot);
+            if (sheetOk) {
+                out.put("contactSheetPath", contactSheet.toAbsolutePath().toString());
+                out.put("contactSheetRelativePath", "modcrafting-shots/" + folderName + "/contact-sheet.png");
+                out.put("contactSheetFrames", sheetIndices);
+                if (contactSheetBase64 != null) {
+                    out.put("contactSheetBase64", contactSheetBase64);
+                    out.put("mimeType", "image/png");
+                }
+            }
+
+            try {
+                Map<String, Object> framesJson = new LinkedHashMap<>();
+                framesJson.put("ok", true);
+                framesJson.put("mode", "frames");
+                framesJson.put("directory", out.get("directory"));
+                framesJson.put("relativeDirectory", out.get("relativeDirectory"));
+                Map<String, Object> requestInfo = new LinkedHashMap<>();
+                requestInfo.put("durationMs", durationMs);
+                requestInfo.put("maxFrames", maxFrames);
+                requestInfo.put("scale", scale);
+                requestInfo.put("format", format.extension);
+                requestInfo.put("readback", readback);
+                requestInfo.put("hideObserverHud", hideHud);
+                requestInfo.put("label", label);
+                requestInfo.put("triggerCommands", triggers);
+                framesJson.put("request", requestInfo);
+                framesJson.put("capture", capture);
+                framesJson.put("frames", frames);
+                Files.writeString(seqDir.resolve("frames.json"), GSON.toJson(framesJson), StandardCharsets.UTF_8);
+
+                Map<String, Object> metricsJson = new LinkedHashMap<>();
+                metricsJson.put("ok", true);
+                metricsJson.put("mode", "frames");
+                metricsJson.put("directory", out.get("directory"));
+                if (metrics != null) metricsJson.put("metrics", metrics);
+                metricsJson.put("gaps", gaps);
+                metricsJson.put("traceCursors", traceCursors);
+                metricsJson.put("warnings", warningsSnapshot);
+                Files.writeString(seqDir.resolve("metrics.json"), GSON.toJson(metricsJson), StandardCharsets.UTF_8);
+
+                Map<String, Object> artifact = new LinkedHashMap<>(out);
+                artifact.remove("contactSheetBase64");
+                artifact.put("savedAt", System.currentTimeMillis());
+                Files.writeString(seqDir.resolve("capture.json"), GSON.toJson(artifact), StandardCharsets.UTF_8);
+            } catch (IOException error) {
+                warnings.add("写入序列元数据失败：" + message(error));
+                out.put("warnings", new ArrayList<>(warnings));
+            }
+            response = out;
+        } catch (CaptureFailure failure) {
+            response = error(failure.code, failure.getMessage());
+        } catch (Throwable error) {
+            response = error("CAPTURE_FAILED", message(error));
+        } finally {
+            if (recorderArmed && recorder != null) {
+                final FrameRecorder pendingRecorder = recorder;
+                try {
+                    ClientTasks.supply(() -> {
+                        pendingRecorder.disarmAndFlush();
+                        return Boolean.TRUE;
+                    }, 3_000);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (recorder != null) ACTIVE_RECORDER.compareAndSet(recorder, null);
+            if (writer != null) writer.close();
+            CaptureGuard.setCleanCaptureActive(prevClean);
+            CaptureGuard.endCapture();
+        }
+        return response == null ? error("CAPTURE_FAILED", "全帧录制未返回结果") : response;
     }
 
     // ------------------------------------------------------------------ helpers

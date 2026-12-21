@@ -23,6 +23,7 @@ description: Deterministic Minecraft runtime verification workflow: live Observe
 - **视觉/运镜/动画/着色器取证** — `mc_observe`：
   - 单帧干净画面：`action: "screenshot"`, `hideObserverHud: true`, `inline: true`。
   - **按 tick 单步的动态帧序列（推荐）**：`action: "capture_sequence"`, `mode: "ticks"`, `frames: 20..40`, `preRoll: 1`, `triggerCommands: ["..."]`, `hideObserverHud: true` — 自动 `/tick freeze` 并等待客户端时间同步后，每个 `/tick step 1t` 抓取一帧渲染画面；每帧带 `worldTick`/`tickOffset`，最多 120 帧，生成 4 列 `contact-sheet.png` 与 `capture.json`（含 `traceCursors`）。玩家驱动的效果改用 `tickRate: 5` 慢放模式。旧 `mode: "live"`（`intervalMs: 400..800`）仅用于兼容的间隔抽帧，两次采样之间的事件可能被漏掉。
+  - **实时全帧录制（渲染级闪烁/插值抖动）**：`action: "capture_sequence"`, `mode: "frames"`, `durationMs: 2000..5000`, `scale: 0.5`, `format: "jpg"`, `readback: "auto"`, `hideObserverHud: true` — 录制窗口内每个渲染帧都抓取（默认双 PBO 延迟读回，失败自动回退 ScreenshotRecorder），后台异步编码写盘，返回 `capture`（renderFrames/capturedFrames/droppedFrames/gaps/renderMs/readback）、`metrics`（diffSeries/brightnessSeries/keyFrames）并落盘 `frames.json` / `metrics.json` / `capture.json`；工作台报告画廊支持播放、0.25× 慢放、逐帧与关键帧跳转。
   - 其他观测：`snapshot` / `entity_query` / `widgets` / `entity_nbt`；配合 `mc_control`（`command` / `input`）触发指定场景。
 
 ## 3. 验收三态铁律（禁止伪 PASS）

@@ -89,7 +89,7 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('runtime'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('snapshot'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('screenshot'), instanceId: instanceId.optional(), hideObserverHud: z.boolean().optional() }).strict(),
-  z.object({ operation: z.literal('capture_sequence'), instanceId: instanceId.optional(), mode: z.enum(['live', 'ticks']).optional(), frames: z.number().int().min(2).max(120).optional(), intervalMs: z.number().int().min(120).max(3000).optional(), preRoll: z.number().int().min(0).max(3).optional(), triggerCommands: z.array(z.string().min(1).max(500)).max(8).optional(), tickRate: z.number().min(1).max(20).optional(), hideObserverHud: z.boolean().optional(), label: z.string().max(32).optional() }).strict(),
+  z.object({ operation: z.literal('capture_sequence'), instanceId: instanceId.optional(), mode: z.enum(['live', 'ticks', 'frames']).optional(), frames: z.number().int().min(2).max(120).optional(), intervalMs: z.number().int().min(120).max(3000).optional(), preRoll: z.number().int().min(0).max(3).optional(), triggerCommands: z.array(z.string().min(1).max(500)).max(8).optional(), tickRate: z.number().min(1).max(20).optional(), durationMs: z.number().int().min(200).max(15000).optional(), maxFrames: z.number().int().min(60).max(1800).optional(), scale: z.number().min(0.25).max(1).optional(), format: z.enum(['jpg', 'png']).optional(), readback: z.enum(['auto', 'screenshot', 'pbo']).optional(), hideObserverHud: z.boolean().optional(), label: z.string().max(32).optional() }).strict(),
   z.object({ operation: z.literal('test'), instanceId: instanceId.optional(), spec: gameTestSpecSchema, mode: z.enum(['auto', 'live', 'headless']).optional(), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('takeover'), action: z.enum(['status', 'take', 'release']), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('gui-texture'), request: guiTextureRequestSchema }).strict(),
@@ -355,7 +355,27 @@ function isInsideRoot(root: string, target: string): boolean {
   return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel)
 }
 
-function collectMediaShots(dir: string, source: 'docs' | 'runtime', out: Array<{ id: string; label: string; path: string; source: string; mtimeMs: number; sizeBytes: number; isSequence?: boolean; frames?: string[] }>, max = 80): void {
+interface MediaShotItem {
+  id: string
+  label: string
+  path: string
+  source: string
+  mtimeMs: number
+  sizeBytes: number
+  isSequence?: boolean
+  frames?: string[]
+  captureMode?: string
+  keyFrames?: string[]
+  metricsPath?: string
+  framesJsonPath?: string
+  captureMeta?: { durationMs?: number; frameCount?: number; avgFps?: number; droppedFrames?: number; format?: string; scale?: number }
+}
+
+function readSequenceCapture(full: string): Record<string, unknown> | undefined {
+  try { return JSON.parse(readFileSync(path.join(full, 'capture.json'), 'utf8')) as Record<string, unknown> } catch { return undefined }
+}
+
+function collectMediaShots(dir: string, source: 'docs' | 'runtime', out: MediaShotItem[], max = 80): void {
   if (!existsSync(dir) || out.length >= max) return
   try {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -363,11 +383,39 @@ function collectMediaShots(dir: string, source: 'docs' | 'runtime', out: Array<{
       const full = path.join(dir, entry.name)
       if (entry.isDirectory() && entry.name.startsWith('seq-')) {
         const sheet = path.join(full, 'contact-sheet.png')
-        const frames = readdirSync(full).filter((f) => /^frame-\d+\.png$/i.test(f)).sort().map((f) => path.join(full, f))
+        const frames = readdirSync(full).filter((f) => /^frame-\d+\.(png|jpe?g)$/i.test(f)).sort().map((f) => path.join(full, f))
+        const capture = readSequenceCapture(full)
+        const captureMode = typeof capture?.mode === 'string' ? capture.mode : undefined
+        const keyFrames = Array.isArray(capture?.keyFrames)
+          ? (capture.keyFrames as Array<Record<string, unknown>>)
+              .map((row) => (typeof row?.file === 'string' ? path.join(full, row.file) : path.join(full, path.basename(String(row?.relativePath ?? '')))))
+              .filter((file) => existsSync(file))
+          : []
+        const metricsPath = existsSync(path.join(full, 'metrics.json')) ? path.join(full, 'metrics.json') : undefined
+        const framesJsonPath = existsSync(path.join(full, 'frames.json')) ? path.join(full, 'frames.json') : undefined
+        const captureObj = capture?.capture && typeof capture.capture === 'object' ? capture.capture as Record<string, unknown> : undefined
+        const captureMeta = capture ? {
+          ...(typeof capture.durationMs === 'number' ? { durationMs: capture.durationMs } : {}),
+          ...(typeof capture.frameCount === 'number' ? { frameCount: capture.frameCount } : {}),
+          ...(typeof captureObj?.avgFps === 'number' ? { avgFps: captureObj.avgFps } : {}),
+          ...(typeof captureObj?.droppedFrames === 'number' ? { droppedFrames: captureObj.droppedFrames } : {}),
+          ...(typeof captureObj?.format === 'string' ? { format: captureObj.format } : {}),
+          ...(typeof captureObj?.scale === 'number' ? { scale: captureObj.scale } : {})
+        } : undefined
         const cover = existsSync(sheet) ? sheet : frames[0]
         if (cover) {
           const st = statSync(cover)
-          out.push({ id: `${source}:${entry.name}`, label: `帧序列 ${entry.name} (${frames.length} 帧)`, path: cover, source, mtimeMs: st.mtimeMs, sizeBytes: st.size, isSequence: true, frames })
+          const modeLabel = captureMode === 'ticks' ? '按 tick' : captureMode === 'frames' ? '全帧' : captureMode === 'live' ? '间隔' : ''
+          out.push({
+            id: `${source}:${entry.name}`,
+            label: `帧序列 ${entry.name} (${frames.length} 帧${modeLabel ? ` · ${modeLabel}` : ''})`,
+            path: cover, source, mtimeMs: st.mtimeMs, sizeBytes: st.size, isSequence: true, frames,
+            ...(captureMode ? { captureMode } : {}),
+            ...(keyFrames.length > 0 ? { keyFrames } : {}),
+            ...(metricsPath ? { metricsPath } : {}),
+            ...(framesJsonPath ? { framesJsonPath } : {}),
+            ...(captureMeta ? { captureMeta } : {})
+          })
         }
       } else if (entry.isFile() && /\.(png|jpg|jpeg|webp)$/i.test(entry.name)) {
         const st = statSync(full)
@@ -941,7 +989,7 @@ export async function startBrowserView(
         case 'reports_catalog': {
           const session = runtime.readSession(sessionId)
           const projectRoot = action.projectPath ? resolveProjectPath(action.projectPath) : (session.projectPath || session.workspacePath)
-          const shots: Array<{ id: string; label: string; path: string; source: string; mtimeMs: number; sizeBytes: number; isSequence?: boolean; frames?: string[] }> = []
+          const shots: MediaShotItem[] = []
           if (projectRoot) {
             collectMediaShots(path.join(projectRoot, 'docs', 'screenshots'), 'docs', shots)
             collectMediaShots(path.join(projectRoot, 'screenshots'), 'docs', shots)
@@ -1079,6 +1127,11 @@ export async function startBrowserView(
             preRoll: action.preRoll,
             triggerCommands: action.triggerCommands,
             tickRate: action.tickRate,
+            durationMs: action.durationMs,
+            maxFrames: action.maxFrames,
+            scale: action.scale,
+            format: action.format,
+            readback: action.readback,
             hideObserverHud: action.hideObserverHud,
             label: action.label
           }, action.instanceId, sessionId)

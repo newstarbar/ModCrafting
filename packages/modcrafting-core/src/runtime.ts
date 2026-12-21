@@ -1253,38 +1253,67 @@ export class FabricRuntime {
     const query = options?.hideObserverHud ? '?clean=1' : ''
     return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', `/v1/screenshot${query}`)
   }
-  async captureSequence(options: { mode?: 'live' | 'ticks'; frames?: number; intervalMs?: number; preRoll?: number; triggerCommands?: string[]; tickRate?: number; hideObserverHud?: boolean; label?: string } = {}, id?: string, requestedSessionId?: string) {
+  async captureSequence(options: { mode?: 'live' | 'ticks' | 'frames'; frames?: number; intervalMs?: number; preRoll?: number; triggerCommands?: string[]; tickRate?: number; durationMs?: number; maxFrames?: number; scale?: number; format?: 'jpg' | 'png'; readback?: 'auto' | 'screenshot' | 'pbo'; hideObserverHud?: boolean; label?: string } = {}, id?: string, requestedSessionId?: string) {
     const sessionId = this.sessionId(requestedSessionId)
     const current = this.instance(id, sessionId)
-    if (options.mode === 'ticks') {
+    const mode = options.mode === 'ticks' || options.mode === 'frames' ? options.mode : 'live'
+    if (mode !== 'live') {
       const running = (this.jobs.list(sessionId) as unknown as JobSnapshot[]).find((job) => job.kind === 'game_test' && job.status === 'running')
-      if (running) throw new CoreError('TEST_IN_PROGRESS', '有游戏测试正在运行；请等它结束后再按 tick 抓帧，避免测试中途状态变化。')
-      const frames = Math.max(2, Math.min(120, Math.floor(options.frames ?? 20)))
-      const preRoll = Math.max(0, Math.min(3, Math.floor(options.preRoll ?? 1)))
+      if (running) {
+        throw new CoreError('TEST_IN_PROGRESS', mode === 'ticks'
+          ? '有游戏测试正在运行；请等它结束后再按 tick 抓帧，避免测试中途状态变化。'
+          : '有游戏测试正在运行；请等它结束后再进行全帧录制，避免测试中途状态变化。')
+      }
       const triggerCommands = Array.isArray(options.triggerCommands)
         ? options.triggerCommands.map((value) => String(value).trim()).filter((value) => value.length > 0).slice(0, 8)
         : []
-      const tickRate = typeof options.tickRate === 'number' && Number.isFinite(options.tickRate)
-        ? Math.max(1, Math.min(20, options.tickRate))
-        : undefined
-      const timeoutMs = Math.max(30_000, (frames + preRoll + 1) * 2_000 + 15_000)
       await this.requireGameReady(current, sessionId)
       const discovery = await this.readyDiscovery(current)
       await this.ensureAiControl(current, discovery)
+      if (mode === 'ticks') {
+        const frames = Math.max(2, Math.min(120, Math.floor(options.frames ?? 20)))
+        const preRoll = Math.max(0, Math.min(3, Math.floor(options.preRoll ?? 1)))
+        const tickRate = typeof options.tickRate === 'number' && Number.isFinite(options.tickRate)
+          ? Math.max(1, Math.min(20, options.tickRate))
+          : undefined
+        const timeoutMs = Math.max(30_000, (frames + preRoll + 1) * 2_000 + 15_000)
+        return this.translateControlRefusal(current, await bridgeRequest(
+          discovery,
+          'POST',
+          '/v1/capture-sequence',
+          {
+            mode: 'ticks',
+            frames,
+            preRoll,
+            hideObserverHud: options.hideObserverHud !== false,
+            ...(triggerCommands.length > 0 ? { triggerCommands } : {}),
+            ...(tickRate !== undefined ? { tickRate } : {}),
+            ...(options.label ? { label: options.label } : {})
+          },
+          timeoutMs
+        ))
+      }
+      const durationMs = Math.max(200, Math.min(15000, Math.floor(options.durationMs ?? 3000)))
+      const maxFrames = Math.max(60, Math.min(1800, Math.floor(options.maxFrames ?? 900)))
+      const scale = typeof options.scale === 'number' && Number.isFinite(options.scale) ? Math.max(0.25, Math.min(1, options.scale)) : 0.5
+      const format = options.format === 'png' ? 'png' : 'jpg'
+      const readback = options.readback === 'screenshot' || options.readback === 'pbo' ? options.readback : 'auto'
       return this.translateControlRefusal(current, await bridgeRequest(
         discovery,
         'POST',
         '/v1/capture-sequence',
         {
-          mode: 'ticks',
-          frames,
-          preRoll,
+          mode: 'frames',
+          durationMs,
+          maxFrames,
+          scale,
+          format,
+          readback,
           hideObserverHud: options.hideObserverHud !== false,
           ...(triggerCommands.length > 0 ? { triggerCommands } : {}),
-          ...(tickRate !== undefined ? { tickRate } : {}),
           ...(options.label ? { label: options.label } : {})
         },
-        timeoutMs
+        durationMs + 30_000
       ))
     }
     const frames = Math.max(2, Math.min(24, Math.floor(options.frames ?? 8)))

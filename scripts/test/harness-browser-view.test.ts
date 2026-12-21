@@ -242,6 +242,12 @@ test('Browser exposes real Core verdicts/reports and bridge images; no arbitrary
   assert.deepEqual(captureBody, { mode: 'ticks', frames: 12, preRoll: 1, hideObserverHud: true, triggerCommands: ['/summon minecraft:arrow ~ ~2 ~'], tickRate: 5, label: 'view' })
   assert.equal((await f.call({ operation: 'capture_sequence', instanceId, mode: 'bad' })).code, 'INVALID_ARGUMENT')
   assert.equal((await f.call({ operation: 'capture_sequence', instanceId, triggerCommands: Array.from({ length: 9 }, () => 'say x') })).code, 'INVALID_ARGUMENT')
+  const framesCapture = await f.call({ operation: 'capture_sequence', instanceId, mode: 'frames', durationMs: 2000, maxFrames: 500, scale: 0.5, format: 'jpg', readback: 'auto', hideObserverHud: true, label: 'all' })
+  assert.equal(framesCapture.ok, true)
+  assert.equal(framesCapture.mode, 'frames')
+  assert.deepEqual(captureBody, { mode: 'frames', durationMs: 2000, maxFrames: 500, scale: 0.5, format: 'jpg', readback: 'auto', hideObserverHud: true, label: 'all' })
+  assert.equal((await f.call({ operation: 'capture_sequence', instanceId, format: 'bmp' })).code, 'INVALID_ARGUMENT')
+  assert.equal((await f.call({ operation: 'capture_sequence', instanceId, scale: 2 })).code, 'INVALID_ARGUMENT')
   let successfulJobId = ''
   for (const [id, assertion, verdict] of [
     ['view-pass', { type: 'snapshot_value', source: 'player', pointer: '/health', equals: 20 }, 'PASS'],

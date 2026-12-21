@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { JobSnapshot } from '../../../../modcrafting-core/src/contracts.ts'
 import type { BuildDiagnostic } from '../../../../modcrafting-core/src/api-intel/diagnostics-parser.ts'
 import { action, mediaUrl, request } from '../../client.ts'
-import { IconAlert, IconCamera, IconCheck, IconCode, IconDownload, IconFileText, IconFilm, IconRefresh, IconSend, IconWrench } from '../../Icon.tsx'
+import { IconAlert, IconCamera, IconCheck, IconCode, IconDownload, IconFileText, IconFilm, IconPlay, IconRefresh, IconSend, IconSquare, IconWrench } from '../../Icon.tsx'
 
 interface ShotItem {
   id: string
@@ -13,6 +13,11 @@ interface ShotItem {
   sizeBytes: number
   isSequence?: boolean
   frames?: string[]
+  captureMode?: string
+  keyFrames?: string[]
+  metricsPath?: string
+  framesJsonPath?: string
+  captureMeta?: { durationMs?: number; frameCount?: number; avgFps?: number; droppedFrames?: number; format?: string; scale?: number }
 }
 
 interface CrashItem {
@@ -93,6 +98,9 @@ export function ReportsGalleryPanel({
   const [showRaw, setShowRaw] = useState(false)
   const [compareShot, setCompareShot] = useState<ShotItem | null>(null)
   const [activeFrameIdx, setActiveFrameIdx] = useState<number>(-1)
+  const [playing, setPlaying] = useState(false)
+  const [playbackSpeed, setPlaybackSpeed] = useState<'0.25' | '1'>('1')
+  const [frameMetrics, setFrameMetrics] = useState<Record<string, unknown> | undefined>(undefined)
   const [expandedBatchIdx, setExpandedBatchIdx] = useState<number | null>(null)
   const [note, setNote] = useState('')
   const [sent, setSent] = useState('')
@@ -122,6 +130,32 @@ export function ReportsGalleryPanel({
     }
   }, [initialReport])
 
+  const selectedShotId = selected?.kind === 'shot' ? selected.item.id : undefined
+  const selectedMetricsPath = selected?.kind === 'shot' ? selected.item.metricsPath : undefined
+
+  useEffect(() => {
+    setPlaying(false)
+    if (!selectedMetricsPath) { setFrameMetrics(undefined); return }
+    let cancelled = false
+    void action<{ data?: Record<string, unknown> }>({ operation: 'report_file', filePath: selectedMetricsPath })
+      .then((res) => { if (!cancelled && res?.data && typeof res.data === 'object') setFrameMetrics(res.data as Record<string, unknown>) })
+      .catch(() => { if (!cancelled) setFrameMetrics(undefined) })
+    return () => { cancelled = true }
+  }, [selectedShotId, selectedMetricsPath])
+
+  useEffect(() => {
+    if (!playing || selected?.kind !== 'shot' || !selected.item.frames || selected.item.frames.length <= 1) return
+    const frameCount = selected.item.frames.length
+    const baseFps = selected.item.captureMeta?.avgFps && selected.item.captureMeta.avgFps > 0
+      ? Math.min(60, Math.max(1, selected.item.captureMeta.avgFps))
+      : 10
+    const intervalMs = Math.max(16, Math.round(1000 / (baseFps * Number(playbackSpeed))))
+    const timer = setInterval(() => {
+      setActiveFrameIdx((current) => (current < 0 ? 0 : (current + 1) % frameCount))
+    }, intervalMs)
+    return () => clearInterval(timer)
+  }, [playing, playbackSpeed, selected])
+
   // Auto-select the highest-signal artifact whenever nothing is selected yet.
   useEffect(() => {
     if (selected) return
@@ -133,7 +167,7 @@ export function ReportsGalleryPanel({
   }, [testJobs.length, buildJobs.length, catalog.screenshots.length, catalog.planReports.length, catalog.crashReports.length])
 
   async function pickItem(next: SelectedItem) {
-    setSelected(next); setError(''); setSent(''); setShowRaw(false); setActiveFrameIdx(-1); setExpandedBatchIdx(null); setLoadedText('')
+    setSelected(next); setError(''); setSent(''); setShowRaw(false); setActiveFrameIdx(-1); setExpandedBatchIdx(null); setLoadedText(''); setPlaying(false); setFrameMetrics(undefined)
     if (next.kind === 'test') {
       if (typeof next.job.result?.reportPath === 'string') {
         try {
@@ -430,22 +464,69 @@ export function ReportsGalleryPanel({
                 </figure>
               )}
 
-              {selected.item.isSequence && selected.item.frames && selected.item.frames.length > 0 && (
-                <div className="studio-stack">
-                  <div className="row between">
-                    <strong>帧序列逐帧检视 ({selected.item.frames.length} 帧)</strong>
-                    <button type="button" className={activeFrameIdx === -1 ? 'primary' : ''} onClick={() => setActiveFrameIdx(-1)}>总览接触表</button>
+              {selected.item.isSequence && selected.item.frames && selected.item.frames.length > 0 && (() => {
+                const frames = selected.item.frames!
+                const metricsData = frameMetrics?.metrics && typeof frameMetrics.metrics === 'object' ? frameMetrics.metrics as Record<string, unknown> : undefined
+                const diffSeries = Array.isArray(metricsData?.diffSeries) ? metricsData.diffSeries as number[] : undefined
+                const brightnessSeries = Array.isArray(metricsData?.brightnessSeries) ? metricsData.brightnessSeries as number[] : undefined
+                const modeLabel = selected.item.captureMode === 'ticks' ? '按 tick' : selected.item.captureMode === 'frames' ? '实时全帧' : selected.item.captureMode === 'live' ? '间隔抽帧' : ''
+                return (
+                  <div className="studio-stack">
+                    <div className="row between">
+                      <strong>帧序列逐帧检视 ({frames.length} 帧{modeLabel ? ` · ${modeLabel}` : ''})</strong>
+                      <div className="row wrap">
+                        <button type="button" onClick={() => { setPlaying(true); setActiveFrameIdx((current) => (current < 0 ? 0 : current)) }} disabled={playing}><IconPlay size="sm" />播放</button>
+                        <button type="button" onClick={() => setPlaying(false)} disabled={!playing}><IconSquare size="sm" />暂停</button>
+                        <button type="button" onClick={() => { setPlaying(false); setActiveFrameIdx((current) => (current < 0 ? 0 : Math.max(0, current - 1))) }}>上一帧</button>
+                        <button type="button" onClick={() => { setPlaying(false); setActiveFrameIdx((current) => Math.min(frames.length - 1, current < 0 ? 0 : current + 1)) }}>下一帧</button>
+                        <label className="inline-select"><span>速度</span>
+                          <select value={playbackSpeed} onChange={(e) => setPlaybackSpeed(e.target.value === '0.25' ? '0.25' : '1')} style={{ width: 76, margin: 0, padding: '5px 7px' }}>
+                            <option value="1">1×</option>
+                            <option value="0.25">0.25×</option>
+                          </select>
+                        </label>
+                        <button type="button" className={activeFrameIdx === -1 ? 'primary' : ''} onClick={() => { setPlaying(false); setActiveFrameIdx(-1) }}>总览接触表</button>
+                      </div>
+                    </div>
+                    {selected.item.captureMeta && (
+                      <div className="row wrap">
+                        {typeof selected.item.captureMeta.avgFps === 'number' && <span className="pill">{selected.item.captureMeta.avgFps} FPS</span>}
+                        {typeof selected.item.captureMeta.droppedFrames === 'number' && <span className="pill">丢弃 {selected.item.captureMeta.droppedFrames} 帧</span>}
+                        {selected.item.captureMeta.format && <span className="pill">{selected.item.captureMeta.format}{selected.item.captureMeta.scale ? ` · ${selected.item.captureMeta.scale}×` : ''}</span>}
+                      </div>
+                    )}
+                    {activeFrameIdx >= 0 ? (
+                      <div className="row wrap">
+                        <span className="pill">帧 #{activeFrameIdx + 1} / {frames.length}</span>
+                        {diffSeries && typeof diffSeries[activeFrameIdx] === 'number' && <span className="pill">帧间差 {diffSeries[activeFrameIdx]}</span>}
+                        {brightnessSeries && typeof brightnessSeries[activeFrameIdx] === 'number' && <span className="pill">亮度 {brightnessSeries[activeFrameIdx]}</span>}
+                      </div>
+                    ) : metricsData && (
+                      <div className="row wrap">
+                        <span className="pill">重复帧 {String(metricsData.duplicateFrames ?? 0)}</span>
+                        {typeof metricsData.maxDiffValue === 'number' && <span className="pill">最大帧间差 {String(metricsData.maxDiffValue)}（帧 #{Number(metricsData.maxDiffFrame) + 1}）</span>}
+                      </div>
+                    )}
+                    {selected.item.keyFrames && selected.item.keyFrames.length > 0 && (
+                      <div className="row wrap">
+                        <span className="muted">关键帧：</span>
+                        {selected.item.keyFrames.map((framePath) => {
+                          const idx = frames.indexOf(framePath)
+                          return <button key={framePath} type="button" className={activeFrameIdx === idx ? 'pill pill-accent' : 'pill'} onClick={() => { setPlaying(false); if (idx >= 0) setActiveFrameIdx(idx) }}>#{idx + 1}</button>
+                        })}
+                      </div>
+                    )}
+                    <div className="filmstrip-row">
+                      {frames.map((framePath, idx) => (
+                        <button key={framePath} type="button" className={activeFrameIdx === idx ? 'filmstrip-cell active' : 'filmstrip-cell'} onClick={() => { setPlaying(false); setActiveFrameIdx(idx) }}>
+                          <img src={mediaUrl(framePath)} alt={`帧 ${idx + 1}`} loading="lazy" />
+                          <small>{selected.item.keyFrames?.includes(framePath) ? '★ ' : ''}#{idx + 1}</small>
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="filmstrip-row">
-                    {selected.item.frames.map((framePath, idx) => (
-                      <button key={framePath} type="button" className={activeFrameIdx === idx ? 'filmstrip-cell active' : 'filmstrip-cell'} onClick={() => setActiveFrameIdx(idx)}>
-                        <img src={mediaUrl(framePath)} alt={`帧 ${idx + 1}`} loading="lazy" />
-                        <small>#{idx + 1}</small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+                )
+              })()}
 
               {!disabled && (
                 <div className="row wrap">

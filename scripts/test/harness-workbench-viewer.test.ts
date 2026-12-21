@@ -6,6 +6,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
+import sharp from 'sharp'
 import { FabricRuntime, createRuntimePaths } from '../../packages/modcrafting-core/src/index.ts'
 import { startBrowserView } from '../../plugins/modcrafting-fabric/src/browser-server.ts'
 import {
@@ -32,6 +33,20 @@ async function seedArtifacts(t: { after: (work: () => Promise<void>) => void }) 
   const contactSheet = path.join(seqDir, 'contact-sheet.png')
   await writeFile(contactSheet, png)
   await writeFile(path.join(seqDir, 'frame-01.png'), png)
+  const framesSeqDir = path.join(gameDir, 'modcrafting-shots', 'seq-frames-20261218-000000-000')
+  await mkdir(framesSeqDir, { recursive: true })
+  const jpg = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#336699' } }).jpeg({ quality: 80 }).toBuffer()
+  const frame0 = path.join(framesSeqDir, 'frame-00000.jpg')
+  const frame1 = path.join(framesSeqDir, 'frame-00001.jpg')
+  await writeFile(frame0, jpg)
+  await writeFile(frame1, jpg)
+  await writeFile(path.join(framesSeqDir, 'frames.json'), JSON.stringify({ ok: true, mode: 'frames', frames: [{ index: 0, file: 'frame-00000.jpg' }, { index: 1, file: 'frame-00001.jpg' }] }))
+  await writeFile(path.join(framesSeqDir, 'metrics.json'), JSON.stringify({ ok: true, mode: 'frames', metrics: { frameCount: 2, duplicateFrames: 0, maxDiffFrame: 1, maxDiffValue: 1.5, keyFrames: [0, 1], diffSeries: [0, 1.5], brightnessSeries: [90, 91] }, gaps: [] }))
+  await writeFile(path.join(framesSeqDir, 'capture.json'), JSON.stringify({
+    ok: true, mode: 'frames', directory: framesSeqDir, relativeDirectory: 'modcrafting-shots/seq-frames-20261218-000000-000',
+    frameCount: 2, durationMs: 500, capture: { avgFps: 60, droppedFrames: 0, format: 'jpg', scale: 0.5 },
+    keyFrames: [{ index: 1, file: 'frame-00001.jpg', relativePath: 'modcrafting-shots/seq-frames-20261218-000000-000/frame-00001.jpg', tMs: 400, worldTick: 20 }]
+  }))
   const reportPath = path.join(dataDir, 'reports', sessionId, 'job-report.json')
   await mkdir(path.dirname(reportPath), { recursive: true })
   const report = {
@@ -53,7 +68,7 @@ async function seedArtifacts(t: { after: (work: () => Promise<void>) => void }) 
     const { rm } = await import('node:fs/promises')
     await rm(root, { recursive: true, force: true }).catch(() => {})
   })
-  return { root, dataDir, project, sessionId, gameDir, seqDir, contactSheet, reportPath, report }
+  return { root, dataDir, project, sessionId, gameDir, seqDir, contactSheet, framesSeqDir, frame0, frame1, reportPath, report }
 }
 
 async function freePort(): Promise<number> {
@@ -103,14 +118,26 @@ test('read-only viewer serves persisted reports, media and catalog without takin
 
   const catalog = await call({ operation: 'reports_catalog', projectPath: f.project })
   assert.equal(catalog.ok, true)
-  const sequence = catalog.screenshots.find((shot: { isSequence?: boolean }) => shot.isSequence)
+  const sequence = catalog.screenshots.find((shot: { isSequence?: boolean; path?: string }) => shot.isSequence && shot.path === f.contactSheet)
   assert.ok(sequence, 'contact-sheet sequence is listed in the viewer catalog')
   assert.equal(sequence.path, f.contactSheet)
   assert.equal(sequence.frames.length, 1)
 
+  const framesSequence = catalog.screenshots.find((shot: { captureMode?: string }) => shot.captureMode === 'frames')
+  assert.ok(framesSequence, 'frames sequence is listed in the viewer catalog')
+  assert.equal(framesSequence.frames.length, 2)
+  assert.equal(framesSequence.captureMeta.avgFps, 60)
+  assert.equal(framesSequence.captureMeta.droppedFrames, 0)
+  assert.deepEqual(framesSequence.keyFrames, [f.frame1])
+  assert.ok(framesSequence.metricsPath.endsWith('metrics.json'))
+  assert.ok(framesSequence.framesJsonPath.endsWith('frames.json'))
+
   const media = await fetch(`${view.origin}/api/media?path=${encodeURIComponent(f.contactSheet)}&token=${encodeURIComponent(token)}&backendId=${encodeURIComponent(boot.backendId)}&sessionId=${f.sessionId}`)
   assert.equal(media.status, 200)
   assert.equal(media.headers.get('content-type'), 'image/png')
+  const jpgMedia = await fetch(`${view.origin}/api/media?path=${encodeURIComponent(f.frame0)}&token=${encodeURIComponent(token)}&backendId=${encodeURIComponent(boot.backendId)}&sessionId=${f.sessionId}`)
+  assert.equal(jpgMedia.status, 200)
+  assert.equal(jpgMedia.headers.get('content-type'), 'image/jpeg')
 
   const selected = await call({ operation: 'select_session', sessionId: f.sessionId })
   assert.equal(selected.ok, true)

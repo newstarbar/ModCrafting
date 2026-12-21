@@ -673,19 +673,24 @@ export function registerCoreTools(ctx: ToolContext): void {
   // 13. mc_observe
   registerTool('mc_observe', {
     ...metaFor('mc_observe'),
-    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, clean `screenshot` (optional `hideObserverHud` & `inline`), multi-frame sequence `capture_sequence`, `entity_query`, GUI `widgets`, or `entity_nbt`. `capture_sequence` supports `mode: "ticks"` (default recommended: `/tick freeze`, then one `/tick step 1t` per frame with each frame tagged by `worldTick`/`tickOffset`; optional `preRoll` and `triggerCommands`; `frames` up to 120; optional `tickRate` 1–20 slows ticks for player-driven effects instead of freezing) and legacy `mode: "live"` (N frames spaced by `intervalMs`).',
+    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, clean `screenshot` (optional `hideObserverHud` & `inline`), multi-frame sequence `capture_sequence`, `entity_query`, GUI `widgets`, or `entity_nbt`. `capture_sequence` supports `mode: "ticks"` (`/tick freeze` + one `/tick step 1t` per frame, frames tagged by `worldTick`/`tickOffset`; `frames` up to 120; optional `preRoll`, `triggerCommands`, `tickRate` 1–20 slow mode), `mode: "frames"` (real-time every-render-frame recording for `durationMs` 200–15000 with `maxFrames` 60–1800, `scale` 0.25–1, `format` jpg/png, `readback` auto/screenshot/pbo; returns capture stats, `metrics`, `keyFrames` and writes frames.json/metrics.json/capture.json), and legacy `mode: "live"` (N frames spaced by `intervalMs`).',
     inputSchema: z.object({
       action: z.enum(['snapshot', 'screenshot', 'capture_sequence', 'entity_query', 'widgets', 'entity_nbt']),
       sessionId: z.string().uuid(),
       instanceId: z.string().optional(),
       inline: z.boolean().optional(),
       hideObserverHud: z.boolean().optional(),
-      mode: z.enum(['live', 'ticks']).optional(),
+      mode: z.enum(['live', 'ticks', 'frames']).optional(),
       frames: z.number().int().min(2).max(120).optional(),
       intervalMs: z.number().int().min(120).max(3000).optional(),
       preRoll: z.number().int().min(0).max(3).optional(),
       triggerCommands: z.array(z.string().min(1).max(500)).max(8).optional(),
       tickRate: z.number().min(1).max(20).optional(),
+      durationMs: z.number().int().min(200).max(15000).optional(),
+      maxFrames: z.number().int().min(60).max(1800).optional(),
+      scale: z.number().min(0.25).max(1).optional(),
+      format: z.enum(['jpg', 'png']).optional(),
+      readback: z.enum(['auto', 'screenshot', 'pbo']).optional(),
       label: z.string().max(32).optional(),
       radius: z.number().int().min(1).max(64).optional(),
       includeRecipes: z.boolean().optional(),
@@ -733,6 +738,11 @@ export function registerCoreTools(ctx: ToolContext): void {
           preRoll: request.preRoll,
           triggerCommands: request.triggerCommands,
           tickRate: request.tickRate,
+          durationMs: request.durationMs,
+          maxFrames: request.maxFrames,
+          scale: request.scale,
+          format: request.format,
+          readback: request.readback,
           hideObserverHud: request.hideObserverHud,
           label: request.label
         }, request.instanceId, request.sessionId)
