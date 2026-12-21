@@ -18,7 +18,7 @@
 | 产品与多宿主分发 | `bundle:stage` 指纹与候选一致；`release:npm`（0.6.1 三个包）、`release:offline`、`release:package --tag v0.6.1` 通过，生成 9 个 Release 资产与校验清单 |
 | Claude Desktop 配置布局核对 | 官方 MCP 配置文档 + 本机 `%APPDATA%\Claude\claude_desktop_config.json` 的 `mcpServers` 结构核对；未重启真实 Claude Desktop 做会话验收 |
 | 真实 Claude Desktop 重启后加载安装器版本并完成工具调用 | **未执行**（需要人工在桌面应用中确认） |
-| 真实 npm 发布后的 `npx -y modcrafting@latest install --host claude-desktop` | **未执行**（以 release 工作流 npm 发布结果与后续实测为准） |
+| 真实 npm 发布后的 `npx -y modcrafting@latest install --host claude-desktop` | 通过（npm 0.6.1 CLI 在隔离 HOME 中安装：下载并校验 v0.6.1 bundle，写入 `claude_desktop_config.json` 的 node 绝对路径与 `versions/0.6.1` 入口，保留其它服务器与设置，生成 `.bak` 与 `state.json`；重复安装 `unchanged`；工作台更新服务识别为 `installer` 模式且 `autoUpdateSupported=true`）；真实 Claude Desktop 重启加载仍待人工确认 |
 
 ## v0.6.0 候选
 
