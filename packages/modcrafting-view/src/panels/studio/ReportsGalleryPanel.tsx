@@ -467,6 +467,7 @@ export function ReportsGalleryPanel({
               {selected.item.isSequence && selected.item.frames && selected.item.frames.length > 0 && (() => {
                 const frames = selected.item.frames!
                 const metricsData = frameMetrics?.metrics && typeof frameMetrics.metrics === 'object' ? frameMetrics.metrics as Record<string, unknown> : undefined
+                const analysisData = frameMetrics?.analysis && typeof frameMetrics.analysis === 'object' ? frameMetrics.analysis as Record<string, unknown> : undefined
                 const diffSeries = Array.isArray(metricsData?.diffSeries) ? metricsData.diffSeries as number[] : undefined
                 const brightnessSeries = Array.isArray(metricsData?.brightnessSeries) ? metricsData.brightnessSeries as number[] : undefined
                 const modeLabel = selected.item.captureMode === 'ticks' ? '按 tick' : selected.item.captureMode === 'frames' ? '实时全帧' : selected.item.captureMode === 'live' ? '间隔抽帧' : ''
@@ -505,7 +506,19 @@ export function ReportsGalleryPanel({
                       <div className="row wrap">
                         <span className="pill">重复帧 {String(metricsData.duplicateFrames ?? 0)}</span>
                         {typeof metricsData.maxDiffValue === 'number' && <span className="pill">最大帧间差 {String(metricsData.maxDiffValue)}（帧 #{Number(metricsData.maxDiffFrame) + 1}）</span>}
+                        {typeof analysisData?.verdict === 'string' && (
+                          <span className={`pill ${analysisData.verdict === 'PASS' ? 'pill-ok' : analysisData.verdict === 'FAIL' ? 'pill-bad' : 'pill-warn'}`}>视觉筛查 {analysisData.verdict}</span>
+                        )}
                       </div>
+                    )}
+                    {analysisData && (
+                      <p className="muted" style={{ margin: 0 }}>
+                        视觉筛查：{String(analysisData.reason ?? '')}
+                        {Array.isArray(analysisData.anomalies) && analysisData.anomalies.length > 0
+                          ? ` · 异常：${(analysisData.anomalies as Array<Record<string, unknown>>).map((item) => `${String(item.type)} @ ${Array.isArray(item.frames) ? (item.frames as number[]).slice(0, 6).join(',') : ''}`).join('；')}`
+                          : ''}
+                        {typeof analysisData.note === 'string' ? ` · ${analysisData.note}` : ''}
+                      </p>
                     )}
                     {selected.item.keyFrames && selected.item.keyFrames.length > 0 && (
                       <div className="row wrap">

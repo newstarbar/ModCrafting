@@ -16,8 +16,9 @@ import java.util.TreeSet;
 
 /**
  * Lightweight temporal metrics for full-frame recordings: per-frame brightness,
- * frame-to-frame differences, duplicate/flash candidates and representative
- * key frames. Also builds a contact sheet that accepts PNG and JPEG frames.
+ * frame-to-frame differences, duplicate/flash candidates, missing-texture
+ * magenta/black pixels, black frames, flicker (A-B-A) candidates and
+ * representative key frames. Also builds a contact sheet for PNG/JPEG frames.
  */
 final class FrameMetrics {
     private static final int CHANGED_CHANNEL_THRESHOLD = 8;
@@ -25,6 +26,19 @@ final class FrameMetrics {
     private static final int CONTACT_CELL_WIDTH = 400;
     private static final int CONTACT_CELL_HEIGHT = 225;
     private static final int CONTACT_PADDING = 8;
+
+    private static final int MAGENTA_CHANNEL_MIN = 140;
+    private static final int MAGENTA_GREEN_MAX = 90;
+    private static final int MAGENTA_BALANCE_MAX = 80;
+    private static final double MAGENTA_RATIO_MIN = 0.00002;
+    private static final int MAGENTA_MIN_PIXELS = 6;
+    private static final double BLACK_BRIGHTNESS_MAX = 2.0;
+    private static final double DARK_PIXEL_LUMA_MAX = 4.0;
+    private static final double DARK_RATIO_MIN = 0.97;
+    private static final double FLICKER_MIN_DIFF = 0.35;
+    private static final double FLICKER_OUTER_FLOOR = 0.08;
+    private static final double FLICKER_OUTER_RATIO = 0.25;
+    private static final double FLASH_MIN_DEVIATION = 12.0;
 
     private FrameMetrics() {}
 
@@ -34,7 +48,11 @@ final class FrameMetrics {
         double[] diffPrev2 = new double[count];
         double[] changedRatio = new double[count];
         double[] brightness = new double[count];
+        double[] magentaRatio = new double[count];
+        double[] darkRatio = new double[count];
         List<Integer> duplicates = new ArrayList<>();
+        List<Integer> missingTextureFrames = new ArrayList<>();
+        List<Integer> blackFrames = new ArrayList<>();
         int width = 0;
         int height = 0;
         int[] previous = null;
@@ -50,13 +68,27 @@ final class FrameMetrics {
             }
             int[] current = image.getRGB(0, 0, w, h, null, 0, w);
             long lumaSum = 0;
+            long magentaPixels = 0;
+            long darkPixels = 0;
             for (int pixel : current) {
                 int r = (pixel >> 16) & 0xff;
                 int g = (pixel >> 8) & 0xff;
                 int b = pixel & 0xff;
-                lumaSum += (r * 299L + g * 587L + b * 114L);
+                long luma = r * 299L + g * 587L + b * 114L; // ×1000
+                lumaSum += luma;
+                if (luma < DARK_PIXEL_LUMA_MAX * 1000) darkPixels++;
+                if (r >= MAGENTA_CHANNEL_MIN && b >= MAGENTA_CHANNEL_MIN && g <= MAGENTA_GREEN_MAX
+                        && Math.abs(r - b) <= MAGENTA_BALANCE_MAX) {
+                    magentaPixels++;
+                }
             }
-            brightness[i] = round(lumaSum / (1000.0 * Math.max(1, current.length)), 3);
+            int pixelCount = Math.max(1, current.length);
+            brightness[i] = round(lumaSum / (1000.0 * pixelCount), 3);
+            magentaRatio[i] = magentaPixels / (double) pixelCount;
+            darkRatio[i] = darkPixels / (double) pixelCount;
+            int magentaThreshold = Math.max(MAGENTA_MIN_PIXELS, (int) Math.ceil(pixelCount * MAGENTA_RATIO_MIN));
+            if (magentaPixels >= magentaThreshold) missingTextureFrames.add(i);
+            if (brightness[i] < BLACK_BRIGHTNESS_MAX || darkRatio[i] >= DARK_RATIO_MIN) blackFrames.add(i);
             if (previous != null && previous.length == current.length) {
                 double[] stats = diffStats(current, previous);
                 diff[i] = stats[0];
@@ -68,6 +100,36 @@ final class FrameMetrics {
             }
             previous2 = previous;
             previous = current;
+        }
+
+        List<Map<String, Object>> flickerFrames = new ArrayList<>();
+        for (int i = 1; i < count - 1; i++) {
+            double before = diff[i];
+            double after = diff[i + 1];
+            double neighbors = diffPrev2[i + 1];
+            if (before >= FLICKER_MIN_DIFF && after >= FLICKER_MIN_DIFF
+                    && neighbors <= Math.max(FLICKER_OUTER_FLOOR, Math.min(before, after) * FLICKER_OUTER_RATIO)) {
+                Map<String, Object> event = new LinkedHashMap<>();
+                event.put("frame", i);
+                event.put("before", round(before, 3));
+                event.put("after", round(after, 3));
+                event.put("neighbors", round(neighbors, 3));
+                flickerFrames.add(event);
+            }
+        }
+        List<Map<String, Object>> flashFrames = new ArrayList<>();
+        for (int i = 1; i < count - 1; i++) {
+            double before = brightness[i - 1];
+            double after = brightness[i + 1];
+            double current = brightness[i];
+            double deviation = Math.abs(current - (before + after) / 2.0);
+            if (deviation >= FLASH_MIN_DEVIATION && (current - before) * (current - after) > 0) {
+                Map<String, Object> event = new LinkedHashMap<>();
+                event.put("frame", i);
+                event.put("brightness", round(current, 3));
+                event.put("deviation", round(deviation, 3));
+                flashFrames.add(event);
+            }
         }
 
         int maxDiffFrame = -1;
@@ -93,6 +155,12 @@ final class FrameMetrics {
         out.put("diffPrev2Series", toList(diffPrev2, 3));
         out.put("changedRatioSeries", toList(changedRatio, 4));
         out.put("brightnessSeries", toList(brightness, 3));
+        out.put("magentaRatioSeries", toList(magentaRatio, 5));
+        out.put("darkRatioSeries", toList(darkRatio, 4));
+        out.put("missingTextureFrames", missingTextureFrames);
+        out.put("blackFrames", blackFrames);
+        out.put("flickerFrames", flickerFrames);
+        out.put("flashFrames", flashFrames);
         return out;
     }
 
@@ -177,7 +245,8 @@ final class FrameMetrics {
         }
     }
 
-    private static double[] diffStats(int[] current, int[] previous) {
+    /** [meanAbsDiff (0..255), changedRatio] between two ARGB pixel arrays. */
+    static double[] diffStats(int[] current, int[] previous) {
         long channelSum = 0;
         long changedPixels = 0;
         int count = Math.min(current.length, previous.length);

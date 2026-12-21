@@ -144,6 +144,8 @@ public final class BridgeHttpServer {
                     result = ReloadApi.reload();
                 } else if ("/v1/capture-sequence".equals(finalPath)) {
                     result = CaptureApi.captureSequence(finalBody);
+                } else if ("/v1/capture-compare".equals(finalPath)) {
+                    result = CaptureCompareApi.compare(finalBody);
                 } else if ("/v2/diagnostics/tail-probe".equals(finalPath)) {
                     result = DiagnosticsApi.tailProbe(finalBody);
                 } else {

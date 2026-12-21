@@ -673,9 +673,9 @@ export function registerCoreTools(ctx: ToolContext): void {
   // 13. mc_observe
   registerTool('mc_observe', {
     ...metaFor('mc_observe'),
-    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, clean `screenshot` (optional `hideObserverHud` & `inline`), multi-frame sequence `capture_sequence`, `entity_query`, GUI `widgets`, or `entity_nbt`. `capture_sequence` supports `mode: "ticks"` (`/tick freeze` + one `/tick step 1t` per frame, frames tagged by `worldTick`/`tickOffset`; `frames` up to 120; optional `preRoll`, `triggerCommands`, `tickRate` 1–20 slow mode), `mode: "frames"` (real-time every-render-frame recording for `durationMs` 200–15000 with `maxFrames` 60–1800, `scale` 0.25–1, `format` jpg/png, `readback` auto/screenshot/pbo; returns capture stats, `metrics`, `keyFrames` and writes frames.json/metrics.json/capture.json), and legacy `mode: "live"` (N frames spaced by `intervalMs`).',
+    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, clean `screenshot` (optional `hideObserverHud` & `inline`), multi-frame sequence `capture_sequence`, `entity_query`, GUI `widgets`, or `entity_nbt`. `capture_sequence` supports `mode: "ticks"` (`/tick freeze` + one `/tick step 1t` per frame, frames tagged by `worldTick`/`tickOffset`; `frames` up to 120; optional `preRoll`, `triggerCommands`, `tickRate` 1–20 slow mode), `mode: "frames"` (real-time every-render-frame recording for `durationMs` 200–15000 with `maxFrames` 60–1800, `scale` 0.25–1, `format` jpg/png, `readback` auto/screenshot/pbo; returns capture stats, `metrics`, `analysis` visual-screening verdict, `keyFrames` and writes frames.json/metrics.json/capture.json), `compare_captures` (baseline regression compare between two seq-* directories under modcrafting-shots, optional `tolerance`), and legacy `mode: "live"` (N frames spaced by `intervalMs`). `analysis.verdict` is a visual-screening result only, not gameplay acceptance.',
     inputSchema: z.object({
-      action: z.enum(['snapshot', 'screenshot', 'capture_sequence', 'entity_query', 'widgets', 'entity_nbt']),
+      action: z.enum(['snapshot', 'screenshot', 'capture_sequence', 'compare_captures', 'entity_query', 'widgets', 'entity_nbt']),
       sessionId: z.string().uuid(),
       instanceId: z.string().optional(),
       inline: z.boolean().optional(),
@@ -691,6 +691,9 @@ export function registerCoreTools(ctx: ToolContext): void {
       scale: z.number().min(0.25).max(1).optional(),
       format: z.enum(['jpg', 'png']).optional(),
       readback: z.enum(['auto', 'screenshot', 'pbo']).optional(),
+      baselineDirectory: z.string().min(1).max(400).optional(),
+      candidateDirectory: z.string().min(1).max(400).optional(),
+      tolerance: z.number().min(0).max(64).optional(),
       label: z.string().max(32).optional(),
       radius: z.number().int().min(1).max(64).optional(),
       includeRecipes: z.boolean().optional(),
@@ -751,6 +754,16 @@ export function registerCoreTools(ctx: ToolContext): void {
         const omitted = typeof data.contactSheetBase64 === 'string'
         delete data.contactSheetBase64
         return result({ ...value, data: { ...data, inline: false, base64Omitted: omitted } })
+      }
+      if (request.action === 'compare_captures') {
+        if (!request.baselineDirectory || !request.candidateDirectory) {
+          throw new CoreError('INVALID_ARGUMENT', 'compare_captures 需要 baselineDirectory 和 candidateDirectory（modcrafting-shots 下的 seq-* 目录）。')
+        }
+        return result(await runtime.compareCaptures({
+          baselineDirectory: request.baselineDirectory,
+          candidateDirectory: request.candidateDirectory,
+          tolerance: request.tolerance
+        }, request.instanceId, request.sessionId))
       }
       if (request.action === 'entity_query') {
         return result(await runtime.entityQuery({ type: request.type, name: request.name, tag: request.tag, team: request.team, radius: request.radius, limit: request.limit }, request.instanceId, request.sessionId))

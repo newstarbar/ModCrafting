@@ -74,6 +74,7 @@ async function observer(t: { after: (work: () => Promise<void>) => void }, direc
       : request.url === '/v1/screenshot' ? { ok: true, path: path.join(directory, 'fixture-shot.png') }
       : request.url === '/v2/reload' ? { ok: true, reloaded: true, server: true, client: true, recipeCount: 1 }
       : request.url === '/v1/capture-sequence' ? { ok: true, mode: body.mode ?? 'live', directory: path.join(directory, 'modcrafting-shots', 'seq-fixture'), frameCount: Number(body.frames) || 0, frames: [], echo: body }
+      : request.url === '/v1/capture-compare' ? { ok: true, scope: 'visual_baseline_compare', verdict: 'PASS', echo: body }
       : request.url === '/v2/snapshot' ? { ok: true, worldName: GAME_TEST_WORLD, requestId: `${label}_${++sequence}`, observedAt: Date.now(), inventory: { ok: true, hotbar: [], main: [{ id: 'minecraft:stone', count: 1 }], armor: [], offhand: [] }, player: { health: 20 } }
       : { ok: true, executed: true }
     response.end(JSON.stringify(data))
@@ -436,6 +437,26 @@ test('Full-frame recording sends capture window parameters and is refused during
 
   await f.runtime.control('take', launched.instanceId, launched.sessionId)
   await assert.rejects(f.runtime.captureSequence({ mode: 'frames', durationMs: 500 }, launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'MANUAL_TAKEOVER_ACTIVE')
+  f.runtime.stopClient(launched.instanceId, launched.sessionId)
+  await finished(f.runtime, launched.jobId, launched.sessionId)
+})
+test('Baseline capture comparison forwards normalized options through the bridge allowlist', async (t) => {
+  const f = await fixture(t, true)
+  const launched = f.runtime.runClient(f.project, path.join(f.root, 'compare game'))
+  const bridge = await observer(t, launched.gameDirectory, 'compare')
+  await waitFor(async () => (await f.runtime.runtimeStatus(launched.instanceId, launched.sessionId)).canRunTests, 'test world readiness')
+
+  const compared = await f.runtime.compareCaptures({ baselineDirectory: 'modcrafting-shots/seq-base', candidateDirectory: ' seq-cand ', tolerance: 99 }, launched.instanceId, launched.sessionId)
+  assert.equal(compared.ok, true)
+  assert.equal(compared.data.verdict, 'PASS')
+  const request = bridge.requests.find((row) => row.api === '/v1/capture-compare')
+  assert.ok(request)
+  assert.deepEqual(request.body, { baselineDirectory: 'modcrafting-shots/seq-base', candidateDirectory: 'seq-cand', tolerance: 64 })
+  const defaults = await f.runtime.compareCaptures({ baselineDirectory: 'seq-a', candidateDirectory: 'seq-b' }, launched.instanceId, launched.sessionId)
+  assert.equal(defaults.ok, true)
+  const defaultRequest = bridge.requests.filter((row) => row.api === '/v1/capture-compare').at(-1)!
+  assert.deepEqual(defaultRequest.body, { baselineDirectory: 'seq-a', candidateDirectory: 'seq-b' })
+  await assert.rejects(f.runtime.compareCaptures({ baselineDirectory: '', candidateDirectory: 'seq-cand' }, launched.instanceId, launched.sessionId), (error: unknown) => error instanceof CoreError && error.code === 'INVALID_ARGUMENT')
   f.runtime.stopClient(launched.instanceId, launched.sessionId)
   await finished(f.runtime, launched.jobId, launched.sessionId)
 })

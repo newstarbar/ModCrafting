@@ -42,6 +42,8 @@ test('shared core exposes the deterministic Observer and game-test contracts wit
   assert.equal(isAllowedBridgeApiPath('/v2/snapshot'), true)
   assert.equal(isAllowedBridgeApiPath('/v1/input'), true)
   assert.equal(isAllowedBridgeApiPath('/v1/input-guard'), true)
+  assert.equal(isAllowedBridgeApiPath('/v1/capture-sequence'), true)
+  assert.equal(isAllowedBridgeApiPath('/v1/capture-compare'), true)
   assert.equal(isAllowedBridgeApiPath('/api/delete-everything'), false)
   assert.equal(testVerdict([{ passed: true }]), 'PASS')
   assert.equal(testVerdict([{ passed: false }]), 'FAIL')

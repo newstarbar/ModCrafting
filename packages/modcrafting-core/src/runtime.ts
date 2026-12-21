@@ -1327,6 +1327,21 @@ export class FabricRuntime {
       timeoutMs
     )
   }
+  async compareCaptures(options: { baselineDirectory: string; candidateDirectory: string; tolerance?: number }, id?: string, requestedSessionId?: string) {
+    const sessionId = this.sessionId(requestedSessionId)
+    const current = this.instance(id, sessionId)
+    const baselineDirectory = typeof options?.baselineDirectory === 'string' ? options.baselineDirectory.trim() : ''
+    const candidateDirectory = typeof options?.candidateDirectory === 'string' ? options.candidateDirectory.trim() : ''
+    if (!baselineDirectory || !candidateDirectory) {
+      throw new CoreError('INVALID_ARGUMENT', 'compareCaptures 需要 baselineDirectory 和 candidateDirectory（均为 modcrafting-shots 下的 seq-* 目录）。')
+    }
+    const tolerance = typeof options.tolerance === 'number' && Number.isFinite(options.tolerance) ? Math.max(0, Math.min(64, options.tolerance)) : undefined
+    return bridgeRequest(await this.readyDiscovery(current), 'POST', '/v1/capture-compare', {
+      baselineDirectory,
+      candidateDirectory,
+      ...(tolerance !== undefined ? { tolerance } : {})
+    }, 15_000)
+  }
   private async action(current: GameInstance, action: GameAction) {
     if (action.type === 'wait') { await new Promise((resolve) => setTimeout(resolve, action.ms)); return { ok: true, data: {} } }
     const discovery = await this.readyDiscovery(current)

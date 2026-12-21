@@ -689,6 +689,7 @@ public final class CaptureApi {
             capture.put("stopReason", rec.stopReason());
             capture.put("maxFrames", maxFrames);
             capture.put("maxDiskBytes", FRAME_DISK_QUOTA_BYTES);
+            Map<String, Object> analysis = FrameAnalysis.screen(rec.capturedFrameCount(), metrics, capture);
 
             List<String> warningsSnapshot = new ArrayList<>(warnings);
             Map<String, Object> traceCursors = new LinkedHashMap<>();
@@ -705,6 +706,7 @@ public final class CaptureApi {
             out.put("cleanHud", hideHud);
             out.put("fps", fpsSummary(rec.fpsValuesSnapshot()));
             out.put("capture", capture);
+            out.put("analysis", analysis);
             if (metrics != null) out.put("metrics", metrics);
             out.put("keyFrames", keyFrames);
             out.put("framesJsonPath", seqDir.resolve("frames.json").toAbsolutePath().toString());
@@ -746,6 +748,7 @@ public final class CaptureApi {
                 metricsJson.put("ok", true);
                 metricsJson.put("mode", "frames");
                 metricsJson.put("directory", out.get("directory"));
+                metricsJson.put("analysis", analysis);
                 if (metrics != null) metricsJson.put("metrics", metrics);
                 metricsJson.put("gaps", gaps);
                 metricsJson.put("traceCursors", traceCursors);

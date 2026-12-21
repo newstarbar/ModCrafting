@@ -60,6 +60,13 @@ interface SequenceCaptureResult {
     maxDiffValue?: number
     keyFrames?: number[]
   }
+  analysis?: {
+    scope?: string
+    verdict?: 'PASS' | 'FAIL' | 'INCONCLUSIVE'
+    reason?: string
+    note?: string
+    anomalies?: Array<{ type?: string; frames?: number[]; detail?: string }>
+  }
   contactSheetPath?: string
   contactSheetImage?: string
   error?: string
@@ -420,11 +427,26 @@ export function VisualTestsPanel({
               {seqResult.metrics && (
                 <span className="pill">重复帧 {seqResult.metrics.duplicateFrames} · 最大变化帧 #{seqResult.metrics.maxDiffFrame}（{seqResult.metrics.maxDiffValue}）</span>
               )}
+              {seqResult.analysis?.verdict && (
+                <span className={`pill ${seqResult.analysis.verdict === 'PASS' ? 'pill-ok' : seqResult.analysis.verdict === 'FAIL' ? 'pill-bad' : 'pill-warn'}`} title={seqResult.analysis.note}>视觉筛查 {seqResult.analysis.verdict}</span>
+              )}
               {seqResult.fps && <span className="pill">FPS 均值 {seqResult.fps.avg}（{seqResult.fps.min}–{seqResult.fps.max}）</span>}
               {seqResult.cleanHud && <span className="pill pill-accent">纯净无 Observer HUD</span>}
             </div>
             {Array.isArray(seqResult.warnings) && seqResult.warnings.length > 0 && (
               <div className="callout bad"><IconAlert size="sm" /><span>{seqResult.warnings.join('；')}</span></div>
+            )}
+            {seqResult.analysis && (
+              <div className={`callout ${seqResult.analysis.verdict === 'FAIL' ? 'bad' : ''}`}>
+                <IconAlert size="sm" />
+                <span>
+                  视觉筛查 {seqResult.analysis.verdict}：{seqResult.analysis.reason}
+                  {Array.isArray(seqResult.analysis.anomalies) && seqResult.analysis.anomalies.length > 0
+                    ? `（${seqResult.analysis.anomalies.map((item) => `${item.type ?? 'anomaly'} @ ${(item.frames ?? []).slice(0, 6).join(',')}`).join('；')}）`
+                    : ''}
+                  {seqResult.analysis.note ? ` · ${seqResult.analysis.note}` : ''}
+                </span>
+              </div>
             )}
             {seqResult.contactSheetImage && (
               <figure className="screenshot-frame">

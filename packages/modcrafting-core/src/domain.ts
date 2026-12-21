@@ -53,7 +53,7 @@ export interface GameTestSpec {
 }
 
 export function isAllowedBridgeApiPath(apiPath: string): boolean {
-  return /^\/v[12]\/(capabilities|command|snapshot|query|inspect|screen|inventory|world|entity|chat|input|input-guard|screenshot|capture-sequence|reload|test-preparation)(?:[/?]|$)/.test(apiPath)
+  return /^\/v[12]\/(capabilities|command|snapshot|query|inspect|screen|inventory|world|entity|chat|input|input-guard|screenshot|capture-sequence|capture-compare|reload|test-preparation)(?:[/?]|$)/.test(apiPath)
 }
 
 export function pointerValue(value: unknown, pointer: string): unknown {
