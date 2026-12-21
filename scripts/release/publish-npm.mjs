@@ -13,7 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 
 function npmRun(args, options = {}) {
-  return execFileSync(npm, args, { encoding: 'utf8', shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'pipe'], ...options })
+  return execFileSync(npm, args, { encoding: 'utf8', shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, ...options })
 }
 
 export function publishNpm({ directory = path.join(root, 'temp/npm-artifacts'), dryRun = false, provenance = false } = {}) {

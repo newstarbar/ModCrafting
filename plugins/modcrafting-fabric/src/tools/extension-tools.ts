@@ -13,10 +13,12 @@ import {
 import { discoveryReaderFor } from '../registry-reader.ts'
 import { error, imageResult, metaFor, result } from '../output.ts'
 import { failure, type ToolContext } from './core-tools.ts'
+import { registerEnhanceTools } from './enhance-tools.ts'
 
-/** Opt-in modpack authoring & transformation toolset (3 tools). */
+/** Opt-in modpack authoring, enhancement & transformation toolset (4 tools). */
 export function registerPackTools(ctx: ToolContext): void {
   const { registerTool, paths } = ctx
+  registerEnhanceTools(ctx)
 
   registerTool('modpack_workspace', {
     ...metaFor('modpack_workspace'),

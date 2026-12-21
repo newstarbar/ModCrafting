@@ -2,6 +2,27 @@
 
 本清单区分源码构建、插件接口、浏览器、Minecraft 实机与真实宿主聊天证据。每次正式交付均须如实标注已运行项与未验收项。
 
+## v0.6.0 候选
+
+`release` 工作区（基线 `c61f3b5` 加上本版本改动），产品版本 `0.6.0`。新增可选的模组增强工作流 `mod_enhance`（离线检查、测试包装配与试玩反馈），并修复 Claude Desktop 等宿主中后台进程弹出黑色 cmd/node 窗口的问题。
+
+| 项目 | 结果 |
+|---|---|
+| Core / Widget / View 类型检查 | 通过（`pnpm run typecheck`） |
+| 插件回归 | 通过 615/615（`pnpm test`，含新增的 Windows 子进程无黑窗守卫） |
+| CLI 安装器回归 | 260 项：259 通过、1 跳过（`pnpm run cli:test`；跳过项为仓库既有的条件用例） |
+| 宿主矩阵与 Agent Pack 测试 | 通过 40/40（`pnpm run hosts:test`） |
+| 插件结构校验 / MCP Smoke / 离线 Bench | `plugin:validate`、`plugin:smoke`（`plan: PASS`，默认 16 / 全部 22 工具）、`bench:fabric`（fixture 21/21 匹配）通过 |
+| 宿主矩阵 / Claude 副本 / npm 打包检查 | `hosts:check`、`claude:check`、`cli:pack:check` 通过 |
+| Observer 编译与完整候选构建 | JDK 21 `candidate:build` 通过（Observer V2 `2.0.0`、Builder `0.1.0`，core bundle `9fac7371…`） |
+| 产品与多宿主分发 | `candidate:build` 内的 `plugin:build`、`plugin:stage`、`product:stage`、`host:stage` 通过；`bundle:stage` 指纹与候选一致 |
+| npm / 离线 / 发布资产打包 | `release:npm`（0.6.0 三个包）、`release:offline`、`release:package --tag v0.6.0` 通过；生成 9 个 Release 资产与校验清单，发布说明与 `docs/releases/v0.6.0.md` 一致 |
+| Windows 无黑窗验证 | 本机用新的 WMI 脚本实际拉起 `node.exe` 并枚举顶层窗口：进程存活且控制台窗口 `visible=False`（修复前同类启动 `visible=True`）；守卫测试用临时违规文件确认可拦住缺少 `windowsHide: true` 的调用 |
+| `mod_enhance` 离线行为 | `harness-enhance` 覆盖保存/版本冲突/哈希固定、文件事实与未检查项、重复装配与许可证标记、用户反馈、Modrinth 资源选择与校验；不启动游戏 |
+| 真实 Claude Desktop 重启后的端到端复测 | **未执行**（本机 WMI/窗口验证与自动测试通过，真实宿主会话需人工确认） |
+| 真实 npm 发布后的 `npx -y modcrafting@latest` | **未执行**（需要带 `NPM_TOKEN` 的发布流程） |
+| 真实游戏内验证 | **未执行**（本版本未改动 Observer 运行时行为，`mod_enhance` 也不启动游戏） |
+
 ## v0.5.0 候选
 
 `release` 工作区（基线 `533475f` 加上本版本尚未提交的改动），产品版本 `0.5.0`。新增「源码之旅」「源码图谱」工作台能力、npm 正式安装入口与安装向导，以及工作台的插件自动检查与确认更新。

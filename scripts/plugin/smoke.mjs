@@ -201,7 +201,7 @@ await session({ MODCRAFTING_DATA: data, PATH: fixtures, JAVA_HOME: path.join(sco
   assert.equal(exited.code, 0)
 })
 
-// Verify opt-in `--toolsets=all` exposes all 21 consolidated tools
+// Verify opt-in `--toolsets=all` exposes all 22 consolidated tools
 await session({ MODCRAFTING_DATA: path.join(scope, 'all-toolsets') }, async (client) => {
   const { tools } = await bounded(client.listTools(), 'all tools/list')
   assert.equal(tools.length, EXPECTED_ALL_TOOL_COUNT)
@@ -240,7 +240,7 @@ await session({ MODCRAFTING_DATA: path.join(scope, 'digest') }, async (client) =
 // `--web-only` prints a bootstrapped URL carrying sessionId & backendId
 {
   const { spawn } = await import('node:child_process')
-  const child = spawn(process.execPath, [entry, '--web-only'], { cwd: scope, env: { ...process.env, MODCRAFTING_DATA: path.join(scope, 'web-only'), MODCRAFTING_WORKBENCH_STANDBY: '0' }, stdio: ['ignore', 'ignore', 'pipe'] })
+  const child = spawn(process.execPath, [entry, '--web-only'], { cwd: scope, env: { ...process.env, MODCRAFTING_DATA: path.join(scope, 'web-only'), MODCRAFTING_WORKBENCH_STANDBY: '0' }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true })
   const url = await bounded(new Promise((resolve, reject) => {
     let buffered = ''
     child.stderr.on('data', (chunk) => { buffered += chunk; const match = /ModCrafting browser: (\S+)/.exec(buffered); if (match) resolve(match[1]) })
@@ -257,7 +257,7 @@ await session({ MODCRAFTING_DATA: path.join(scope, 'digest') }, async (client) =
 {
   const { execFile } = await import('node:child_process')
   const planData = path.join(scope, 'plan-data')
-  const runPlanFile = (file) => new Promise((resolve) => execFile(process.execPath, [entry, `--plan=${file}`], { cwd: scope, timeout: 60000, env: { ...process.env, MODCRAFTING_DATA: planData } }, (error, stdout) => resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout })))
+  const runPlanFile = (file) => new Promise((resolve) => execFile(process.execPath, [entry, `--plan=${file}`], { cwd: scope, timeout: 60000, windowsHide: true, env: { ...process.env, MODCRAFTING_DATA: planData } }, (error, stdout) => resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout })))
   const planPath = path.join(scope, 'plan.json')
   await writeFile(planPath, JSON.stringify({ version: 1, name: 'smoke-plan', projectPath: path.join(fixtures, 'valid'), stopOnFailure: true, steps: [{ op: 'inspect' }, { op: 'validate' }] }))
   const run = await runPlanFile(planPath)

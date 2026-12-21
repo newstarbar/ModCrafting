@@ -4,6 +4,29 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.6.0] - 2026-12-21
+
+新增可选的模组增强工作流 `mod_enhance`：为已构建模组记录增强变体，做离线可证检查，并装配本机测试包与试玩单；同时修复在 Claude Desktop 等宿主中后台进程弹出黑色 cmd/node 窗口的问题。
+
+### 新增
+
+- **模组增强工作流 `mod_enhance`（整合包工具组）** — 围绕已构建模组（锚点）记录增强变体，组件支持其他模组、资源包、光影包、普通文件与粘合配置；来源可以是本地文件或 Modrinth 项目。提供 `read`、`save`、`check`、`stage`、`feedback` 五个动作：
+  - `save` 在保存时按磁盘字节写入锚点与本地组件 SHA-256，并保留自定义字段与 `expectedRevision` 冲突检查；记录存放在工程 `.modcrafting/enhancements/<id>/`。
+  - `check` 只报告可从产物字节复现的事实（模组元数据与依赖、Mixin 目标共享观察、资源/模型/语言文件引用、重复数据文件、配置键差异等），无法判断的项目明确标为未检查，不给出“兼容”结论。
+  - `stage` 按类型把锚点、模组、资源包、光影包与文件和粘合配置装配到本机测试包并生成试玩单；许可证未确认可再分发的组件明确标为仅本机试玩。不启动游戏、不修改第三方文件或启动器设置。
+  - `feedback` 只追加记录用户试玩结果（`improved` / `no_effect` / `worse` / `broken` / `note`），不冒充自动验证。
+- **Modrinth 资源来源校验** — 资源包/光影包/模组组件可按 Modrinth 项目选择匹配目标版本的文件，按哈希校验下载，整合包类模组依赖沿用既有求解器。
+
+### 变更
+
+- **工具面** — 可选整合包工具组新增 `mod_enhance`：默认核心工具保持 16 个，全部工具 `--toolsets=all` 由 21 个增加到 22 个；`tool-count`、Smoke 断言同步。
+- **Windows 子进程约定** — `AGENTS.md` 新增「Windows 无黑窗」规则，要求所有 `node:child_process` 调用显式带 `windowsHide: true`，WMI 后台启动必须带隐藏窗口信息。
+
+### 修复
+
+- **后台进程弹出黑色控制台窗口（Windows / Claude Desktop）** — 离线工作台备用查看进程通过 `Win32_Process.Create` 从 WMI 服务启动时没有隐藏窗口信息，会为 `node.exe` 创建可见控制台窗口；现在传入 `Win32_ProcessStartup.ShowWindow = 0`（SW_HIDE）并校验 `ReturnValue`，失败时回退到隐藏的 detached spawn。`modcrafting-mcp` npm 启动 shim 与仓库内其余 `spawn` / `execFile` / `execFileSync` / `spawnSync` 调用均已补齐 `windowsHide: true`。
+- **防回归守卫** — 新增 `scripts/test/harness-process-windows.test.ts` 并接入 `pnpm test`：扫描仓库子进程调用，缺少 `windowsHide: true` 或 WMI 启动未隐藏窗口时直接失败。
+
 ## [0.5.0] - 2026-12-20
 
 新增 Minecraft 源码可视化（源码之旅、源码图谱）、npm 正式安装入口与安装向导，以及工作台里的插件自动检查与确认更新。

@@ -20,7 +20,7 @@ const MAX_BYTES = 3 * 1024 * 1024
 
 export function checkPack({ quiet = false } = {}) {
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-  const raw = execFileSync(npm, ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', maxBuffer: 16 * 1024 * 1024 })
+  const raw = execFileSync(npm, ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32', windowsHide: true, maxBuffer: 16 * 1024 * 1024 })
   const [report] = JSON.parse(raw)
   const files = report.files.map((entry) => entry.path.replace(/\\/g, '/'))
   const bytes = files.reduce((total, relative) => total + (report.files.find((entry) => entry.path.replace(/\\/g, '/') === relative)?.size ?? 0), 0)

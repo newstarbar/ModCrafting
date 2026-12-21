@@ -32,7 +32,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const entry = path.join(here, '..', 'dist', 'mcp-server.js')
 const home = process.env.USERPROFILE ?? process.env.HOME ?? os.homedir()
 const env = { ...process.env, MODCRAFTING_DATA: process.env.MODCRAFTING_DATA ?? path.join(home, '.modcrafting', 'data', 'mcp') }
-const child = spawn(process.execPath, [entry, ...process.argv.slice(2)], { stdio: 'inherit', env })
+const child = spawn(process.execPath, [entry, ...process.argv.slice(2)], { stdio: 'inherit', env, windowsHide: true })
 child.on('exit', (code, signal) => { if (signal) process.kill(process.pid, signal); else process.exit(code ?? 0) })
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal))
 `
@@ -45,6 +45,7 @@ async function pack(directory, destination) {
     cwd: directory,
     encoding: 'utf8',
     shell: process.platform === 'win32',
+    windowsHide: true,
     maxBuffer: 16 * 1024 * 1024
   })
   const start = raw.indexOf('[')

@@ -50,7 +50,7 @@ function fail(message, exitCode = EXIT.USAGE) {
 function gh(args, { dryRun = false } = {}) {
   if (dryRun) return { dryRun: true, argv: ['gh', ...args] }
   try {
-    return { output: execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
+    return { output: execFileSync('gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim() }
   } catch (error) {
     const detail = `${error.stdout ?? ''}${error.stderr ?? ''}`.trim()
     fail(`gh ${args.join(' ')} 失败：${detail || error.message}`, EXIT.GH)
@@ -101,7 +101,7 @@ function resolveRepo(explicit) {
   if (explicit) return explicit
   if (process.env.GITHUB_REPOSITORY) return process.env.GITHUB_REPOSITORY
   try {
-    const url = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', cwd: root }).trim()
+    const url = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', cwd: root, windowsHide: true }).trim()
     const match = /github\.com[:/]([^/]+\/[^/.]+?)(?:\.git)?$/.exec(url)
     if (match) return match[1]
   } catch { /* fall through */ }
@@ -111,7 +111,7 @@ function resolveRepo(explicit) {
 function releaseExists(tag, options) {
   if (options.dryRun) return false
   try {
-    execFileSync('gh', ['release', 'view', tag, '--json', 'tagName'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    execFileSync('gh', ['release', 'view', tag, '--json', 'tagName'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
     return true
   } catch {
     return false

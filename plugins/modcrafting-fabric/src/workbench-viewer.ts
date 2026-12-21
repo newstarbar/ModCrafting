@@ -92,6 +92,19 @@ function windowsCommandLine(execPath: string, args: readonly string[]): string {
   return [execPath, ...args].map(quoteWindowsArg).join(' ')
 }
 
+/**
+ * PowerShell that creates a detached process with no visible console window.
+ *
+ * Win32_Process.Create runs in the WMI service, outside the MCP server's own
+ * (hidden or absent) console. A console program such as node.exe started that
+ * way gets a brand-new visible console window — the black window users see —
+ * unless Win32_ProcessStartup asks for SW_HIDE (ShowWindow = 0).
+ */
+export function windowsProcessCreateScript(commandLine: string, directory: string): string {
+  const escape = (value: string) => value.replace(/'/g, "''")
+  return `$ErrorActionPreference = 'Stop'; $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${escape(commandLine)}'; CurrentDirectory = '${escape(directory)}'; ProcessStartupInformation = $startup }; if ($created.ReturnValue -ne 0) { throw "Win32_Process.Create returned $($created.ReturnValue)" }`
+}
+
 export interface SpawnViewerStandbyOptions {
   dataRoot: string
   port: number
@@ -122,7 +135,7 @@ export function spawnWorkbenchViewerStandby(options: SpawnViewerStandbyOptions):
     `--viewer-parent=${parentPid}`,
     `--viewer-data-root=${path.resolve(options.dataRoot)}`
   ]
-  const spawnDetached = options.spawnDetached ?? ((command: string, commandArgs: string[], spawnOptions) => spawn(command, commandArgs, spawnOptions))
+  const spawnDetached = options.spawnDetached ?? ((command: string, commandArgs: string[], spawnOptions) => spawn(command, commandArgs, { ...spawnOptions, windowsHide: true }))
   const fallback = () => {
     try {
       const child = spawnDetached(execPath, args, { detached: true, stdio: 'ignore', env: options.env ?? process.env, windowsHide: true })
@@ -133,8 +146,7 @@ export function spawnWorkbenchViewerStandby(options: SpawnViewerStandbyOptions):
     const commandLine = windowsCommandLine(execPath, args)
     const cwd = path.resolve(options.dataRoot)
     const runWmi = options.runWmi ?? ((line: string, directory: string, done: (error?: Error) => void) => {
-      const script = `Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${line.replace(/'/g, "''")}'; CurrentDirectory = '${directory.replace(/'/g, "''")}' } | Out-Null`
-      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 8000 }, (error) => done(error ?? undefined))
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', windowsProcessCreateScript(line, directory)], { windowsHide: true, timeout: 8000 }, (error) => done(error ?? undefined))
     })
     try {
       runWmi(commandLine, cwd, (error) => { if (error) fallback() })

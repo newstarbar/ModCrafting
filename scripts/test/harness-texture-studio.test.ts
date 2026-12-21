@@ -120,7 +120,7 @@ test('standalone texture workbench exposes only texture operations and leaves no
 
 test('dedicated texture plugin builds with two tools and its workbench tool returns a usable local link', async () => {
   const out = await mkdtemp(path.join(os.tmpdir(), 'modcrafting-texture-plugin-'))
-  const build = spawnSync(process.execPath, [path.join(root, 'scripts/plugin/build-texture.mjs'), `--out-dir=${out}`], { cwd: root, encoding: 'utf8', timeout: 120_000 })
+  const build = spawnSync(process.execPath, [path.join(root, 'scripts/plugin/build-texture.mjs'), `--out-dir=${out}`], { cwd: root, encoding: 'utf8', timeout: 120_000, windowsHide: true })
   assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`)
   const manifest = JSON.parse(await readFile(path.join(out, '.codex-plugin/plugin.json'), 'utf8'))
   const config = JSON.parse(await readFile(path.join(out, '.mcp.json'), 'utf8'))

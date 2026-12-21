@@ -10,7 +10,7 @@ import { classifyProbeOutcome } from '../../scripts/probe/all.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 test('the probe runner plans every cell and agrees with the capability table', () => {
-  const run = spawnSync(process.execPath, ['--experimental-strip-types', 'scripts/probe/all.mjs', '--list'], { cwd: root, encoding: 'utf8' })
+  const run = spawnSync(process.execPath, ['--experimental-strip-types', 'scripts/probe/all.mjs', '--list'], { cwd: root, encoding: 'utf8', windowsHide: true })
   assert.equal(run.status, 0, run.stderr)
   const lines = run.stdout.trim().split('\n')
   const body = lines.filter((line) => /^[a-z]+@/.test(line))

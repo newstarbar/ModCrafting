@@ -19,6 +19,7 @@
 - **测试就绪门控**：`bridgeReady` 仅代表通信连通，不等于环境就绪；测试必须等待 `canRunTests=true`，失败时报告阶段、阻塞原因与当前界面。
 - **配置与草稿安全**：配置仅在显式请求时保存为工程默认，运行中修改仅对下次启动生效；工作台草稿不自动写盘，写回统一走 revision 冲突检查。
 - **用户可读输出**：面向新手的 MCP 描述与错误优先说明“发生了什么、下一步怎么做”，避免只抛内部术语。
+- **Windows 无黑窗**：任何 `node:child_process` 调用（`spawn` / `spawnSync` / `execFile` / `execFileSync` / `exec` / `execSync`，包括生成器模板里的代码）都必须显式带 `windowsHide: true`；Windows 上通过 `Win32_Process.Create` 启动脱离父进程的后台进程时，必须传入 `Win32_ProcessStartup` 且 `ShowWindow = 0`（SW_HIDE），不得省略启动信息。宿主（尤其 Claude Desktop）没有可见控制台，漏掉就会在用户前台弹出黑色 cmd/node 窗口；`scripts/test/harness-process-windows.test.ts` 会扫描仓库，缺项直接判失败。
 - **验收证据分层**：区分离线单测/Smoke、真实游戏运行与真实宿主端到端验收；未执行的项直接标未验证，不混为一谈。
 
 ## 验证与版本

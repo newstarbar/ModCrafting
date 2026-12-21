@@ -87,7 +87,7 @@ function main() {
   const results = []
   for (const cell of cells) {
     const started = Date.now()
-    const run = spawnSync(process.execPath, [...probeArgs, '--target', cell.key, ...passthrough], { cwd: root, encoding: 'utf8', timeout: 3_600_000 })
+    const run = spawnSync(process.execPath, [...probeArgs, '--target', cell.key, ...passthrough], { cwd: root, encoding: 'utf8', timeout: 3_600_000, windowsHide: true })
     const line = `${run.stdout ?? ''}`.trim().split('\n').filter(Boolean).pop() ?? ''
     let outcome = { code: 'NO_OUTPUT' }
     try { outcome = JSON.parse(line) } catch { /* keep NO_OUTPUT with the raw line */ }

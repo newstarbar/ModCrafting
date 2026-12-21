@@ -33,7 +33,7 @@ test('readme matrix renders representative capability and status cells', () => {
 })
 
 test('hosts:check reports no drift for the committed matrix', () => {
-  const result = spawnSync(process.execPath, [path.join(root, 'scripts/hosts/generate-matrix.mjs'), '--check'], { cwd: root, encoding: 'utf8' })
+  const result = spawnSync(process.execPath, [path.join(root, 'scripts/hosts/generate-matrix.mjs'), '--check'], { cwd: root, encoding: 'utf8', windowsHide: true })
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /宿主矩阵与宿主目录一致/)
 })

@@ -31,7 +31,7 @@ test('release branch excludes the retired Desktop application and dependency cha
   // Assert on tracked content, not the local checkout: an old untracked
   // Desktop `src/` left on someone's disk does not make the release branch
   // ship Desktop, and deleting local leftovers is not this test's job.
-  const tracked = execFileSync('git', ['ls-files', '--', 'src', 'electron.vite.config.ts', 'scripts/plugin/migrate-desktop.ts'], { encoding: 'utf8' }).trim()
+  const tracked = execFileSync('git', ['ls-files', '--', 'src', 'electron.vite.config.ts', 'scripts/plugin/migrate-desktop.ts'], { encoding: 'utf8', windowsHide: true }).trim()
   assert.equal(tracked, '', 'the release branch must not track retired Desktop sources')
   assert.equal(packageJson.dependencies?.electron, undefined)
   assert.equal(packageJson.devDependencies?.electron, undefined)

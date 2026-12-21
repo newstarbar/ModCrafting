@@ -32,7 +32,8 @@ const TOOLS: Record<string, Hint> = {
   mc_observe: ['Observe game state', true, false, true, false],
   mc_test: ['Deterministic game tests', false, true, false, true],
 
-  // --- Opt-in Extension Toolsets (pack: 3, build: 2) ---
+  // --- Opt-in Extension Toolsets (pack: 4, build: 2) ---
+  mod_enhance: ['Mod enhancement stack', false, false, false, true],
   modpack_workspace: ['Modpack workspace', false, false, false, true],
   modpack_quest: ['FTB Quests workspace', false, false, false, false],
   modpack_transform: ['Bridge & pack transform', false, true, false, false],

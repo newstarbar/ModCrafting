@@ -10,7 +10,7 @@ import { FabricRuntime, createRuntimePaths } from '../../packages/modcrafting-co
 import { startBrowserView } from '../../plugins/modcrafting-fabric/src/browser-server.ts'
 import {
   acquireViewerLock, processAlive, runWorkbenchViewerStandby, spawnWorkbenchViewerStandby,
-  viewerLockPath, waitForParentExit
+  viewerLockPath, waitForParentExit, windowsProcessCreateScript
 } from '../../plugins/modcrafting-fabric/src/workbench-viewer.ts'
 
 const assets = { html: '<!doctype html><title>viewer fixture</title>', js: '/* viewer */', css: 'body{}' }
@@ -257,4 +257,15 @@ test('spawn helper passes viewer arguments and honours the standby opt-out', () 
   assert.ok(args.includes('--viewer-port=19488'))
   assert.ok(args.includes('--viewer-parent=4321'))
   assert.ok(args.some((arg) => arg.startsWith('--viewer-data-root=')))
+})
+
+test('Windows WMI launch asks for a hidden window instead of a visible console', () => {
+  const script = windowsProcessCreateScript(`"C:\\Program Files\\nodejs\\node.exe" "C:\\data\\it's\\mcp-server.js" --workbench-viewer`, `C:\\Users\\O'Brien\\data`)
+  assert.match(script, /\$ErrorActionPreference = 'Stop'/)
+  assert.match(script, /New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @\{ ShowWindow = \[uint16\]0 \}/)
+  assert.match(script, /Invoke-CimMethod -ClassName Win32_Process -MethodName Create/)
+  assert.match(script, /ProcessStartupInformation = \$startup/)
+  assert.match(script, /CommandLine = '.*"C:\\data\\it''s\\mcp-server\.js".*'/)
+  assert.match(script, /CurrentDirectory = 'C:\\Users\\O''Brien\\data'/)
+  assert.match(script, /ReturnValue -ne 0/)
 })

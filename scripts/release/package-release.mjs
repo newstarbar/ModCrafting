@@ -94,7 +94,7 @@ try {
   await cp(path.join(bundleDirectory, 'LICENSE'), path.join(skillsStage, 'LICENSE'))
   zipDirectory(skillsStage, skillsZip)
   const textureStage = path.join(stagingRoot, 'texture')
-  execFileSync(process.execPath, [path.join(root, 'scripts/plugin/build-texture.mjs'), `--out-dir=${textureStage}`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
+  execFileSync(process.execPath, [path.join(root, 'scripts/plugin/build-texture.mjs'), `--out-dir=${textureStage}`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
   zipDirectory(textureStage, textureZip)
   offline = await packageOffline({ tag, output: path.join(stagingRoot, 'offline') })
   await cp(offline.file, path.join(outputDirectory, offline.filename), { errorOnExist: true, force: false })
@@ -102,7 +102,7 @@ try {
   await rm(stagingRoot, { recursive: true })
 }
 
-const sourceCommit = process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+const sourceCommit = process.env.GITHUB_SHA || execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).trim()
 const githubActionsRun = Boolean(process.env.GITHUB_RUN_ID)
 const releaseInfo = {
   releaseManifestVersion: 1,

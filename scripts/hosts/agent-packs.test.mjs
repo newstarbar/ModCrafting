@@ -421,7 +421,7 @@ test('--host limits staging and unknown hosts fail with the available list', asy
 
 test('CLI notes on stderr that a partial --host output cannot pass the default validator', async () => {
   const f = await fixture()
-  const result = spawnSync(process.execPath, [SCRIPT, '--source', f.source, '--output', f.output, '--host', 'gemini'], { encoding: 'utf8' })
+  const result = spawnSync(process.execPath, [SCRIPT, '--source', f.source, '--output', f.output, '--host', 'gemini'], { encoding: 'utf8', windowsHide: true })
   assert.equal(result.status, 0, result.stderr)
   const stdout = result.stdout.trim().split('\n')
   assert.equal(stdout.length, 1)

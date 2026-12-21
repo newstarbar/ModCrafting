@@ -24,13 +24,13 @@ export async function launchBrowser(url: string): Promise<void> {
   }
   if (process.platform === 'darwin') {
     await new Promise<void>((resolve, reject) => {
-      execFile('open', [url], { timeout: 8000 }, (error) => error ? reject(error) : resolve())
+      execFile('open', [url], { timeout: 8000, windowsHide: true }, (error) => error ? reject(error) : resolve())
     })
     return
   }
   if (process.platform === 'linux') {
     await new Promise<void>((resolve, reject) => {
-      execFile('xdg-open', [url], { timeout: 8000 }, (error) => error ? reject(error) : resolve())
+      execFile('xdg-open', [url], { timeout: 8000, windowsHide: true }, (error) => error ? reject(error) : resolve())
     })
     return
   }

@@ -42,7 +42,7 @@ function runHook(command, payload, timeout = 8000) {
     .replaceAll('${CODEBUDDY_PLUGIN_ROOT}', stage)
     .replaceAll('${CODEBUDDY_PLUGIN_DATA}', data)
   return new Promise((resolve) => {
-    const child = execFile('bash', ['-c', resolved], { cwd: scope, timeout, env: { ...process.env, CODEBUDDY_PLUGIN_ROOT: stage, CODEBUDDY_PLUGIN_DATA: data } }, (error, stdout, stderr) => resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr }))
+    const child = execFile('bash', ['-c', resolved], { cwd: scope, timeout, windowsHide: true, env: { ...process.env, CODEBUDDY_PLUGIN_ROOT: stage, CODEBUDDY_PLUGIN_DATA: data } }, (error, stdout, stderr) => resolve({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr }))
     child.stdin.end(JSON.stringify(payload))
   })
 }
@@ -52,7 +52,7 @@ const commands = Object.fromEntries(Object.entries(hooks.hooks).map(([event, ent
 assert.deepEqual(Object.keys(commands).sort(), ['PostToolUse', 'PreToolUse', 'SessionStart'])
 for (const [event, list] of Object.entries(commands)) assert.equal(list.length, 1, `${event} must declare exactly one command hook`)
 
-const hasBash = await new Promise((resolve) => execFile('bash', ['-c', 'exit 0'], (error) => resolve(!error)))
+const hasBash = await new Promise((resolve) => execFile('bash', ['-c', 'exit 0'], { windowsHide: true }, (error) => resolve(!error)))
 const results = { package: true, mcp: false, hooks: 'not exercised' }
 
 if (hasBash) {

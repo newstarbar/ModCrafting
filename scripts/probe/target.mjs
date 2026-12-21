@@ -80,7 +80,7 @@ function jdkHomes() {
 function jdkMajor(home) {
   const javac = path.join(home, 'bin', process.platform === 'win32' ? 'javac.exe' : 'javac')
   if (!existsSync(javac)) return undefined
-  const result = spawnSync(javac, ['-version'], { encoding: 'utf8' })
+  const result = spawnSync(javac, ['-version'], { encoding: 'utf8', windowsHide: true })
   const text = `${result.stdout ?? ''}${result.stderr ?? ''}`
   const match = text.match(/javac (\d+)/)
   return match ? Number(match[1]) : undefined
