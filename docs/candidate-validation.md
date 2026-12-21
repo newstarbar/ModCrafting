@@ -17,7 +17,7 @@
 | Observer 编译与完整候选构建 | JDK 21 `candidate:build` 通过（Observer V2 `2.0.0`、Builder `0.1.0`，core bundle `fceb89cb…`，候选 `temp/candidate-artifacts/run-Zb9OVB`） |
 | 产品与多宿主分发 | `bundle:stage` 指纹与候选一致（35 文件，core bundle `fceb89cb…`）；`release:npm`（0.7.0 三个包）、`release:offline`、`release:package --tag v0.7.0` 通过，生成 9 个 Release 资产与校验清单；`release:npm:publish --dry-run` 显示三个包待发布 |
 | 真实 Minecraft 1.21.4 实机验证（P0/P1/P2） | 通过：P0 `mode:"ticks"` 7 帧 `worldTick` 117→123 对齐、触发/慢放 5 TPS 恢复/冲突 409/触发失败自动解冻/手动接管拒绝/旧 live 与 MCP 层；P1 `mode:"frames"` 720p 截图读回 138/138 帧（帧尾 4.71ms、55.2 FPS）与 PBO 148/148 帧（1.48ms、59.1 FPS）无丢帧无回退，1080p PBO 79/79 帧（3.62ms）、截图 88/88 帧（9.30ms）、PNG 1× 24/24 帧（2.46ms），冻结场景 v1/v2 仅 ≤1/255 舍入微差，clean HUD、PNG/JPG/scale、错误恢复与 MCP 层；P2 算法探针 6/6（正常 PASS、A-B-A 闪烁、品红/黑缺失纹理、黑帧+flash、静止 INCONCLUSIVE、不完整 INCONCLUSIVE），实机 12/12（动态 PASS、冻结静止 INCONCLUSIVE、基线对比 PASS/FAIL/尺寸不一致 INCONCLUSIVE、越界拒绝、`compare.json`、MCP `compare_captures` 与 `analysis`）。验收脚本与原始结果在 `temp/tick-spike/`（本地证据，未提交） |
-| 真实 npm 发布后的 `npx -y modcrafting@latest` | **待发布后复验**（`v0.7.0` tag 触发的 release 工作流完成 npm 发布后按 `v0.6.1` 方式复验，并在后续 `docs(release)` 提交中记录） |
+| 真实 npm 发布后的 `npx -y modcrafting@latest` | 通过（`v0.7.0` tag 触发的 release 工作流发布三包；registry 核对 `modcrafting` / `modcrafting-mcp` / `modcrafting-skills` 的 `0.7.0` 均存在且 `latest=0.7.0`；`npm pack` 三包并本地 `npm install modcrafting@0.7.0` 后 bin `--version` 输出 `0.7.0`，MCP 包内 `bundle.json` 版本 `0.7.0`、skills 包 8 文件；发布工作流 attempt 2 复核三包均为 already published。本机 `npx -y modcrafting@0.7.0` 直接调用受本机 npm/npx 配置限制未跑通，改用本地安装 bin 验证） |
 | 真实宿主（Qoder 等）登录会话 Chat 端到端 | **未执行**（本版本未改动宿主聊天链路；自动测试与 MCP Smoke 通过） |
 
 ## v0.6.1 候选
