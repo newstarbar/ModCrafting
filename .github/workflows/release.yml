@@ -77,7 +77,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Release publishing failed (exit $LASTEXITCODE)" }
       - name: Build npm tarballs
         run: pnpm run release:npm
-      - name: Publish npm packages (skipped without NPM_TOKEN)
+      - name: Publish npm packages (when NPM_TOKEN is configured)
         if: ${{ env.NPM_TOKEN != '' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
