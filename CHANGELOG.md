@@ -4,6 +4,28 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.7.0] - 2026-12-22
+
+游戏效果取证升级：`capture_sequence` 新增按 tick 单步抓帧（`mode:"ticks"`）与实时全帧录制（`mode:"frames"`），并在录制结果上提供自动视觉筛查（`analysis`）与基线回归对比（`capture-compare`）。
+
+### 新增
+
+- **按 tick 单步抓帧（`mode:"ticks"`）** — `mc_observe` 的 `capture_sequence` 新增 `mode:"ticks"`：在会话测试世界中 `/tick freeze` 并等待客户端与服务端时间同步后逐帧 `/tick step 1t`，每帧在 `GameRenderer.render` 末尾抓取并记录 `worldTick`/`tickOffset`/`step`/`renderFrame`/`tickDelta`；支持 `preRoll`（0–3）、`triggerCommands`（≤8 条，拒绝管理命令与 `tick` 命令）、`tickRate` 1–20 慢放模式、最多 120 帧；PNG 编码与写盘移出渲染线程；异常、手动接管或触发失败时自动解冻/恢复 tick rate，目录写入 `capture.json` 并生成 4 列接触表。旧 `mode:"live"` 间隔抽帧保留兼容。
+- **实时全帧录制（`mode:"frames"`）** — 录制窗口（`durationMs` 200–15000、`maxFrames` 60–1800）内抓取每个渲染帧（默认 `scale:0.5`、`format:"jpg"`，支持 `png` 与 `1/0.25` 缩放）：默认双 PBO（pixel-pack-buffer）延迟一帧读回，创建/读回异常自动回退 `ScreenshotRecorder`；有界异步编码队列（队列满丢帧记入 `droppedFrames`/`gaps`，不阻塞渲染线程；2GB 磁盘配额）；返回 `capture`（renderFrames/capturedFrames/droppedFrames/gaps/avgFps/renderMs/queueHighWater/readback 等）、`metrics`（diffSeries/diffPrev2Series/changedRatioSeries/brightnessSeries/duplicateFrames/maxDiffFrame/keyFrames）并落盘 `frames.json`、`metrics.json`、`capture.json`、关键帧与接触表。
+- **自动视觉筛查（`analysis`）** — 基于帧序列指标输出 `scope:"visual_screen"` 的 PASS/FAIL/INCONCLUSIVE：检测疑似缺失纹理（品红/黑棋盘像素）、黑帧、A-B-A 单帧闪烁、单帧亮度突变；丢帧/缺口/截断或画面全程静止（需存在超过通道阈值的变化像素）为 INCONCLUSIVE。`verdict` 仅为视觉筛查结果，不等同于玩法验收 PASS。
+- **基线回归对比（`mc_observe compare_captures` / `POST /v1/capture-compare`）** — 对 `modcrafting-shots/seq-*` 下两个序列目录逐帧对齐比较（`baselineDirectory`/`candidateDirectory`/`tolerance` 0–64，默认 2.0），返回 PASS/FAIL/INCONCLUSIVE、maxDiffFrame/maxDiffValue/worstFrames/diffSeries，并在候选目录写入 `compare.json`；仅允许 `modcrafting-shots` 下的 `seq-*` 目录（拒绝路径越界）。
+- **工作台序列播放与筛查展示** — 测试工坊新增“实时全帧录制”模式（时长/帧上限/缩放/格式/读回/触发命令）与视觉筛查 verdict 展示；报告画廊序列查看器新增播放/暂停、0.25× 慢放、逐帧/关键帧跳转、关键帧星标、帧间差/亮度显示、`metrics.json` 视觉筛查结果展示。
+
+### 变更
+
+- **`capture_sequence` 接口扩展** — `mc_observe` 与浏览器动作 schema 新增 `mode`（`live`/`ticks`/`frames`）、`preRoll`、`triggerCommands`、`tickRate`、`durationMs`、`maxFrames`、`scale`、`format`、`readback`；`frames` 上限按模式区分（ticks 120、live 24）。ticks/frames 模式要求测试世界、AI 控制且无进行中的游戏测试；`live` 保持原行为。
+- **Observer 运行时** — 新增 `GameRenderer.render` 末尾 Mixin 与帧时钟；`CaptureGuard` 统一截图与序列互斥（单帧截图保留 500ms 冷却，序列抓帧不受该冷却限制）；`ObservationTrace.cursors()` 提供 `traceCursors` 时间轴切片。
+- **技能与文档** — `fabric-game-validation`/`modcrafting-plan` 技能（Fabric 与 Claude 副本）补充 `mode:"ticks"`/`mode:"frames"` 与 `compare_captures` 用法；`docs/architecture.md`、`docs/browser-view.md` 同步说明。
+
+### 修复
+
+- 本版本以新增能力为主，未单独记录既有版本缺陷修复条目。
+
 ## [0.6.1] - 2026-12-21
 
 安装器新增 Claude Desktop 宿主支持：Claude Desktop 的 MCP 配置改由安装器写入与记账，工作台即可对它提供“更新到最新版”和一键更新。

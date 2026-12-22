@@ -15,7 +15,7 @@
 固定版本更稳（推荐写进脚本）：
 
 ```
-npx -y modcrafting@0.6.1 install --auto --json
+npx -y modcrafting@0.7.0 install --auto --json
 ```
 
 npm 不可用时可换备用入口：`npx -y github:newstarbar/ModCrafting#release install --auto --json`（参数相同）。
@@ -24,7 +24,7 @@ npm 不可用时可换备用入口：`npx -y github:newstarbar/ModCrafting#relea
 
 Node 的 `fetch` 不读取 `HTTPS_PROXY`，公司代理下联网安装会失败。改用离线包：
 
-> 我下载了 `ModCrafting-Offline-v0.6.1.zip`，请解压到任意目录，然后运行
+> 我下载了 `ModCrafting-Offline-v0.7.0.zip`，请解压到任意目录，然后运行
 > `node <解压目录>/cli/bin/modcrafting.mjs install --bundle-dir <解压目录>/bundle --auto --json`，
 > 最后按提示重启宿主。
 
