@@ -18,7 +18,7 @@
 | 产品与多宿主分发 | `bundle:stage` 指纹与候选一致（35 文件，core bundle `65e7f01f…`）；`release:npm`（0.8.0 三个包）、`release:offline`（64 文件，6738780 字节）、`release:package --tag v0.8.0` 通过，生成 9 个 Release 资产与校验清单；`release:npm:publish --dry-run` 显示三个包待发布 |
 | 真实 Minecraft 1.21.4 实机验证（witness 机位） | 通过（epic-intro 工程，自带电影镜头系统，1600×900 档案，`temp/epic-097/witness*`）：`first_join` 场景 `main` 525 / `follow` 532 / `topdown` 536 帧、`w3` 场景 `follow` 341 / `topdown` 349 / `main` 357 帧、`w2` 场景 `follow` 205 / `topdown` 207 帧、静止场景（`epicintro info`）`main` 85 / `follow` 86 / `topdown` 89 帧均为 PBO 读回、零丢帧、`analysis` PASS；`capture.json`、`frames.json.request` 与返回结果记录 `view`；高分辨率（scale 1、PNG）`rejoin` 场景 3 次录制因丢帧（`wv-rejoin-follow-hi` 98/148 丢 50、`wv-rejoin-topdown-hi` 107/149 丢 42、`w3-rejoin-topdown-hi` 87/131 丢 44）`analysis` 为 INCONCLUSIVE（帧序列不完整，非机位失败） |
 | 工作台浏览器自动重开 | 自动测试覆盖（`harness-workbench-live`、`harness-workbench-viewer`）：实时重开链接含 Token / 会话 / 当前视图、冷却、已结束会话不触发、`builtin` 模式不触发、`MODCRAFTING_WORKBENCH_AUTO_REOPEN=0` 关闭；standby 无页签重连才自动打开、有页签重连跳过、opt-out 关闭。真实宿主登录会话中人工观察浏览器弹窗 **未执行** |
-| 真实 npm 发布后的 `npx -y modcrafting@latest` | **待发布后复验**（`v0.8.0` tag 触发的 release 工作流完成 npm 发布后按 `v0.7.0` 方式复验，并在后续 `docs(release)` 提交中记录） |
+| 真实 npm 发布后的 `npx -y modcrafting@latest` | 通过（`v0.8.0` tag 触发的 release 工作流 run `51327078776` 发布三包；registry 核对 `modcrafting` / `modcrafting-mcp` / `modcrafting-skills` 的 `0.8.0` 均存在且 `latest=0.8.0`；`npm pack` 三包并本地 `npm install modcrafting@0.8.0` 后 bin `--version` 输出 `0.8.0`，MCP 包内 `bundle.json` 版本 `0.8.0`、skills 包 8 文件；`publish-npm --dry-run` 复核三包均为 already published。未直接运行 `npx -y modcrafting@0.8.0`，改用本地安装 bin 验证） |
 | 真实宿主（Qoder 等）登录会话 Chat 端到端 | **未执行**（本版本未改动宿主聊天链路；自动测试与 MCP Smoke 通过） |
 
 ## v0.7.0 候选
