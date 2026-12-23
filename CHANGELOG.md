@@ -4,6 +4,26 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [0.8.0] - 2026-12-23
+
+观察与协作体验升级：`capture_sequence` 的 `mode:"frames"` 新增 Observer 层 witness 机位（`view:"follow"|"topdown"`），工作台浏览器在页签关闭或宿主进程退出后会自动重开。
+
+### 新增
+
+- **witness 机位（`capture_sequence` `view:"follow"|"topdown"`）** — `mode:"frames"` 新增 `view` 参数（默认 `"main"`）：录制窗口内由 Observer 在每帧渲染时把主相机临时切到独立机位——`follow` 为角色斜后上方 3/4 跟拍（落在方块内会自动抬高避让，FOV 60°），`topdown` 为角色正上方 22 格垂直俯视（朝向随角色、FOV 75°）；`Camera.update` 与 `GameRenderer.getFov`/`renderHand` 以更高 Mixin 优先级接管，即使模组自己驱动电影镜头/视野也会被覆盖，且不渲染第一人称手部。录制结束（含异常路径）自动恢复原相机；地形/实体/粒子/模组 HUD 走同一渲染管线，`metrics`、`analysis`、接触表与 `main` 完全一致；`capture.json`、`frames.json.request` 与返回结果记录 `view`，非法值返回 `BAD_REQUEST`。
+- **工作台浏览器自动重开（实时后端）** — 最后一个工作台页签断开后，若 90 秒宽限窗口内没有页签重连（刷新与普通断线都落在窗口内），后端会用同一链接（含 Token、会话、后端标识与当前视图）自动再打开一次系统浏览器；约 2 分钟冷却防止连发，已结束的会话不触发。`--workbench=builtin|link` 模式不会拉起系统浏览器；`MODCRAFTING_WORKBENCH_AUTO_REOPEN=0` 可整体关闭。
+- **离线回看自动打开** — 宿主 MCP 进程退出、standby 离线回看进程接管端口后，若约 8 秒内没有任何页签重连（浏览器多半随会话一起关了），回看进程会自动用原链接打开一次系统浏览器进入只读回看；有页签重连则跳过。
+
+### 变更
+
+- **`capture_sequence` 请求体新增 `view`** — `mc_observe` 工具 schema、浏览器动作 schema 与 Observer `/v1/capture-sequence` 新增 `view: "main" | "follow" | "topdown"`（默认 `main`）；`main` 行为与之前一致。
+- **会话测试档案 options.txt** — 写入 `inactivityFpsLimit:minimized`，1.21.2+ 默认的 "Reduce FPS when=AFK" 在 60 秒无输入后把帧率降到 30 FPS，会拖慢无人值守的全帧录制；改为仅最小化时限帧。
+- **技能与文档** — `fabric-game-validation` 技能（Fabric 与 Claude 副本）补充 witness 机位用法；`docs/architecture.md`、`docs/browser-view.md` 同步说明 witness 机位与自动重开行为。
+
+### 修复
+
+- **无人值守全帧录制在 1.21.2+ 被 AFK 限帧** — 1.21.2+ 默认 `inactivityFpsLimit=afk` 在 60 秒无输入后把渲染帧率降到 30 FPS，导致长时 `mode:"frames"` 录制中段掉帧；会话测试档案现在写入 `inactivityFpsLimit:minimized`。
+
 ## [0.7.0] - 2026-12-22
 
 游戏效果取证升级：`capture_sequence` 新增按 tick 单步抓帧（`mode:"ticks"`）与实时全帧录制（`mode:"frames"`），并在录制结果上提供自动视觉筛查（`analysis`）与基线回归对比（`capture-compare`）。

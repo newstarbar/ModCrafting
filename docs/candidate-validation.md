@@ -2,6 +2,25 @@
 
 本清单区分源码构建、插件接口、浏览器、Minecraft 实机与真实宿主聊天证据。每次正式交付均须如实标注已运行项与未验收项。
 
+## v0.8.0 候选
+
+`release` 工作区（基线 `v0.7.0` / `0970336`，含 `adb2c20` witness 机位与工作台浏览器自动重开、版本提交），产品版本 `0.8.0`。`capture_sequence` `mode:"frames"` 新增 `view`（`main`/`follow`/`topdown`）witness 机位；工作台实时后端在最后页签断开 90 秒后自动重开浏览器，standby 离线回看接管 8 秒内无页签重连则自动打开一次；会话档案 options.txt 写入 `inactivityFpsLimit:minimized`。
+
+| 项目 | 结果 |
+|---|---|
+| Core / Widget / View 类型检查 | 通过（`pnpm run typecheck`） |
+| 插件回归 | 通过 623/623（`pnpm test`；首次运行 1 例 reload 门控时序竞态失败，重跑通过） |
+| CLI 安装器回归 | 263 项：262 通过、1 跳过（`pnpm run cli:test`） |
+| 宿主矩阵与 Agent Pack 测试 | 通过 40/40（`pnpm run hosts:test`） |
+| 插件结构校验 / MCP Smoke / 离线 Bench | `plugin:validate`、`plugin:smoke`（`plan: PASS`，默认 16 / 全部 22 工具）、`bench:fabric`（fixture 21/21 匹配）通过 |
+| 宿主矩阵 / Claude 副本 / npm 打包检查 | `hosts:check`、`claude:check`、`cli:pack:check`（47 文件，456829 字节）通过 |
+| Observer 编译与完整候选构建 | JDK 21 `candidate:build` 通过（Observer V2 `2.0.0`、Builder `0.1.0`，core bundle `65e7f01f…`，候选 `temp/candidate-artifacts/run-nbjYRW`） |
+| 产品与多宿主分发 | `bundle:stage` 指纹与候选一致（35 文件，core bundle `65e7f01f…`）；`release:npm`（0.8.0 三个包）、`release:offline`（64 文件，6738780 字节）、`release:package --tag v0.8.0` 通过，生成 9 个 Release 资产与校验清单；`release:npm:publish --dry-run` 显示三个包待发布 |
+| 真实 Minecraft 1.21.4 实机验证（witness 机位） | 通过（epic-intro 工程，自带电影镜头系统，1600×900 档案，`temp/epic-097/witness*`）：`first_join` 场景 `main` 525 / `follow` 532 / `topdown` 536 帧、`w3` 场景 `follow` 341 / `topdown` 349 / `main` 357 帧、`w2` 场景 `follow` 205 / `topdown` 207 帧、静止场景（`epicintro info`）`main` 85 / `follow` 86 / `topdown` 89 帧均为 PBO 读回、零丢帧、`analysis` PASS；`capture.json`、`frames.json.request` 与返回结果记录 `view`；高分辨率（scale 1、PNG）`rejoin` 场景 3 次录制因丢帧（`wv-rejoin-follow-hi` 98/148 丢 50、`wv-rejoin-topdown-hi` 107/149 丢 42、`w3-rejoin-topdown-hi` 87/131 丢 44）`analysis` 为 INCONCLUSIVE（帧序列不完整，非机位失败） |
+| 工作台浏览器自动重开 | 自动测试覆盖（`harness-workbench-live`、`harness-workbench-viewer`）：实时重开链接含 Token / 会话 / 当前视图、冷却、已结束会话不触发、`builtin` 模式不触发、`MODCRAFTING_WORKBENCH_AUTO_REOPEN=0` 关闭；standby 无页签重连才自动打开、有页签重连跳过、opt-out 关闭。真实宿主登录会话中人工观察浏览器弹窗 **未执行** |
+| 真实 npm 发布后的 `npx -y modcrafting@latest` | **待发布后复验**（`v0.8.0` tag 触发的 release 工作流完成 npm 发布后按 `v0.7.0` 方式复验，并在后续 `docs(release)` 提交中记录） |
+| 真实宿主（Qoder 等）登录会话 Chat 端到端 | **未执行**（本版本未改动宿主聊天链路；自动测试与 MCP Smoke 通过） |
+
 ## v0.7.0 候选
 
 `release` 工作区（基线 `94dfe9b`，含 `02e910f` P0、`df7afe6` P1、`a90c1e8` P2 与版本提交），产品版本 `0.7.0`。`capture_sequence` 新增按 tick 单步抓帧（`mode:"ticks"`）、实时全帧录制（`mode:"frames"`）、自动视觉筛查（`analysis`）与基线回归对比（`compare_captures`），并同步工作台、技能与文档。
