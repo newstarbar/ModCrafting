@@ -1253,7 +1253,7 @@ export class FabricRuntime {
     const query = options?.hideObserverHud ? '?clean=1' : ''
     return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', `/v1/screenshot${query}`)
   }
-  async captureSequence(options: { mode?: 'live' | 'ticks' | 'frames'; frames?: number; intervalMs?: number; preRoll?: number; triggerCommands?: string[]; tickRate?: number; durationMs?: number; maxFrames?: number; scale?: number; format?: 'jpg' | 'png'; readback?: 'auto' | 'screenshot' | 'pbo'; hideObserverHud?: boolean; label?: string } = {}, id?: string, requestedSessionId?: string) {
+  async captureSequence(options: { mode?: 'live' | 'ticks' | 'frames'; frames?: number; intervalMs?: number; preRoll?: number; triggerCommands?: string[]; tickRate?: number; durationMs?: number; maxFrames?: number; scale?: number; format?: 'jpg' | 'png'; readback?: 'auto' | 'screenshot' | 'pbo'; view?: 'main' | 'follow' | 'topdown'; hideObserverHud?: boolean; label?: string } = {}, id?: string, requestedSessionId?: string) {
     const sessionId = this.sessionId(requestedSessionId)
     const current = this.instance(id, sessionId)
     const mode = options.mode === 'ticks' || options.mode === 'frames' ? options.mode : 'live'
@@ -1298,6 +1298,7 @@ export class FabricRuntime {
       const scale = typeof options.scale === 'number' && Number.isFinite(options.scale) ? Math.max(0.25, Math.min(1, options.scale)) : 0.5
       const format = options.format === 'png' ? 'png' : 'jpg'
       const readback = options.readback === 'screenshot' || options.readback === 'pbo' ? options.readback : 'auto'
+      const view = options.view === 'follow' || options.view === 'topdown' ? options.view : 'main'
       return this.translateControlRefusal(current, await bridgeRequest(
         discovery,
         'POST',
@@ -1309,6 +1310,7 @@ export class FabricRuntime {
           scale,
           format,
           readback,
+          view,
           hideObserverHud: options.hideObserverHud !== false,
           ...(triggerCommands.length > 0 ? { triggerCommands } : {}),
           ...(options.label ? { label: options.label } : {})
@@ -2060,6 +2062,9 @@ export class FabricRuntime {
       overrideWidth: String(profile.window.width), overrideHeight: String(profile.window.height),
       renderDistance: String(profile.renderDistance), maxFps: String(profile.maxFps),
       soundCategory_master: String(profile.volumePercent / 100), pauseOnLostFocus: 'false',
+      // 1.21.2+ drops to 30 FPS after 60 s without input when Reduce FPS when=AFK (the default),
+      // which throttles unattended full-frame recordings; only reduce FPS when minimized instead.
+      inactivityFpsLimit: 'minimized',
       // The test world is driven by the AI; vanilla's movement tutorial toast
       // ("use W A S D to move") never completes without human input and only
       // covers the corner of every screen and capture.

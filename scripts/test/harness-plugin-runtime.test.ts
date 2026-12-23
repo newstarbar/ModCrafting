@@ -317,7 +317,7 @@ test('Session profile snapshots apply to a copied save without changing its sour
   const owner = JSON.parse(await readFile(path.join(world, '.modcrafting-owner.json'), 'utf8'))
   assert.equal(owner.sessionId, session.sessionId); assert.equal(owner.copiedFrom, source)
   const optionsPath = path.join(launched.gameDirectory, 'options.txt'), before = await readFile(optionsPath, 'utf8')
-  for (const setting of ['lang:en_us', 'overrideWidth:1600', 'overrideHeight:900', 'renderDistance:12', 'maxFps:120', 'soundCategory_master:0.8', 'narrator:0']) assert.ok(before.includes(setting), setting)
+  for (const setting of ['lang:en_us', 'overrideWidth:1600', 'overrideHeight:900', 'renderDistance:12', 'maxFps:120', 'soundCategory_master:0.8', 'narrator:0', 'inactivityFpsLimit:minimized']) assert.ok(before.includes(setting), setting)
 
   const changed = { ...profile, language: 'zh_cn' as const }
   f.runtime.setTestProfile(session.sessionId, changed, { projectPath: f.project })
@@ -419,7 +419,7 @@ test('Full-frame recording sends capture window parameters and is refused during
   assert.equal(frames.ok, true)
   const request = bridge.requests.find((row) => row.api === '/v1/capture-sequence' && row.body.mode === 'frames')
   assert.ok(request)
-  assert.deepEqual(request.body, { mode: 'frames', durationMs: 2500, maxFrames: 400, scale: 0.25, format: 'png', readback: 'pbo', hideObserverHud: false, triggerCommands: ['/say frames'], label: 'all' })
+  assert.deepEqual(request.body, { mode: 'frames', durationMs: 2500, maxFrames: 400, scale: 0.25, format: 'png', readback: 'pbo', view: 'main', hideObserverHud: false, triggerCommands: ['/say frames'], label: 'all' })
 
   const clamped = await f.runtime.captureSequence({ mode: 'frames', durationMs: 5, maxFrames: 99999, scale: 9, format: 'bmp' as never, readback: 'weird' as never }, launched.instanceId, launched.sessionId)
   assert.equal(clamped.ok, true)
@@ -429,6 +429,13 @@ test('Full-frame recording sends capture window parameters and is refused during
   assert.equal(last.body.scale, 1)
   assert.equal(last.body.format, 'jpg')
   assert.equal(last.body.readback, 'auto')
+  assert.equal(last.body.view, 'main')
+
+  const witness = await f.runtime.captureSequence({ mode: 'frames', durationMs: 900, maxFrames: 120, view: 'follow', label: 'witness' }, launched.instanceId, launched.sessionId)
+  assert.equal(witness.ok, true)
+  const witnessRequest = bridge.requests.filter((row) => row.api === '/v1/capture-sequence' && row.body.mode === 'frames').at(-1)!
+  assert.equal(witnessRequest.body.view, 'follow')
+  assert.equal(witnessRequest.body.label, 'witness')
 
   const slow: GameTestSpec = { version: 2, id: 'frames-running', featureType: 'new_item', subject: {}, setup: [], actions: [{ type: 'wait', ms: 300 }], assertions: [{ type: 'inventory_contains', itemId: 'minecraft:stone' }], cleanup: [] }
   const job = f.runtime.startTest(slow, launched.instanceId, launched.sessionId)

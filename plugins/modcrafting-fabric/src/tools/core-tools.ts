@@ -673,7 +673,7 @@ export function registerCoreTools(ctx: ToolContext): void {
   // 13. mc_observe
   registerTool('mc_observe', {
     ...metaFor('mc_observe'),
-    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, clean `screenshot` (optional `hideObserverHud` & `inline`), multi-frame sequence `capture_sequence`, `entity_query`, GUI `widgets`, or `entity_nbt`. `capture_sequence` supports `mode: "ticks"` (`/tick freeze` + one `/tick step 1t` per frame, frames tagged by `worldTick`/`tickOffset`; `frames` up to 120; optional `preRoll`, `triggerCommands`, `tickRate` 1–20 slow mode), `mode: "frames"` (real-time every-render-frame recording for `durationMs` 200–15000 with `maxFrames` 60–1800, `scale` 0.25–1, `format` jpg/png, `readback` auto/screenshot/pbo; returns capture stats, `metrics`, `analysis` visual-screening verdict, `keyFrames` and writes frames.json/metrics.json/capture.json), `compare_captures` (baseline regression compare between two seq-* directories under modcrafting-shots, optional `tolerance`), and legacy `mode: "live"` (N frames spaced by `intervalMs`). `analysis.verdict` is a visual-screening result only, not gameplay acceptance.',
+    description: 'Observe the running session Minecraft client via Observer V2: structured world/player/block/trace `snapshot`, clean `screenshot` (optional `hideObserverHud` & `inline`), multi-frame sequence `capture_sequence`, `entity_query`, GUI `widgets`, or `entity_nbt`. `capture_sequence` supports `mode: "ticks"` (`/tick freeze` + one `/tick step 1t` per frame, frames tagged by `worldTick`/`tickOffset`; `frames` up to 120; optional `preRoll`, `triggerCommands`, `tickRate` 1–20 slow mode), `mode: "frames"` (real-time every-render-frame recording for `durationMs` 200–15000 with `maxFrames` 60–1800, `scale` 0.25–1, `format` jpg/png, `readback` auto/screenshot/pbo; returns capture stats, `metrics`, `analysis` visual-screening verdict, `keyFrames` and writes frames.json/metrics.json/capture.json), `view` `main`/`follow`/`topdown` on `mode: "frames"` records the same frames through an Observer witness camera (3/4 follow rig behind the player or a straight-down overview; the normal/cinematic camera is restored when the capture ends), `compare_captures` (baseline regression compare between two seq-* directories under modcrafting-shots, optional `tolerance`), and legacy `mode: "live"` (N frames spaced by `intervalMs`). `analysis.verdict` is a visual-screening result only, not gameplay acceptance.',
     inputSchema: z.object({
       action: z.enum(['snapshot', 'screenshot', 'capture_sequence', 'compare_captures', 'entity_query', 'widgets', 'entity_nbt']),
       sessionId: z.string().uuid(),
@@ -691,6 +691,7 @@ export function registerCoreTools(ctx: ToolContext): void {
       scale: z.number().min(0.25).max(1).optional(),
       format: z.enum(['jpg', 'png']).optional(),
       readback: z.enum(['auto', 'screenshot', 'pbo']).optional(),
+      view: z.enum(['main', 'follow', 'topdown']).optional(),
       baselineDirectory: z.string().min(1).max(400).optional(),
       candidateDirectory: z.string().min(1).max(400).optional(),
       tolerance: z.number().min(0).max(64).optional(),
@@ -746,6 +747,7 @@ export function registerCoreTools(ctx: ToolContext): void {
           scale: request.scale,
           format: request.format,
           readback: request.readback,
+          view: request.view,
           hideObserverHud: request.hideObserverHud,
           label: request.label
         }, request.instanceId, request.sessionId)

@@ -27,6 +27,7 @@ import { visualAssets } from '../../../packages/modcrafting-core/src/visual-asse
 import { discoveryReaderFor } from './registry-reader.ts'
 import { ProjectWatcher } from './project-watcher.ts'
 import { createPluginUpdateService, type PluginUpdateController } from './plugin-update-service.ts'
+import { launchBrowser, openWorkbench } from './workbench.ts'
 import { DEFAULT_TEST_PROFILE, gameTestTemplate, gameTestSpecSchema, testProfileSchema, type GameFeatureType } from '../../../packages/modcrafting-core/src/domain.ts'
 
 const projectPath = z.string().min(1), instanceId = z.string().min(1)
@@ -89,7 +90,7 @@ const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('runtime'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('snapshot'), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('screenshot'), instanceId: instanceId.optional(), hideObserverHud: z.boolean().optional() }).strict(),
-  z.object({ operation: z.literal('capture_sequence'), instanceId: instanceId.optional(), mode: z.enum(['live', 'ticks', 'frames']).optional(), frames: z.number().int().min(2).max(120).optional(), intervalMs: z.number().int().min(120).max(3000).optional(), preRoll: z.number().int().min(0).max(3).optional(), triggerCommands: z.array(z.string().min(1).max(500)).max(8).optional(), tickRate: z.number().min(1).max(20).optional(), durationMs: z.number().int().min(200).max(15000).optional(), maxFrames: z.number().int().min(60).max(1800).optional(), scale: z.number().min(0.25).max(1).optional(), format: z.enum(['jpg', 'png']).optional(), readback: z.enum(['auto', 'screenshot', 'pbo']).optional(), hideObserverHud: z.boolean().optional(), label: z.string().max(32).optional() }).strict(),
+  z.object({ operation: z.literal('capture_sequence'), instanceId: instanceId.optional(), mode: z.enum(['live', 'ticks', 'frames']).optional(), frames: z.number().int().min(2).max(120).optional(), intervalMs: z.number().int().min(120).max(3000).optional(), preRoll: z.number().int().min(0).max(3).optional(), triggerCommands: z.array(z.string().min(1).max(500)).max(8).optional(), tickRate: z.number().min(1).max(20).optional(), durationMs: z.number().int().min(200).max(15000).optional(), maxFrames: z.number().int().min(60).max(1800).optional(), scale: z.number().min(0.25).max(1).optional(), format: z.enum(['jpg', 'png']).optional(), readback: z.enum(['auto', 'screenshot', 'pbo']).optional(), view: z.enum(['main', 'follow', 'topdown']).optional(), hideObserverHud: z.boolean().optional(), label: z.string().max(32).optional() }).strict(),
   z.object({ operation: z.literal('test'), instanceId: instanceId.optional(), spec: gameTestSpecSchema, mode: z.enum(['auto', 'live', 'headless']).optional(), projectPath: projectPath.optional() }).strict(),
   z.object({ operation: z.literal('takeover'), action: z.enum(['status', 'take', 'release']), instanceId: instanceId.optional() }).strict(),
   z.object({ operation: z.literal('gui-texture'), request: guiTextureRequestSchema }).strict(),
@@ -170,6 +171,8 @@ export interface BrowserViewHandle {
   close: () => Promise<void>
   /** Resolves after the HTTP server has been closed (including viewer idle shutdown). */
   closed: Promise<void>
+  /** Test hook: resolves after any pending auto-reopen launch attempt settles. */
+  autoReopenForTesting?: () => Promise<Record<string, unknown>>
 }
 
 /**
@@ -433,7 +436,7 @@ export async function startBrowserView(
   runtime: FabricRuntime,
   assets: BrowserAssets,
   port = 0,
-  options: { embed?: boolean; bootstrapSession?: boolean; cwd?: string; preferredPorts?: number[]; viewer?: boolean; exactPort?: boolean; viewerIdleMs?: number; updates?: PluginUpdateController } = {}
+  options: { embed?: boolean; bootstrapSession?: boolean; cwd?: string; preferredPorts?: number[]; viewer?: boolean; exactPort?: boolean; viewerIdleMs?: number; updates?: PluginUpdateController; workbenchMode?: 'system' | 'builtin' | 'link'; autoReopenGraceMs?: number; autoReopenCooldownMs?: number; openBrowser?: (url: string) => Promise<void> } = {}
 ): Promise<BrowserViewHandle> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('INVALID_BROWSER_PORT')
   const viewer = options.viewer === true
@@ -447,6 +450,54 @@ export async function startBrowserView(
   const discovery = () => discoveryReaderFor(runtime.paths.dataRoot)
   const sseClients = new Set<SseClient>()
   let sseSeq = 0
+
+  /**
+   * Auto-reopen the browser when the user closes the workbench tab.
+   *
+   * The workbench URL is normally opened only when the agent calls mod_workbench.
+   * If the user closes the browser tab (or the OS browser exits), nothing brings
+   * it back even though this server keeps running. Watch the session's last SSE
+   * client: after a grace period without any tab reconnecting (refreshes and
+   * flaky connections land well inside it), open the system browser again.
+   * Disabled by MODCRAFTING_WORKBENCH_AUTO_REOPEN=0.
+   */
+  const autoReopenEnabled = !viewer && process.env.MODCRAFTING_WORKBENCH_AUTO_REOPEN !== '0'
+  // `builtin`/`link` hosts present URLs themselves; silently launching a system
+  // browser would break that contract, so auto-reopen only applies to `system`.
+  const autoReopenAllowed = (options.workbenchMode ?? 'system') === 'system'
+  const autoReopenGraceMs = Math.max(0, options.autoReopenGraceMs ?? 90_000)
+  const autoReopenCooldownMs = Math.max(0, options.autoReopenCooldownMs ?? 120_000)
+  const autoReopenOpen = options.openBrowser ?? launchBrowser
+  let autoReopenTimer: ReturnType<typeof setTimeout> | undefined
+  let lastAutoReopenAt = 0
+  const cancelAutoReopen = () => {
+    if (autoReopenTimer) { clearTimeout(autoReopenTimer); autoReopenTimer = undefined }
+  }
+
+  let lastAutoReopen: Promise<Record<string, unknown>> | undefined
+  const scheduleAutoReopen = (sessionId: string) => {
+    if (!autoReopenEnabled || !autoReopenAllowed) return
+    cancelAutoReopen()
+    autoReopenTimer = setTimeout(() => {
+      autoReopenTimer = undefined
+      if (sseClients.size > 0) return
+      try {
+        const session = runtime.readSession(sessionId)
+        if (!session || session.status === 'ended') return
+        if (Date.now() - lastAutoReopenAt < autoReopenCooldownMs) return
+        lastAutoReopenAt = Date.now()
+        // Reuse the mod_workbench URL pipeline (token hash + session/view params).
+        lastAutoReopen = openWorkbench(`${origin}/#token=${token}`, {
+          sessionId,
+          backendId: runtime.backendId,
+          forceOpen: true,
+          ...(session.currentModule ? { view: session.currentModule } : {})
+        }, autoReopenOpen) as Promise<Record<string, unknown>>
+        lastAutoReopen.catch(() => { /* best-effort: the agent can still re-open via mod_workbench */ })
+      } catch { /* session vanished; nothing to reopen */ }
+    }, autoReopenGraceMs)
+    autoReopenTimer.unref?.()
+  }
 
   const sendSse = (client: SseClient, eventType: string, data: unknown) => {
     try {
@@ -716,9 +767,14 @@ export async function startBrowserView(
         })
         const client: SseClient = { id: randomUUID(), sessionId, response }
         sseClients.add(client)
+        cancelAutoReopen()
         sendSse(client, 'connected', { ok: true, backendId: runtime.backendId, sessionId, at: new Date().toISOString(), ...(viewer ? { viewer: true } : {}) })
-        request.on('close', () => { sseClients.delete(client) })
-        response.on('error', () => { sseClients.delete(client) })
+        const dropClient = () => {
+          sseClients.delete(client)
+          if (!viewer && sseClients.size === 0) scheduleAutoReopen(sessionId)
+        }
+        request.on('close', dropClient)
+        response.on('error', dropClient)
         return
       }
 
@@ -1132,6 +1188,7 @@ export async function startBrowserView(
             scale: action.scale,
             format: action.format,
             readback: action.readback,
+            view: action.view,
             hideObserverHud: action.hideObserverHud,
             label: action.label
           }, action.instanceId, sessionId)
@@ -1378,6 +1435,7 @@ export async function startBrowserView(
   const close = () => closing ??= new Promise<void>((resolve, reject) => {
     clearInterval(keepalive)
     if (idleTimer) clearInterval(idleTimer)
+    cancelAutoReopen()
     updates.dispose()
     unsubscribeRuntime()
     watcher.close()
@@ -1412,6 +1470,11 @@ export async function startBrowserView(
       return broadcastSession(sessionId, 'navigate', { view, ...(targetProjectPath ? { projectPath: targetProjectPath } : {}), at: new Date().toISOString() })
     },
     close,
-    closed
+    closed,
+    autoReopenForTesting: async () => {
+      while (autoReopenTimer) await new Promise<void>((resolve) => setTimeout(resolve, 10))
+      await (lastAutoReopen ?? Promise.resolve())
+      return lastAutoReopen ?? {}
+    }
   }
 }

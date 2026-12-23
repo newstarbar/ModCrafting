@@ -168,6 +168,107 @@ test('openWorkbench accepts empty dir, non-existent dir, and modpack root, and r
   assert.equal(launches, 1, 'must reuse active browser tab instead of spawning a duplicate')
 })
 
+/** Aborting the fetch races the server's socket close; poll until the tab is really gone. */
+async function waitDisconnected(view: { hasActiveClient: (sessionId?: string) => boolean }, sessionId: string): Promise<void> {
+  const deadline = Date.now() + 3000
+  while (view.hasActiveClient(sessionId) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  assert.equal(view.hasActiveClient(sessionId), false, 'SSE tab disconnected on the server side')
+}
+
+test('live server auto-reopens the browser after the last workbench tab disconnects', async (t) => {
+  const root = await makeTemp()
+  const project = path.join(root, 'mod')
+  await mkdir(project, { recursive: true })
+  const runtime = new FabricRuntime({ paths: createRuntimePaths(path.join(root, 'data')), version: 'test-reopen' })
+  const session = runtime.createSession({ name: '自动重开', projectPath: project })
+  runtime.updateSession(session.sessionId, { currentModule: 'textures' })
+  const opens: string[] = []
+  const view = await startBrowserView(runtime, assets, 0, {
+    autoReopenGraceMs: 60, autoReopenCooldownMs: 20_000,
+    openBrowser: async (url) => { opens.push(url) }
+  })
+  t.after(async () => { runtime.close(); await view.close() })
+
+  // Connect an SSE tab, then disconnect it: the grace timer must fire and open the browser.
+  const token = new URLSearchParams(new URL(view.url).hash.slice(1)).get('token')!
+  const controller = new AbortController()
+  const res = await fetch(`${view.origin}/api/events?token=${encodeURIComponent(token)}&backendId=${encodeURIComponent(runtime.backendId)}&sessionId=${encodeURIComponent(session.sessionId)}`, { signal: controller.signal })
+  assert.equal(res.status, 200)
+  await controller.abort()
+  await waitDisconnected(view, session.sessionId)
+  await view.autoReopenForTesting!()
+  assert.equal(opens.length, 1, 'browser reopened once after the last tab disconnects')
+  const reopened = new URL(opens[0]!)
+  const fragment = new URLSearchParams(reopened.hash.slice(1))
+  assert.equal(fragment.get('sessionId'), session.sessionId)
+  assert.equal(fragment.get('backendId'), runtime.backendId)
+  assert.equal(fragment.get('view'), 'textures')
+  assert.equal(fragment.get('token'), token, 'reopened URL must carry the persisted auth token')
+
+  // The cooldown suppresses another launch while the session stays open.
+  const second = await startBrowserView(runtime, assets, 0, {
+    autoReopenGraceMs: 60, autoReopenCooldownMs: 60_000,
+    openBrowser: async (url) => { opens.push(url) }
+  })
+  t.after(async () => { await second.close() })
+  // Cooldown is per-server instance; connect+disconnect again on the new instance.
+  const secondController = new AbortController()
+  await fetch(`${second.origin}/api/events?token=${encodeURIComponent(token)}&backendId=${encodeURIComponent(runtime.backendId)}&sessionId=${encodeURIComponent(session.sessionId)}`, { signal: secondController.signal })
+  await secondController.abort()
+  await waitDisconnected(second, session.sessionId)
+  await second.autoReopenForTesting!()
+  assert.equal(opens.length, 2, 'a fresh server instance has its own cooldown')
+
+  // An ended session must never trigger an auto-open.
+  runtime.endSession(session.sessionId)
+  const third = await startBrowserView(runtime, assets, 0, {
+    autoReopenGraceMs: 60, autoReopenCooldownMs: 20_000,
+    openBrowser: async (url) => { opens.push(url) }
+  })
+  t.after(async () => { await third.close() })
+  const thirdController = new AbortController()
+  await fetch(`${third.origin}/api/events?token=${encodeURIComponent(token)}&backendId=${encodeURIComponent(runtime.backendId)}&sessionId=${encodeURIComponent(session.sessionId)}`, { signal: thirdController.signal })
+  await thirdController.abort()
+  await waitDisconnected(third, session.sessionId)
+  await third.autoReopenForTesting!()
+  assert.equal(opens.length, 2, 'ended sessions are not auto-reopened')
+})
+
+test('auto-reopen opt-out and non-system workbench mode suppress the browser launch', async (t) => {
+  const root = await makeTemp()
+  const project = path.join(root, 'mod')
+  await mkdir(project, { recursive: true })
+  const runtime = new FabricRuntime({ paths: createRuntimePaths(path.join(root, 'data')), version: 'test-reopen-off' })
+  const session = runtime.createSession({ name: '关闭重开', projectPath: project })
+  const opens: string[] = []
+  const openBrowser = async (url: string) => { opens.push(url) }
+  t.after(async () => { runtime.close() })
+
+  // Force the env opt-out through the production gate (evaluated at server start).
+  process.env.MODCRAFTING_WORKBENCH_AUTO_REOPEN = '0'
+  try {
+    const optedOut = await startBrowserView(runtime, assets, 0, { autoReopenGraceMs: 60, openBrowser })
+    t.after(async () => { await optedOut.close() })
+    const controller = new AbortController()
+    await fetch(`${optedOut.origin}/api/events?token=${encodeURIComponent(new URLSearchParams(new URL(optedOut.url).hash.slice(1)).get('token')!)}&backendId=${encodeURIComponent(runtime.backendId)}&sessionId=${encodeURIComponent(session.sessionId)}`, { signal: controller.signal })
+    await controller.abort()
+    await optedOut.autoReopenForTesting!()
+    assert.equal(opens.length, 0, 'MODCRAFTING_WORKBENCH_AUTO_REOPEN=0 disables auto-reopen')
+  } finally {
+    delete process.env.MODCRAFTING_WORKBENCH_AUTO_REOPEN
+  }
+
+  const builtin = await startBrowserView(runtime, assets, 0, { autoReopenGraceMs: 60, workbenchMode: 'builtin', openBrowser })
+  t.after(async () => { await builtin.close() })
+  const controller2 = new AbortController()
+  await fetch(`${builtin.origin}/api/events?token=${encodeURIComponent(new URLSearchParams(new URL(builtin.url).hash.slice(1)).get('token')!)}&backendId=${encodeURIComponent(runtime.backendId)}&sessionId=${encodeURIComponent(session.sessionId)}`, { signal: controller2.signal })
+  await controller2.abort()
+  await builtin.autoReopenForTesting!()
+  assert.equal(opens.length, 0, 'builtin hosts present URLs themselves; no silent system launch')
+})
+
 test('MCP App widgets render screenshots, gui textures, texture warnings, and workbench cards cleanly', () => {
   const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAI0lEQVR4XmP4z/D/PyV4OBowLeoEXoyuftSA4WkAqXgYGAAAJELrn3xHf+oAAAAASUVORK5CYII='
 

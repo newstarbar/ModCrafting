@@ -245,9 +245,14 @@ test('Browser exposes real Core verdicts/reports and bridge images; no arbitrary
   const framesCapture = await f.call({ operation: 'capture_sequence', instanceId, mode: 'frames', durationMs: 2000, maxFrames: 500, scale: 0.5, format: 'jpg', readback: 'auto', hideObserverHud: true, label: 'all' })
   assert.equal(framesCapture.ok, true)
   assert.equal(framesCapture.mode, 'frames')
-  assert.deepEqual(captureBody, { mode: 'frames', durationMs: 2000, maxFrames: 500, scale: 0.5, format: 'jpg', readback: 'auto', hideObserverHud: true, label: 'all' })
+  assert.deepEqual(captureBody, { mode: 'frames', durationMs: 2000, maxFrames: 500, scale: 0.5, format: 'jpg', readback: 'auto', view: 'main', hideObserverHud: true, label: 'all' })
   assert.equal((await f.call({ operation: 'capture_sequence', instanceId, format: 'bmp' })).code, 'INVALID_ARGUMENT')
   assert.equal((await f.call({ operation: 'capture_sequence', instanceId, scale: 2 })).code, 'INVALID_ARGUMENT')
+  const witnessCapture = await f.call({ operation: 'capture_sequence', instanceId, mode: 'frames', durationMs: 1200, maxFrames: 200, view: 'topdown', label: 'witness' })
+  assert.equal(witnessCapture.ok, true)
+  assert.equal(captureBody.view, 'topdown')
+  assert.equal(captureBody.label, 'witness')
+  assert.equal((await f.call({ operation: 'capture_sequence', instanceId, mode: 'frames', view: 'orbit' })).code, 'INVALID_ARGUMENT')
   let successfulJobId = ''
   for (const [id, assertion, verdict] of [
     ['view-pass', { type: 'snapshot_value', source: 'player', pointer: '/health', equals: 20 }, 'PASS'],

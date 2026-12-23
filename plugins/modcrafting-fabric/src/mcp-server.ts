@@ -108,7 +108,7 @@ const browser = browserEnabled
       runtime,
       __WEB_ASSETS__,
       portArgument ? Number(portArgument.split('=')[1]) : 0,
-      { embed: process.argv.includes('--web-embed'), bootstrapSession: webOnlyMode, cwd: process.cwd(), preferredPorts: portArgument ? undefined : preferredPorts }
+      { embed: process.argv.includes('--web-embed'), bootstrapSession: webOnlyMode, cwd: process.cwd(), preferredPorts: portArgument ? undefined : preferredPorts, workbenchMode: defaultWorkbenchMode }
     )
   : undefined
 if (browser) {

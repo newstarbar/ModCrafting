@@ -11,7 +11,8 @@
     "EntityRenderDispatcherMixin",
     "LivingEntityMixin",
     "IntegratedServerLoaderMixin",
-    "GameRendererMixin"
+    "GameRendererMixin",
+    "CameraMixin"
   ],
   "injectors": {
     "defaultRequire": 1

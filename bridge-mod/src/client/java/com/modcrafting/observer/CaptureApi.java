@@ -495,6 +495,7 @@ public final class CaptureApi {
         FrameWriter writer = null;
         FrameRecorder recorder = null;
         boolean recorderArmed = false;
+        boolean witnessActivated = false;
         try {
             int durationMs = clamp(intValue(body.get("durationMs"), 3000), 200, 15000);
             int maxFrames = clamp(intValue(body.get("maxFrames"), 900), 60, 1800);
@@ -514,6 +515,8 @@ public final class CaptureApi {
             }
             boolean hideHud = !Boolean.FALSE.equals(body.get("hideObserverHud"));
             String label = sanitizeLabel(body.get("label"));
+            String view = WitnessCamera.parse(body.get("view"));
+            if (view == null) throw new CaptureFailure("BAD_REQUEST", "view 只支持 main / follow / topdown");
             List<String> triggers = parseTriggerCommands(body.get("triggerCommands"));
 
             boolean aiAllowed;
@@ -537,6 +540,13 @@ public final class CaptureApi {
             List<String> warnings = Collections.synchronizedList(new ArrayList<>());
 
             if (hideHud) CaptureGuard.setCleanCaptureActive(true);
+            if (!WitnessCamera.MAIN.equals(view)) {
+                // Witness views drive the real camera pose; give the chunk visibility graph a
+                // few frames to settle on the new viewpoint before the timed window starts.
+                WitnessCamera.activate(view);
+                witnessActivated = true;
+                waitRenderedFrames(RenderFrameClock.frames() + 4, 2_500);
+            }
             waitRenderedFrames(RenderFrameClock.frames() + 1, 1_200);
 
             String folderName = "seq-" + (label.isEmpty() ? "" : label + "-") + SHOT_TS.format(Instant.now());
@@ -680,6 +690,7 @@ public final class CaptureApi {
             capture.put("queueHighWater", rec.queueHighWater());
             capture.put("bytes", writer.bytesWritten());
             capture.put("scale", scale);
+            capture.put("view", view);
             capture.put("format", format.extension);
             capture.put("readbackRequested", readback);
             capture.put("readback", rec.readbackUsed());
@@ -704,6 +715,7 @@ public final class CaptureApi {
             out.put("frameCount", rec.capturedFrameCount());
             out.put("durationMs", elapsedMs);
             out.put("cleanHud", hideHud);
+            out.put("view", view);
             out.put("fps", fpsSummary(rec.fpsValuesSnapshot()));
             out.put("capture", capture);
             out.put("analysis", analysis);
@@ -736,6 +748,7 @@ public final class CaptureApi {
                 requestInfo.put("scale", scale);
                 requestInfo.put("format", format.extension);
                 requestInfo.put("readback", readback);
+                requestInfo.put("view", view);
                 requestInfo.put("hideObserverHud", hideHud);
                 requestInfo.put("label", label);
                 requestInfo.put("triggerCommands", triggers);
@@ -781,6 +794,7 @@ public final class CaptureApi {
             }
             if (recorder != null) ACTIVE_RECORDER.compareAndSet(recorder, null);
             if (writer != null) writer.close();
+            if (witnessActivated) WitnessCamera.deactivate();
             CaptureGuard.setCleanCaptureActive(prevClean);
             CaptureGuard.endCapture();
         }

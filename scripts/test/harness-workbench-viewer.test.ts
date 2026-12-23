@@ -233,6 +233,95 @@ test('standby waits for parent death, then binds the exact port and closes on id
   assert.equal(processAlive(process.pid), true)
 })
 
+test('standby auto-opens the offline viewer once when no tab reconnects after takeover', async (t) => {
+  const f = await seedArtifacts(t)
+  const port = await freePort()
+  const opened: string[] = []
+  const outcome = runWorkbenchViewerStandby({
+    dataRoot: f.dataDir, port, parentPid: 999_999, isAlive: () => false, pollMs: 5,
+    bindRetryMs: 2000, bindRetryIntervalMs: 25, viewerIdleMs: 4000, autoReopenWaitMs: 150,
+    openBrowser: async (url) => { opened.push(url) },
+    runtimeFactory: () => new FabricRuntime({ paths: createRuntimePaths(f.dataDir), version: 'standby' }),
+    startViewer: (runtime, viewerPort, options) => startBrowserView(runtime, assets, viewerPort, {
+      viewer: true, exactPort: true, viewerIdleMs: options.viewerIdleMs
+    })
+  })
+  let served = false
+  const deadline = Date.now() + 3000
+  while (!served && Date.now() < deadline) {
+    try { served = (await fetch(`http://127.0.0.1:${port}/`)).ok } catch { /* still binding */ }
+    if (!served) await delay(50)
+  }
+  assert.equal(served, true)
+  await delay(400)
+  assert.equal(opened.length, 1, 'viewer auto-opened the browser when nobody reconnected')
+  assert.match(opened[0]!, new RegExp(`127\\.0\\.0\\.1:${port}/#token=`))
+  assert.equal(await outcome, 'closed')
+})
+
+test('standby skips the auto-open when a tab reconnects', async (t) => {
+  const f = await seedArtifacts(t)
+  const port = await freePort()
+  const opened: string[] = []
+  const created: InstanceType<typeof FabricRuntime>[] = []
+  const outcome = runWorkbenchViewerStandby({
+    dataRoot: f.dataDir, port, parentPid: 999_999, isAlive: () => false, pollMs: 5,
+    bindRetryMs: 2000, bindRetryIntervalMs: 25, viewerIdleMs: 4000, autoReopenWaitMs: 800,
+    openBrowser: async (url) => { opened.push(url) },
+    runtimeFactory: () => {
+      const runtime = new FabricRuntime({ paths: createRuntimePaths(f.dataDir), version: 'standby' })
+      created.push(runtime)
+      return runtime
+    },
+    startViewer: (runtime, viewerPort, options) => startBrowserView(runtime, assets, viewerPort, {
+      viewer: true, exactPort: true, viewerIdleMs: options.viewerIdleMs
+    })
+  })
+  let served = false
+  const deadline = Date.now() + 3000
+  while (!served && Date.now() < deadline) {
+    try { served = (await fetch(`http://127.0.0.1:${port}/`)).ok } catch { /* still binding */ }
+    if (!served) await delay(50)
+  }
+  assert.equal(served, true)
+  // A reconnecting tab (SSE retry, like the web client) cancels the pending launch.
+  const token = (await readFile(path.join(f.dataDir, 'workbench-auth.key'), 'utf8')).trim()
+  const backendId = created[0]!.backendId
+  const controller = new AbortController()
+  const sse = await fetch(`http://127.0.0.1:${port}/api/events?token=${encodeURIComponent(token)}&backendId=${encodeURIComponent(backendId)}&sessionId=${f.sessionId}`, { signal: controller.signal })
+  assert.equal(sse.status, 200)
+  await delay(1000)
+  assert.equal(opened.length, 0, 'no auto-open while a tab is connected')
+  controller.abort()
+  assert.equal(await outcome, 'closed', 'viewer exits on idle; the auto-open never fired')
+})
+
+test('standby auto-open honours MODCRAFTING_WORKBENCH_AUTO_REOPEN=0', async (t) => {
+  const f = await seedArtifacts(t)
+  const port = await freePort()
+  const opened: string[] = []
+  const outcome = runWorkbenchViewerStandby({
+    dataRoot: f.dataDir, port, parentPid: 999_999, isAlive: () => false, pollMs: 5,
+    bindRetryMs: 2000, bindRetryIntervalMs: 25, viewerIdleMs: 2000, autoReopenWaitMs: 150,
+    autoReopenEnv: '0',
+    openBrowser: async (url) => { opened.push(url) },
+    runtimeFactory: () => new FabricRuntime({ paths: createRuntimePaths(f.dataDir), version: 'standby' }),
+    startViewer: (runtime, viewerPort, options) => startBrowserView(runtime, assets, viewerPort, {
+      viewer: true, exactPort: true, viewerIdleMs: options.viewerIdleMs
+    })
+  })
+  let served = false
+  const deadline = Date.now() + 3000
+  while (!served && Date.now() < deadline) {
+    try { served = (await fetch(`http://127.0.0.1:${port}/`)).ok } catch { /* still binding */ }
+    if (!served) await delay(50)
+  }
+  assert.equal(served, true)
+  await delay(400)
+  assert.equal(opened.length, 0, 'opt-out suppresses the standby auto-open')
+  await outcome
+})
+
 test('standby exits when another backend already owns the port', async (t) => {
   const f = await seedArtifacts(t)
   const port = await freePort()

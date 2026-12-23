@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, openSync, closeSync, readFileSync, unlinkSync, w
 import path from 'node:path'
 import type { FabricRuntime } from '../../../packages/modcrafting-core/src/runtime.ts'
 import type { BrowserViewHandle } from './browser-server.ts'
+import { launchBrowser } from './workbench.ts'
 
 /**
  * Offline workbench viewer standby.
@@ -172,6 +173,12 @@ export interface RunViewerStandbyOptions {
   bindRetryIntervalMs?: number
   viewerIdleMs?: number
   signal?: AbortSignal
+  /** Test hook; production reads MODCRAFTING_WORKBENCH_AUTO_REOPEN. */
+  autoReopenEnv?: string | undefined
+  /** Test hook; defaults to the system opener. */
+  openBrowser?: (url: string) => Promise<void>
+  /** Test hook; overrides the reconnect wait before auto-opening. */
+  autoReopenWaitMs?: number
 }
 
 export type ViewerStandbyOutcome = 'closed' | 'aborted' | 'already-running' | 'port-taken' | 'failed'
@@ -181,6 +188,12 @@ export type ViewerStandbyOutcome = 'closed' | 'aborted' | 'already-running' | 'p
  * viewer on the same port. Runtime creation is deferred until the parent is
  * confirmed dead so the session registry marks orphaned running jobs as
  * interrupted exactly once on takeover.
+ *
+ * After the takeover the user's open workbench tab usually reconnects on its
+ * own (SSE retry). If nobody reconnects within the wait window — the browser
+ * was closed together with the session — the viewer opens the system browser
+ * once into read-only replay mode, so saved artifacts stay reachable without
+ * the agent. Disabled by MODCRAFTING_WORKBENCH_AUTO_REOPEN=0.
  */
 export async function runWorkbenchViewerStandby(options: RunViewerStandbyOptions): Promise<ViewerStandbyOutcome> {
   if (!Number.isInteger(options.port) || options.port <= 0 || options.port > 65535) return 'failed'
@@ -196,10 +209,28 @@ export async function runWorkbenchViewerStandby(options: RunViewerStandbyOptions
     for (;;) {
       try {
         const handle = await options.startViewer(runtime, options.port, { viewerIdleMs: options.viewerIdleMs ?? VIEWER_IDLE_MS_DEFAULT })
-        const stop = () => { void handle.close().catch(() => {}) }
+        // Auto-open once when no browser tab has reconnected after the takeover.
+        // The persisted token in the URL is what makes silent reopening safe.
+        const autoReopenWaitMs = options.autoReopenWaitMs ?? 8_000
+        const autoReopen = (options.autoReopenEnv ?? process.env.MODCRAFTING_WORKBENCH_AUTO_REOPEN) !== '0'
+        const viewerUrl = handle.url
+        let openTimer: ReturnType<typeof setTimeout> | undefined
+        if (autoReopen) {
+          openTimer = setTimeout(() => {
+            openTimer = undefined
+            if (handle.hasActiveClient()) return
+            void (options.openBrowser ?? launchBrowser)(viewerUrl).catch(() => {})
+          }, autoReopenWaitMs)
+          openTimer.unref?.()
+        }
+        const stop = () => {
+          if (openTimer) { clearTimeout(openTimer); openTimer = undefined }
+          void handle.close().catch(() => {})
+        }
         process.once('SIGINT', stop)
         process.once('SIGTERM', stop)
         try { await handle.closed } finally {
+          if (openTimer) clearTimeout(openTimer)
           process.removeListener('SIGINT', stop)
           process.removeListener('SIGTERM', stop)
         }
