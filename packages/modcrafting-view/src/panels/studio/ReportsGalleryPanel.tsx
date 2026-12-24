@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { JobSnapshot } from '../../../../modcrafting-core/src/contracts.ts'
 import type { BuildDiagnostic } from '../../../../modcrafting-core/src/api-intel/diagnostics-parser.ts'
 import { action, mediaUrl, request } from '../../client.ts'
+import { witnessViewLabel, witnessViewTag } from './captureView.ts'
 import { IconAlert, IconCamera, IconCheck, IconCode, IconDownload, IconFileText, IconFilm, IconPlay, IconRefresh, IconSend, IconSquare, IconWrench } from '../../Icon.tsx'
 
 interface ShotItem {
@@ -14,6 +15,7 @@ interface ShotItem {
   isSequence?: boolean
   frames?: string[]
   captureMode?: string
+  view?: string
   keyFrames?: string[]
   metricsPath?: string
   framesJsonPath?: string
@@ -359,7 +361,7 @@ export function ReportsGalleryPanel({
                     onClick={() => void pickItem({ kind: 'shot', item: shot })}
                   >
                     <img className="thumb-mini" src={mediaUrl(shot.path)} alt="" loading="lazy" />
-                    <span title={shot.label}>{shot.isSequence ? '🎞 ' : ''}{shot.label}</span>
+                    <span title={shot.label}>{shot.isSequence ? '🎞 ' : ''}{witnessViewTag(shot.view) ? `【${witnessViewTag(shot.view)}】` : ''}{shot.label}</span>
                     <small>{shot.source === 'docs' ? '成片' : '实机'}</small>
                   </button>
                 ))}
@@ -471,10 +473,11 @@ export function ReportsGalleryPanel({
                 const diffSeries = Array.isArray(metricsData?.diffSeries) ? metricsData.diffSeries as number[] : undefined
                 const brightnessSeries = Array.isArray(metricsData?.brightnessSeries) ? metricsData.brightnessSeries as number[] : undefined
                 const modeLabel = selected.item.captureMode === 'ticks' ? '按 tick' : selected.item.captureMode === 'frames' ? '实时全帧' : selected.item.captureMode === 'live' ? '间隔抽帧' : ''
+                const viewLabel = witnessViewLabel(selected.item.view)
                 return (
                   <div className="studio-stack">
                     <div className="row between">
-                      <strong>帧序列逐帧检视 ({frames.length} 帧{modeLabel ? ` · ${modeLabel}` : ''})</strong>
+                      <strong>帧序列逐帧检视 ({frames.length} 帧{modeLabel ? ` · ${modeLabel}` : ''}{viewLabel ? ` · ${viewLabel}` : ''})</strong>
                       <div className="row wrap">
                         <button type="button" onClick={() => { setPlaying(true); setActiveFrameIdx((current) => (current < 0 ? 0 : current)) }} disabled={playing}><IconPlay size="sm" />播放</button>
                         <button type="button" onClick={() => setPlaying(false)} disabled={!playing}><IconSquare size="sm" />暂停</button>
@@ -489,11 +492,16 @@ export function ReportsGalleryPanel({
                         <button type="button" className={activeFrameIdx === -1 ? 'primary' : ''} onClick={() => { setPlaying(false); setActiveFrameIdx(-1) }}>总览接触表</button>
                       </div>
                     </div>
-                    {selected.item.captureMeta && (
+                    {(selected.item.captureMeta || viewLabel) && (
                       <div className="row wrap">
-                        {typeof selected.item.captureMeta.avgFps === 'number' && <span className="pill">{selected.item.captureMeta.avgFps} FPS</span>}
-                        {typeof selected.item.captureMeta.droppedFrames === 'number' && <span className="pill">丢弃 {selected.item.captureMeta.droppedFrames} 帧</span>}
-                        {selected.item.captureMeta.format && <span className="pill">{selected.item.captureMeta.format}{selected.item.captureMeta.scale ? ` · ${selected.item.captureMeta.scale}×` : ''}</span>}
+                        {viewLabel && <span className="pill pill-accent">机位 {viewLabel}</span>}
+                        {selected.item.captureMeta && (
+                          <>
+                            {typeof selected.item.captureMeta.avgFps === 'number' && <span className="pill">{selected.item.captureMeta.avgFps} FPS</span>}
+                            {typeof selected.item.captureMeta.droppedFrames === 'number' && <span className="pill">丢弃 {selected.item.captureMeta.droppedFrames} 帧</span>}
+                            {selected.item.captureMeta.format && <span className="pill">{selected.item.captureMeta.format}{selected.item.captureMeta.scale ? ` · ${selected.item.captureMeta.scale}×` : ''}</span>}
+                          </>
+                        )}
                       </div>
                     )}
                     {activeFrameIdx >= 0 ? (

@@ -44,7 +44,7 @@ async function seedArtifacts(t: { after: (work: () => Promise<void>) => void }) 
   await writeFile(path.join(framesSeqDir, 'metrics.json'), JSON.stringify({ ok: true, mode: 'frames', metrics: { frameCount: 2, duplicateFrames: 0, maxDiffFrame: 1, maxDiffValue: 1.5, keyFrames: [0, 1], diffSeries: [0, 1.5], brightnessSeries: [90, 91] }, gaps: [] }))
   await writeFile(path.join(framesSeqDir, 'capture.json'), JSON.stringify({
     ok: true, mode: 'frames', directory: framesSeqDir, relativeDirectory: 'modcrafting-shots/seq-frames-20261218-000000-000',
-    frameCount: 2, durationMs: 500, capture: { avgFps: 60, droppedFrames: 0, format: 'jpg', scale: 0.5 },
+    frameCount: 2, durationMs: 500, view: 'follow', capture: { avgFps: 60, droppedFrames: 0, format: 'jpg', scale: 0.5, view: 'follow' },
     keyFrames: [{ index: 1, file: 'frame-00001.jpg', relativePath: 'modcrafting-shots/seq-frames-20261218-000000-000/frame-00001.jpg', tMs: 400, worldTick: 20 }]
   }))
   const reportPath = path.join(dataDir, 'reports', sessionId, 'job-report.json')
@@ -122,10 +122,13 @@ test('read-only viewer serves persisted reports, media and catalog without takin
   assert.ok(sequence, 'contact-sheet sequence is listed in the viewer catalog')
   assert.equal(sequence.path, f.contactSheet)
   assert.equal(sequence.frames.length, 1)
+  assert.equal(sequence.view, undefined, 'sequences without capture.json carry no witness view')
 
   const framesSequence = catalog.screenshots.find((shot: { captureMode?: string }) => shot.captureMode === 'frames')
   assert.ok(framesSequence, 'frames sequence is listed in the viewer catalog')
   assert.equal(framesSequence.frames.length, 2)
+  assert.equal(framesSequence.view, 'follow', 'frames sequence exposes the witness camera from capture.json')
+  assert.equal(framesSequence.captureMeta.avgFps, 60)
   assert.equal(framesSequence.captureMeta.avgFps, 60)
   assert.equal(framesSequence.captureMeta.droppedFrames, 0)
   assert.deepEqual(framesSequence.keyFrames, [f.frame1])

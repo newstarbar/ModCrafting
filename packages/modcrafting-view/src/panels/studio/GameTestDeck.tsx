@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { BridgeResult, GameRuntimeStatus } from '../../../../modcrafting-core/src/contracts.ts'
 import { gameTestTemplate, type GameAction, type GameAssertion, type GameFeatureType, type GameTestSpec } from '../../../../modcrafting-core/src/domain.ts'
 import { action } from '../../client.ts'
+import { witnessViewLabel, type WitnessCaptureView } from './captureView.ts'
 import { IconAlert, IconCamera, IconCheck, IconCode, IconFilm, IconFlask, IconPlay, IconPlus, IconRefresh, IconSend, IconTrash } from '../../Icon.tsx'
 
 const PRESETS: ReadonlyArray<{ type: GameFeatureType; title: string; desc: string }> = [
@@ -20,6 +21,7 @@ interface SequenceCaptureResult {
   intervalMs?: number
   durationMs?: number
   cleanHud?: boolean
+  view?: WitnessCaptureView | string
   fps?: { avg: number; min: number; max: number }
   ticks?: {
     frozen?: boolean
@@ -109,6 +111,7 @@ export function VisualTestsPanel({
   const [seqScale, setSeqScale] = useState(0.5)
   const [seqFormat, setSeqFormat] = useState<'jpg' | 'png'>('jpg')
   const [seqReadback, setSeqReadback] = useState<'auto' | 'screenshot' | 'pbo'>('auto')
+  const [seqView, setSeqView] = useState<WitnessCaptureView>('main')
   const [seqBusy, setSeqBusy] = useState(false)
   const [seqResult, setSeqResult] = useState<SequenceCaptureResult>()
   const [showRawJson, setShowRawJson] = useState(false)
@@ -191,6 +194,7 @@ export function VisualTestsPanel({
                 scale: seqScale,
                 format: seqFormat,
                 readback: seqReadback,
+                view: seqView,
                 ...(triggerCommands.length > 0 ? { triggerCommands } : {})
               }),
         hideObserverHud: cleanHud,
@@ -336,7 +340,7 @@ export function VisualTestsPanel({
             <p className="muted">{seqMode === 'ticks'
               ? '按 tick 单步抓帧：冻结世界后每个 tick 推进一帧并记录 worldTick/tickOffset（可选触发命令与慢放，最多 120 帧），同步生成 4 列接触表与 capture.json。'
               : seqMode === 'frames'
-                ? '实时全帧录制：录制窗口内每个渲染帧都抓取（默认 PBO 延迟读回，失败自动回退截图读回），后台异步编码并产出 frames.json / metrics.json / 关键帧 / 接触表。'
+                ? '实时全帧录制：录制窗口内每个渲染帧都抓取（默认 PBO 延迟读回，失败自动回退截图读回），后台异步编码并产出 frames.json / metrics.json / 关键帧 / 接触表。机位可选默认视角或 Observer 层多机位（斜后上方跟拍 / 正上方俯视），录制结束自动恢复模组相机。'
                 : '旧版按真实时间间隔抽帧（2–24 帧）：两次采样之间的事件可能被漏掉，仅用于兼容旧流程。'}</p>
           </div>
           <div className="row wrap">
@@ -380,6 +384,14 @@ export function VisualTestsPanel({
                     <option value="screenshot">screenshot</option>
                   </select>
                 </label>
+                <label className="inline-select" title="Observer 层多机位：录制窗口内临时接管主相机，可越过模组自己的电影镜头，结束后恢复">
+                  <span>机位</span>
+                  <select value={seqView} onChange={(e) => setSeqView(e.target.value === 'follow' ? 'follow' : e.target.value === 'topdown' ? 'topdown' : 'main')} style={{ width: 132, margin: 0, padding: '5px 7px' }}>
+                    <option value="main">默认视角</option>
+                    <option value="follow">斜后上方跟拍</option>
+                    <option value="topdown">正上方俯视</option>
+                  </select>
+                </label>
               </>
             )}
             {seqMode === 'live' && (
@@ -408,6 +420,7 @@ export function VisualTestsPanel({
             <div className="row wrap">
               <span className="pill pill-ok">已抓取 {seqResult.frameCount} 帧 · {seqResult.durationMs}ms</span>
               {seqResult.mode && <span className="pill">{seqResult.mode === 'ticks' ? '按 tick 单步' : seqResult.mode === 'frames' ? '实时全帧' : '间隔抽帧'}</span>}
+              {witnessViewLabel(seqResult.view) && <span className="pill pill-accent">机位 {witnessViewLabel(seqResult.view)}</span>}
               {seqResult.ticks && (
                 <>
                   <span className="pill">{seqResult.ticks.slowMode ? `慢放 ${seqResult.ticks.tickRate} TPS` : '冻结单步'}</span>

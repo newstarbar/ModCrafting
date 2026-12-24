@@ -4,6 +4,12 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [Unreleased]
+
+### 新增
+
+- **工作台 witness 机位选择与画廊标注** — 测试工坊的全帧录制表单新增「机位」下拉（默认视角 / 斜后上方跟拍 / 正上方俯视），请求体带 `view`，结果栏显示本次机位；浏览器工作台 `reports_catalog` 读取 `capture.json` 的 `view`（顶层或 `capture.view`），报告画廊在帧序列列表（标题前加「【跟拍】/【俯视】」）、逐帧检视标题与元信息 pill 中标注机位；离线只读回看同样生效，没有 `view` 的旧序列保持原样。
+
 ## [0.8.0] - 2026-12-23
 
 观察与协作体验升级：`capture_sequence` 的 `mode:"frames"` 新增 Observer 层 witness 机位（`view:"follow"|"topdown"`），工作台浏览器在页签关闭或宿主进程退出后会自动重开。

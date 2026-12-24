@@ -368,6 +368,8 @@ interface MediaShotItem {
   isSequence?: boolean
   frames?: string[]
   captureMode?: string
+  /** Observer witness camera used for this frames sequence (absent on ticks/live captures). */
+  view?: 'main' | 'follow' | 'topdown'
   keyFrames?: string[]
   metricsPath?: string
   framesJsonPath?: string
@@ -397,6 +399,9 @@ function collectMediaShots(dir: string, source: 'docs' | 'runtime', out: MediaSh
         const metricsPath = existsSync(path.join(full, 'metrics.json')) ? path.join(full, 'metrics.json') : undefined
         const framesJsonPath = existsSync(path.join(full, 'frames.json')) ? path.join(full, 'frames.json') : undefined
         const captureObj = capture?.capture && typeof capture.capture === 'object' ? capture.capture as Record<string, unknown> : undefined
+        // capture.json stores `view` at the top level and inside `capture`; older files have neither.
+        const rawView = typeof capture?.view === 'string' ? capture.view : typeof captureObj?.view === 'string' ? captureObj.view : undefined
+        const view = rawView === 'main' || rawView === 'follow' || rawView === 'topdown' ? rawView : undefined
         const captureMeta = capture ? {
           ...(typeof capture.durationMs === 'number' ? { durationMs: capture.durationMs } : {}),
           ...(typeof capture.frameCount === 'number' ? { frameCount: capture.frameCount } : {}),
@@ -414,6 +419,7 @@ function collectMediaShots(dir: string, source: 'docs' | 'runtime', out: MediaSh
             label: `帧序列 ${entry.name} (${frames.length} 帧${modeLabel ? ` · ${modeLabel}` : ''})`,
             path: cover, source, mtimeMs: st.mtimeMs, sizeBytes: st.size, isSequence: true, frames,
             ...(captureMode ? { captureMode } : {}),
+            ...(view ? { view } : {}),
             ...(keyFrames.length > 0 ? { keyFrames } : {}),
             ...(metricsPath ? { metricsPath } : {}),
             ...(framesJsonPath ? { framesJsonPath } : {}),
