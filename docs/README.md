@@ -9,6 +9,7 @@
 | [宿主分发](host-distribution.md) | Stage 脚本与安装器边界、Agent Packs 与各宿主清单 |
 | [命令清单](commands.md) | 常用开发、测试、打包与探针命令索引 |
 | [架构概览](architecture.md) | Core、MCP、浏览器工作台、Observer V2 与建筑工作室职责边界 |
+| [美术生成方向](art-direction.md) | 建筑审美规则、动作/物品/手持与生物模型的许可核对、开源参考与实现落点 |
 | [Core 接口契约](core-contracts.md) | 会话隔离、控制守卫、测试判定与多目标方言不变式 |
 | [浏览器工作台](browser-view.md) | 会话导航、草稿保护、协作事件与本地鉴权 |
 | [产品交接](product-handoff.md) | 候选目录、Observer、首次使用与验收边界 |

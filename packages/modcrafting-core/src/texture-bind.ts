@@ -18,6 +18,7 @@ export function bindTextureToContent(paths: RuntimePaths, raw: unknown): Record<
   const document = read.document
   if (!document?.value) fail('CONTENT_NOT_FOUND', '没有找到要绑定的内容对象。')
   if (!document.editable) fail('CONTENT_READ_ONLY', document.reason || '内容对象不可安全编辑。')
+  if (document.value.held) fail('CONTENT_UNSUPPORTED', '这个对象使用手持三维模型，纹理图集由 held.archetype/material 自动生成，不能绑定外部图标；请修改 held 设置或新建普通物品图标。')
   if (request.expectedRevision !== null && request.expectedRevision !== document.revision) fail('CONTENT_CONFLICT', '内容对象已改变；请重新读取后再绑定。')
   const value = { ...document.value, texture: request.textureId }
   const preview = contentWorkspace(paths, contentRequestSchema.parse({ action: 'preview', projectPath: request.projectPath, value, expectedRevision: document.revision })) as { previewRevision?: string }

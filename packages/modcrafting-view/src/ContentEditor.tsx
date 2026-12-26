@@ -101,7 +101,7 @@ export function ContentEditor({ projectPath, modId, revision }: { projectPath: s
           {draft.kind !== 'entity' && <TexturePainter key={`${draft.id}:${document?.revision ?? 'new'}`} image={texturePng || savedImage} disabled={busy} label={contentForms[draft.kind].title} onChange={png => change({ ...draft, texture: `${modId}:${draft.kind === 'block' ? 'block' : 'item'}/${draft.id.split(':')[1] || 'new'}` }, png)} />}
           {draft.kind === 'tool' && draft.parameters.toolType === 'sword' && <p className="muted">剑使用原版剑的挖掘规则，不应用采集工具的挖掘速度参数。</p>}
           <p className="muted" role="status">{visuals.loading ? '正在读取本地素材…' : visuals.ready ? showImage ? '已读取关联贴图' : '此资源没有可用贴图，请核对纹理路径或工程 PNG。' : visuals.message}<button disabled={visuals.loading} onClick={visuals.retry}>重新读取贴图</button></p>
-          {draft.voxel ? <p className="muted">此对象使用 3D 体素模型，纹理图集由插件自动生成（{draft.texture}）。请到“模型”页编辑外观，本页只调参数。</p> : <>
+          {draft.voxel || draft.held ? <p className="muted">{draft.voxel ? '此对象使用 3D 体素模型，纹理图集由插件自动生成' : `此对象使用手持 3D 模型（${draft.held?.archetype ?? '自动推断原型'} / ${draft.held?.material ?? '自动推断材质'}），图集与 item/handheld 视角变换由插件自动生成`}（{draft.texture}）。{draft.voxel ? '请到“模型”页编辑外观，本页只调参数。' : '保存后重新构建；可在内容 JSON 调整 held.archetype / held.material。'}</p> : <>
             <label>关联纹理<input aria-label="关联纹理" disabled={busy} value={draft.texture} onChange={event => change({ ...draft, texture: event.target.value })} /></label><p className="muted">{draft.texture} → {`assets/${draft.texture.replace(':', '/textures/')}.png`}。原版资源由游戏提供；自定义 PNG 须已放入工程，应用后可读回实际纹理。生物纹理沿用所选基型布局。</p>
           </>}
           {issues.length > 0 && <p className="error" role="alert">{issues.map(issue => issue.message).join('；')}</p>}

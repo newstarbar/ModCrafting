@@ -149,6 +149,12 @@ export const buildOpSchema = z.discriminatedUnion('op', [
     block: symbol,
     /** Ridge/eave cap block. Defaults to `block`. */
     ridgeBlock: symbol.optional(),
+    /**
+     * Gable/hip roofs only: eave course block. A contrasting first course (usually a
+     * stair or slab) is the cheapest way to make a roof read as a designed roof band
+     * rather than a single-material triangle. Defaults to `block`.
+     */
+    eaveBlock: symbol.optional(),
     /** Eaves extending past the footprint on every side. */
     overhang: z.number().int().min(0).max(4).default(1),
     /** Flat roofs only: parapet height, 0 = none. */
@@ -244,6 +250,7 @@ export const buildSpecSchema = z.object({
     if ('block' in op) checkSymbol(op.block, ['block'])
     if ('inner' in op && op.inner) checkSymbol(op.inner, ['inner'])
     if ('ridgeBlock' in op && op.ridgeBlock) checkSymbol(op.ridgeBlock, ['ridgeBlock'])
+    if ('eaveBlock' in op && op.eaveBlock) checkSymbol(op.eaveBlock, ['eaveBlock'])
     if ('endBlock' in op && op.endBlock) checkSymbol(op.endBlock, ['endBlock'])
     if (op.mask && Array.isArray(op.mask)) op.mask.forEach((key, at) => checkSymbol(key, ['mask', at]))
     if ('from' in op && 'to' in op) {
@@ -584,21 +591,22 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
     const maxLevel = hip ? Math.floor(Math.min(ew, ed) / 2) : Math.floor((ridgeAxis === 'x' ? ed : ew) / 2)
     for (let level = 0; level <= maxLevel; level += 1) {
       const y = baseY + 1 + level
+      const slopeKey = level === 0 && op.eaveBlock ? op.eaveBlock : op.block
       if (ridgeAxis === 'x') {
         const z0l = ez0 + level, z1l = ez1 - level
         if (z0l > z1l) break
         const x0l = hip ? ex0 + level : ex0, x1l = hip ? ex1 - level : ex1
         if (x0l > x1l) break
         if (z0l === z1l) { for (let x = x0l; x <= x1l; x += 1) place(x, y, z0l, ridgeKey); break }
-        if (hip) { ring(x0l, x1l, z0l, z1l, y, op.block); continue }
+        if (hip) { ring(x0l, x1l, z0l, z1l, y, slopeKey); continue }
         // Gable: one row per slope. Each level steps inward by one, which is the
         // shape every hand-built stair roof has. Consecutive levels touch only
         // along an edge, so the lint only accepts the roof if something solid sits
         // directly under the eave rows (a plate at the wall top); an `overhang`
         // that reaches past that plate is genuinely floating.
         for (let x = x0l; x <= x1l; x += 1) {
-          place(x, y, z0l, op.block, 'south')
-          place(x, y, z1l, op.block, 'north')
+          place(x, y, z0l, slopeKey, 'south')
+          place(x, y, z1l, slopeKey, 'north')
         }
         // Close the triangular ends, otherwise the roof reads as a bare shell.
         if (op.ends === 'closed') {
@@ -614,10 +622,10 @@ export function evaluateBuild(spec: BuildSpec): EvaluatedBuild {
         const z0l = hip ? ez0 + level : ez0, z1l = hip ? ez1 - level : ez1
         if (z0l > z1l) break
         if (x0l === x1l) { for (let z = z0l; z <= z1l; z += 1) place(x0l, y, z, ridgeKey); break }
-        if (hip) { ring(x0l, x1l, z0l, z1l, y, op.block); continue }
+        if (hip) { ring(x0l, x1l, z0l, z1l, y, slopeKey); continue }
         for (let z = z0l; z <= z1l; z += 1) {
-          place(x0l, y, z, op.block, 'east')
-          place(x1l, y, z, op.block, 'west')
+          place(x0l, y, z, slopeKey, 'east')
+          place(x1l, y, z, slopeKey, 'west')
         }
         if (op.ends === 'closed') {
           const endKey = op.endBlock ?? op.block
@@ -787,6 +795,10 @@ export function lintBuild(spec: BuildSpec, build: EvaluatedBuild): BuildWarning[
   const warnings: BuildWarning[] = []
   const [sx, sy, sz] = build.size
   const nameOf = (value: number) => value ? build.states[value - 1].id.split(':')[1] : ''
+  const stateOfSymbol = (symbol: string) => {
+    const position = build.symbols.indexOf(symbol)
+    return position >= 0 ? build.states[position].id : ''
+  }
   const isEmpty = (x: number, y: number, z: number) => !inBounds(build.size, x, y, z) || build.cells[index(build.size, x, y, z)] === 0
 
   // 1. No roof on an enclosing shell: the classic "cube with a door" failure.
@@ -849,6 +861,29 @@ export function lintBuild(spec: BuildSpec, build: EvaluatedBuild): BuildWarning[
   const roofOps = spec.ops.filter((op): op is Extract<BuildOp, { op: 'roof' }> => op.op === 'roof')
   const building = roofOps.length > 0 || spec.ops.some(op => op.op === 'box' && (op.hollow || op.walls))
   if (building) {
+    const flushRoof = roofOps.find(op => op.style !== 'flat' && op.overhang < 1)
+    if (flushRoof) {
+      warnings.push({ code: 'ROOF_FLUSH', message: '坡屋顶与檐口齐平，没有出檐，屋檐下不会产生阴影', fix: '把 roof 的 overhang 设为 1–2，并让檐口板比墙体宽 1 格' })
+    }
+    const blendRoof = roofOps.find(op => op.style !== 'flat')
+    if (blendRoof) {
+      const roofId = stateOfSymbol(blendRoof.block)
+      const wallCounts = new Map<string, number>()
+      for (let y = 2; y < sy; y += 1) for (let z = 0; z < sz; z += 1) for (let x = 0; x < sx; x += 1) {
+        const value = build.cells[index(build.size, x, y, z)]
+        if (!value) continue
+        const id = build.states[value - 1].id
+        if (/(stairs|slab)$/.test(id) || /(glass|door|trapdoor|lantern|leaves|sign|pane)/.test(id)) continue
+        wallCounts.set(id, (wallCounts.get(id) ?? 0) + 1)
+      }
+      const dominantWall = [...wallCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+      if (dominantWall && dominantWall === roofId) {
+        warnings.push({ code: 'ROOF_BLENDS', message: '屋顶与主体墙面使用同一种方块，远看没有明暗分界', fix: '屋面换成与墙体有明度差的材质（深色木/石瓦/红砖），并用 ridgeBlock/eaveBlock 收边' })
+      }
+    }
+    if (distinct.size < 3) {
+      warnings.push({ code: 'PALETTE_MONOCHROME', message: `建筑只用了 ${distinct.size} 种方块，缺少主材/次材/点缀的层次`, fix: '按 60-30-10 配齐：主体墙材、对比屋面和门窗/台基/檐口点缀，至少 3 种方块' })
+    }
     const plinth = lowestStoneShare(build)
     if (plinth !== null && plinth < 0.5) {
       warnings.push({ code: 'NO_PLINTH', message: '底层几乎没有石质台基，建筑像是直接压在地面上', fix: '底部 1–2 层改用石质材料（cobblestone / stone_bricks / deepslate），并比墙体宽 1 格' })
@@ -1106,6 +1141,10 @@ function countFloating(build: EvaluatedBuild): number {
   const [sx, sy, sz] = build.size
   const seen = new Uint8Array(sx * sy * sz)
   const stack: number[] = []
+  const roofStep = (position: number) => {
+    const value = build.cells[position]
+    return value !== 0 && /_(stairs|slab)$/.test(build.states[value - 1].id.split(':')[1] ?? '')
+  }
   const push = (x: number, y: number, z: number) => {
     if (!inBounds(build.size, x, y, z)) return
     const position = index(build.size, x, y, z)
@@ -1119,6 +1158,22 @@ function countFloating(build: EvaluatedBuild): number {
     const z = Math.floor(position / sx) % sz
     const y = Math.floor(position / (sx * sz))
     push(x + 1, y, z); push(x - 1, y, z); push(x, y + 1, z); push(x, y - 1, z); push(x, y, z + 1); push(x, y, z - 1)
+    // A stepped roof course touches the next course along an edge, not a face:
+    // two stairs/slabs one cell inward and one cell up are a continuous slope.
+    // Without this edge the hip/gable roof of any 5+ wide building reports as
+    // floating even though a player sees a closed roof.
+    if (!roofStep(position)) continue
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      for (const dy of [-1, 1]) {
+        const nx = x + dx, ny = y + dy, nz = z + dz
+        if (!inBounds(build.size, nx, ny, nz)) continue
+        const next = index(build.size, nx, ny, nz)
+        // The ridge cap/finial at a pyramid top is a full block one level above
+        // the last stair ring; it is supported by the ring even though it only
+        // touches it edge-to-edge.
+        if (build.cells[next] && (roofStep(next) || dy > 0)) push(nx, ny, nz)
+      }
+    }
   }
   let floating = 0
   for (let position = 0; position < build.cells.length; position += 1) if (build.cells[position] && !seen[position]) floating += 1

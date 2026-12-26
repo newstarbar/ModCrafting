@@ -24,9 +24,11 @@ description: Code-First Minecraft mod engineering workflow (Fabric 1.21.4 Mojmap
 
 3. **原生 Minecraft 资源与资产工作室**
    - **贴图**：使用 `mod_texture` 统一读写 `assets/<modid>/textures/{item,block,entity,gui,particle}/*.png`（支持 AI 生成图去背像素化/描边质检）。
+   - **物品图标 / 手持武器**：先调用 `mod_texture` 的 `synthesize`（带 `textureId`、`archetype`、`material`、可选 `size` 16/32/64）直接生成对角线构图清晰、带描边和材质明暗的候选图，再 `save` 候选；`prompt` 也会返回同一构图规范与 `synthesis` 建议。手持物品不要只留在平面图标：在内容对象加 `held: { archetype, material }`，保存时会自动生成居中、带原版 `item/handheld` 第三人称/第一人称变换的三维体素模型（沿用 `voxel` 的编辑/编译/质检链路）。
+   - **生物模型与动作**：`content` 的 entity 对象支持 `appearance.boxes` + `appearance.animations`。骨架可用人形/四足/鸟形/魔像预设，工作台“生物外观”里可一键套用预设、按主题自动绘制皮肤并添加 idle/walk/attack/use/hurt/manual 关键帧动作；`content` 的 `template` 返回 `rigPresets`、`animationPresets` 与 `animationGuide`。保存后生成的 `ContentEntity` 提供 `playAnimation("wave", 20)` / `stopAnimation()`，`swingHand` 会自动触发 attack，受伤/使用物品自动触发 hurt/use；模型由 `ContentAnimations` 直接驱动任意深度的父子关节。
    - **3D 模型与 Blockstate**：使用 `mod_model` 直接读写原生 `models/block/*.json`、`models/item/*.json` 与 `blockstates/*.json`；1.21.4 物品必须配套 `assets/<modid>/items/<name>.json`，否则游戏内显示紫黑块。
    - **配方与语言**：使用 `mod_data` 读写 `data/<modid>/recipe/*.json` 与 `assets/<modid>/lang/{zh_cn,en_us}.json`，并补齐 `scan` 提示的缺失翻译键。
-   - **建筑结构**（启用 `--toolsets=build` 时）：离线用 `mc_build_workspace` 编译结构 NBT，再用 `mc_build_studio` 导入（注意空白工位参数是对象 `size: { x, y, z }`，不是数组）。
+   - **建筑结构**（启用 `--toolsets=build` 时）：离线用 `mc_build_workspace` 的 `template` 读取体量→屋顶四带→纵深→配色→细部的设计指南；`generate` 优先选 `cottage`/`lodge`/`pagoda`/`bridge` 等预设并改参数，`validate` 会检查平墙、缺台基、屋檐齐平、屋面同色、山墙/窗户错位等问题，`preview` 看多视图后再保存；最后用 `mc_build_studio` 导入（注意空白工位参数是对象 `size: { x, y, z }`，不是数组）。
 
 4. **快迭代验证闭环**
    - 改完代码与资源后先跑 `mod_validate`（检查元数据、Entrypoint/Mixin 类存在性、模型/贴图/物品定义断链）。

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { layoutEntityBoxes, poseEntityBoxes, transformEntityPoint, type EntityAppearance, type EntityBox } from '../../modcrafting-core/src/entity-appearance.ts'
+import { layoutEntityBoxes, poseEntityBoxesWithAnimations, transformEntityPoint, type EntityAppearance, type EntityBox } from '../../modcrafting-core/src/entity-appearance.ts'
 
 type Vec3 = [number, number, number]
 type Pose = 'rest' | 'walk' | 'death'
@@ -23,6 +23,11 @@ export function EntityModelPreview({ appearance, image }: { appearance: EntityAp
   const [frequency, setFrequency] = useState(0), [amplitude, setAmplitude] = useState(0.8)
   const [deathProgress, setDeathProgress] = useState(1)
   const [playing, setPlaying] = useState(false), [showJoints, setShowJoints] = useState(false)
+  const [clock, setClock] = useState(0), [activeClip, setActiveClip] = useState('auto')
+  const clips = appearance.animations ?? []
+  const actionClips = clips.filter(clip => clip.trigger !== 'idle' && clip.trigger !== 'walk')
+  const chosenClip = actionClips.find(clip => clip.name === activeClip)
+  useEffect(() => { if (activeClip !== 'auto' && !actionClips.some(clip => clip.name === activeClip)) setActiveClip('auto') }, [activeClip, clips.length])
   const [texture, setTexture] = useState<ImageData>()
   const [message, setMessage] = useState('')
 
@@ -43,12 +48,13 @@ export function EntityModelPreview({ appearance, image }: { appearance: EntityAp
   }, [image, appearance.mode, appearance.textureSize[0], appearance.textureSize[1]])
 
   useEffect(() => {
-    if (appearance.mode !== 'custom' || pose !== 'walk' || !playing) return
+    if (appearance.mode !== 'custom' || !playing) return
     let frame = 0, previous: number | undefined
     const tick = (time: number) => {
       if (previous !== undefined) {
         const elapsed = Math.min((time - previous) / 1000, 0.1)
-        setFrequency(value => (value + elapsed * 4) % (Math.PI * 2))
+        setClock(value => (value + elapsed) % 3600)
+        if (pose === 'walk') setFrequency(value => (value + elapsed * 4) % (Math.PI * 2))
       }
       previous = time
       frame = requestAnimationFrame(tick)
@@ -67,7 +73,15 @@ export function EntityModelPreview({ appearance, image }: { appearance: EntityAp
     try {
       const regions = new Map(layoutEntityBoxes(appearance.boxes, appearance.textureSize).regions.map(region => [region.boxId, region]))
       // Never mutate the authored boxes. Both corners and joint pivots use the same core hierarchy transform.
-      const boxes = poseEntityBoxes(appearance.boxes, pose === 'walk' ? frequency : 0, pose === 'walk' ? amplitude : 0, pose === 'death' ? deathProgress : 0)
+      const boxes = poseEntityBoxesWithAnimations(appearance.boxes, appearance.animations, {
+        limbFrequency: pose === 'walk' ? frequency : 0,
+        limbAmplitude: pose === 'walk' ? amplitude : 0,
+        deathProgress: pose === 'death' ? deathProgress : 0,
+        age: clock,
+        gait: pose === 'walk' ? amplitude : 0,
+        active: chosenClip ? chosenClip.name : undefined,
+        activeTime: chosenClip ? (chosenClip.loop ? clock % chosenClip.duration : clock % (chosenClip.duration + 0.25)) : 0
+      })
       const projected = boxes.map(box => corners(box).map(corner => transformEntityPoint(boxes, box.id, corner)))
       const pivots = new Map(boxes.map(box => [box.id, transformEntityPoint(boxes, box.id, box.pivot)]))
       const camera = (point: Vec3) => {
@@ -120,7 +134,7 @@ export function EntityModelPreview({ appearance, image }: { appearance: EntityAp
       }
       setMessage('')
     } catch (cause) { setMessage(String(cause)) }
-  }, [appearance, yaw, pitch, texture, pose, frequency, amplitude, deathProgress, showJoints])
+  }, [appearance, yaw, pitch, texture, pose, frequency, amplitude, deathProgress, showJoints, clock, activeClip])
 
   if (appearance.mode !== 'custom') return null
   return <div className="appearance-preview" aria-label="关节模型预览">
@@ -128,8 +142,13 @@ export function EntityModelPreview({ appearance, image }: { appearance: EntityAp
     <canvas ref={canvasRef} aria-label="生物模型近似预览" />
     <div className="appearance-view-controls">
       <label>姿势<select aria-label="预览姿势" value={pose} onChange={event => { setPose(event.target.value as Pose); setPlaying(false) }}><option value="rest">静态 / 编辑姿势</option><option value="walk">走路</option><option value="death">死亡</option></select></label>
+      {clips.length > 0 && <>
+        <button aria-label="播放或暂停动作预览" aria-pressed={playing} onClick={() => setPlaying(value => !value)}>{playing ? '暂停动作' : '播放动作'}</button>
+        <label>动作<select aria-label="预览动作" value={activeClip} onChange={event => { setActiveClip(event.target.value); setClock(0) }}><option value="auto">自动（待机 / 走路）</option>{actionClips.map(clip => <option key={clip.name} value={clip.name}>{clip.name} · {clip.duration.toFixed(2)}s</option>)}</select></label>
+        <small>时间 {(clock % 10).toFixed(2)} s · {clips.length} 段动作</small>
+      </>}
       {pose === 'walk' && <>
-        <button aria-label="播放或暂停走路预览" aria-pressed={playing} onClick={() => setPlaying(value => !value)}>{playing ? '暂停走路' : '播放走路'}</button>
+        {clips.length === 0 && <button aria-label="播放或暂停走路预览" aria-pressed={playing} onClick={() => setPlaying(value => !value)}>{playing ? '暂停走路' : '播放走路'}</button>}
         <label>相位<input aria-label="走路相位" type="range" min={0} max={Math.PI * 2} step={0.01} value={frequency} onChange={event => { setPlaying(false); setFrequency(Number(event.target.value)) }} /></label>
         <label>幅度<input aria-label="走路幅度" type="range" min={0} max={1} step={0.01} value={amplitude} onChange={event => setAmplitude(Number(event.target.value))} /></label>
         <small>相位 {frequency.toFixed(2)} rad · 幅度 {Math.round(amplitude * 100)}%</small>

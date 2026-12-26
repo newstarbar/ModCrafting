@@ -6,7 +6,8 @@ import { contentObjectSchema, contentKinds, contentForms, newContentObject, type
 import { generateContent } from './content-codegen.ts'
 import { neoForgeContentIndex, registrationFor } from './loaders/neoforge-content.ts'
 import { forgeRegistrationFor } from './loaders/forge-content.ts'
-import { baseTextureSize, validateEntityTexture, validatePixelTexture } from './entity-appearance.ts'
+import { baseTextureSize, entityAnimationPresets, entityRigPresets, validateEntityTexture, validatePixelTexture } from './entity-appearance.ts'
+import { ENTITY_COLOR_THEMES } from './entity-art.ts'
 import { inspectFabricProject, lookupMinecraftData } from './node.ts'
 import { gateFabricProject, projectLayout } from './version/project-gate.ts'
 import { dialectSignature, deriveResourceLayout } from './resources/layout.ts'
@@ -122,6 +123,8 @@ function decodeTexturePng(raw?: string): Buffer | undefined {
   return buffer
 }
 function validateContentTexture(root: string, value: ContentObject, supplied?: Buffer): Buffer | undefined {
+  // Voxel and held models compile their own atlas PNG; no external icon is needed.
+  if (value.voxel || value.held) return undefined
   if (value.kind === 'entity' && value.appearance) {
     const custom = value.appearance.mode === 'custom'
     const expected = custom ? value.appearance.textureSize : baseTextureSize(value.parameters.baseEntity)
@@ -148,7 +151,7 @@ function validateContentTexture(root: string, value: ContentObject, supplied?: B
 }
 function validateResources(paths: RuntimePaths, root: string, value: ContentObject, suppliedTexture?: Buffer) {
   const knowledge = projectRuntimePaths(paths, root)
-  if (!value.voxel) {
+  if (!value.voxel && !value.held) {
     const vanilla = value.texture.startsWith('minecraft:')
     if (!vanilla) {
       const png = suppliedTexture ?? bytes(root, textureFile(value))
@@ -194,7 +197,7 @@ function readManaged(root: string, modId: string, id: string, image = false, pat
     const generatedAll: Array<{ path: string; content: string | Buffer }> = [...generated.files, ...generated.assets]
     const owned = generatedAll.map(target => target.path)
     const shared = sharedFiles(modId, storedLoader, storedMinecraft)
-    const tracked = [...new Set([file, ...owned, ...shared, ...(value.texture.startsWith('minecraft:') || value.voxel ? [] : [textureFile(value)])])].sort()
+    const tracked = [...new Set([file, ...owned, ...shared, ...(value.texture.startsWith('minecraft:') || value.voxel || value.held ? [] : [textureFile(value)])])].sort()
     document.files = owned
     document.revision = hash(JSON.stringify(tracked.map(file => [file, bytes(root, file)?.toString('base64') ?? null])))
     if (!stored.files || JSON.stringify(Object.keys(stored.files).sort()) !== JSON.stringify([...owned].sort())) throw Error('生成文件清单不匹配，请交由 Agent 检查')
@@ -238,7 +241,12 @@ function readManaged(root: string, modId: string, id: string, image = false, pat
   } catch (cause) { document.editable = false; document.reason = String(cause) }
   return document
 }
-function preview(paths: RuntimePaths, root: string, modId: string, value: ContentObject, expected: string | null, suppliedTexture?: string) {
+function preview(paths: RuntimePaths, root: string, modId: string, rawValue: ContentObject, expected: string | null, suppliedTexture?: string) {
+  // Held models compile their own atlas; point the manifest/UI at that atlas so a
+  // saved object never advertises an unrelated placeholder icon.
+  const value: ContentObject = rawValue.held && !rawValue.voxel
+    ? { ...rawValue, texture: `${rawValue.id.split(':')[0]}:${rawValue.kind === 'block' ? 'block' : 'item'}/${rawValue.id.split(':')[1]}_atlas` }
+    : rawValue
   const name = idName(value.id, modId), file = manifestPath(name), exists = bytes(root, file), textureBytes = decodeTexturePng(suppliedTexture)
   const existing = exists ? readManaged(root, modId, value.id) : undefined
   if (existing) {
@@ -247,8 +255,8 @@ function preview(paths: RuntimePaths, root: string, modId: string, value: Conten
     if (existing.value!.kind !== value.kind) fail('CONTENT_READ_ONLY', '已有对象不能改变注册类型；请新建不同 ID')
   } else if (expected !== null) fail('CONTENT_CONFLICT', '原对象已被移走，不能按旧版本写入')
   validateResources(paths, root, value, textureBytes)
-  // Voxel objects compile their atlas PNG through generated assets; a painted texture is not part of that flow.
-  const contentTexture = value.voxel ? undefined : validateContentTexture(root, value, textureBytes)
+  // Voxel/held objects compile their atlas PNG through generated assets; a painted texture is not part of that flow.
+  const contentTexture = value.voxel || value.held ? undefined : validateContentTexture(root, value, textureBytes)
   const texturePath = contentTexture ? textureFile(value) : undefined
   const textureSha256 = contentTexture ? hash(contentTexture) : undefined
   const generated = generateContent(value, { splitClient: splitClient(root), layout: layoutFor(root), loader: inspectFabricProject(root).loader })
@@ -305,7 +313,7 @@ function preview(paths: RuntimePaths, root: string, modId: string, value: Conten
       ...(binary ? { binary: true, size: (target.content as Buffer).length } : {})
     }
   })
-  const context = [...shared.slice(3), ...(texturePath ? [texturePath] : []), ...(value.texture.startsWith('minecraft:') || value.voxel || texturePath ? [] : [textureFile(value)])].map(file => [file, file === texturePath ? contentTexture?.toString('base64') ?? null : bytes(root, file)?.toString('base64') ?? null])
+  const context = [...shared.slice(3), ...(texturePath ? [texturePath] : []), ...(value.texture.startsWith('minecraft:') || value.voxel || value.held || texturePath ? [] : [textureFile(value)])].map(file => [file, file === texturePath ? contentTexture?.toString('base64') ?? null : bytes(root, file)?.toString('base64') ?? null])
   const previousTexture = texturePath ? bytes(root, texturePath) : undefined
   return { ok: true, value, files: changes, image: previewImage(paths, root, value, generated.previewPng ?? contentTexture), texture: texturePath ? { path: texturePath, base64: contentTexture!.toString('base64'), sha256: textureSha256, beforeSha256: previousTexture ? hash(previousTexture) : null, width: contentTexture!.readUInt32BE(16), height: contentTexture!.readUInt32BE(20) } : undefined, previewRevision: hash(JSON.stringify({ changes, context })) }
 }
@@ -384,7 +392,17 @@ export function contentWorkspace(paths: RuntimePaths, raw: ContentRequest): Reco
   const projectGate = gateFabricProject(project)
   if (!projectGate.ok) fail('PROJECT_UNAVAILABLE', projectGate.message)
   const modId = project.modId!
-  if (request.action === 'template') return { ok: true, value: newContentObject(request.kind, modId), fields: contentForms[request.kind].fields, hint: contentForms[request.kind].hint }
+  if (request.action === 'template') {
+    const template = { ok: true, value: newContentObject(request.kind, modId), fields: contentForms[request.kind].fields, hint: contentForms[request.kind].hint }
+    if (request.kind !== 'entity') return template
+    return {
+      ...template,
+      rigPresets: entityRigPresets().map(preset => ({ id: preset.id, name: preset.name, description: preset.description, boxCount: preset.boxes.length })),
+      animationPresets: Object.fromEntries(entityRigPresets().map(preset => [preset.id, entityAnimationPresets(preset.id)])),
+      colorThemes: ENTITY_COLOR_THEMES.map(theme => ({ id: theme.id, name: theme.name, fur: theme.fur, belly: theme.belly, accent: theme.accent })),
+      animationGuide: '在 appearance.animations 加入动作：trigger=idle 常驻循环、walk 随步幅强度混合、attack/use/hurt 自动触发、manual 用 ContentEntity#playAnimation("name") 手动触发；rotation 单位为度（x=pitch 前后摆，y=yaw 转向，z=roll 侧抬），translation 单位为模型像素，scale=1 为原大。关键帧从 0 到 duration 严格递增。'
+    }
+  }
   if (request.action === 'read') return { ok: true, document: readManaged(root, modId, request.id, true, paths) }
   if (request.action === 'list') {
     const documents = walk(root, '.modcrafting/content').filter(file => /^\.modcrafting\/content\/[a-z][a-z0-9_]{0,47}\.json$/.test(file)).map(file => readManaged(root, modId, `${modId}:${path.basename(file, '.json')}`))

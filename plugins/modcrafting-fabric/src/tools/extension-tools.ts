@@ -73,7 +73,7 @@ export function registerBuildTools(ctx: ToolContext): void {
 
   registerTool('mc_build_workspace', {
     ...metaFor('mc_build_workspace'),
-    description: 'Author Minecraft structures offline using BuildSpec: `generate` parametric templates (cottage/manor/terrain/tower/cone/wall/arch/roof), `template`, `validate`, `preview` PNG (iso/top/front/side/sheet), `compile`, `save` (.modcrafting/builds/<id>/structure.nbt + reveal.json), or `preview_structure`.',
+    description: 'Author Minecraft structures offline using BuildSpec: `generate` architectural presets (cottage/lodge/pagoda/bridge/manor/terrain/tower/cone/wall/arch/roof with 7 material styles, roof ridge/eave/gable bands and aligned windows), `template` (returns the massing-to-detail guide and licence-checked references), `validate` (schema + design lint), `preview` PNG (iso/top/front/side/sheet), `compile`, `save` (.modcrafting/builds/<id>/structure.nbt + reveal.json), or `preview_structure`.',
     inputSchema: buildRequestSchema
   }, async (request) => {
     try {

@@ -5,6 +5,7 @@ import { meshVoxel, rectToCuboid, type VoxelRect } from './voxel-mesh.ts'
 import { buildAtlas, renderTile, resolvePalette, tileFor, tileRectUvMc, type AtlasResult, type ResolvedPalette } from './voxel-atlas.ts'
 import { encodePng } from './voxel-png.ts'
 import type { ContentObject } from './content-model.ts'
+import { HELD_ITEM_DISPLAY } from './held-models.ts'
 import { FABRIC_TARGET } from './domain.ts'
 import { deriveResourceLayout, type ResourceLayout } from './resources/layout.ts'
 import { getRegistry } from './version/registry.ts'
@@ -167,7 +168,7 @@ export function analyzeVoxel(dsl: VoxelDsl): VoxelAnalysis {
   }
 }
 
-const itemDisplay = {
+const legacyItemDisplay = {
   gui: { rotation: [30, 225, 0], translation: [0, 0, 0], scale: [0.625, 0.625, 0.625] },
   ground: { translation: [0, 3, 0], scale: [0.25, 0.25, 0.25] },
   fixed: { rotation: [0, 180, 0], scale: [0.5, 0.5, 0.5] },
@@ -177,6 +178,7 @@ const itemDisplay = {
   firstperson_lefthand: { rotation: [0, 225, 0], scale: [0.4, 0.4, 0.4] }
 }
 const variantOf = (face: string) => face === 'up' ? 'top' as const : face === 'down' ? 'bottom' as const : 'side' as const
+const round4 = (value: number) => Math.round(value * 10000) / 10000
 
 export function compileVoxel(value: ContentObject, layout: ResourceLayout = deriveResourceLayout(FABRIC_TARGET.minecraft, getRegistry())): { models: GeneratedFile[]; assets: GeneratedAsset[]; previewPng: Buffer; stats: VoxelStats; warnings: string[] } {
   if (!value.voxel) fail('VOXEL_DSL_MISSING', '内容对象没有体素模型')
@@ -188,19 +190,28 @@ export function compileVoxel(value: ContentObject, layout: ResourceLayout = deri
   const kindDir = isBlock ? 'block' : 'item'
   const atlasId = `${modId}:${kindDir}/${name}_atlas`
   const unit = 16 / Math.max(...analysis.size)
+  // Item models use model-space origin at the bottom centre; voxel grids start at
+  // (0,0,0), so centre the extruded slab in the 16³ item volume before applying
+  // the hand-held display transform. Without this a thin blade sits ~6 px off the
+  // wrist pivot and visibly floats away from the hand in first person.
+  const shift = isBlock ? [0, 0, 0] : [
+    (16 - analysis.size[0] * unit) / 2,
+    (16 - analysis.size[1] * unit) / 2,
+    8 - (analysis.size[2] * unit) / 2
+  ]
   const elements = analysis.rects.map(rect => {
     const cuboid = rectToCuboid(rect, unit)
     const symbol = analysis.symbols[cuboid.value - 1]
     const tile = tileFor(analysis.atlas.tiles, symbol, variantOf(cuboid.face))
     return {
-      from: cuboid.from,
-      to: cuboid.to,
+      from: cuboid.from.map((value, axis) => round4(value + shift[axis])),
+      to: cuboid.to.map((value, axis) => round4(value + shift[axis])),
       faces: { [cuboid.face]: { uv: tileRectUvMc(tile, analysis.atlas.width, analysis.atlas.height), texture: '#0' } }
     }
   })
   const model = isBlock
     ? { parent: 'block/block', textures: { '0': atlasId, particle: `${modId}:block/${name}_particle` }, elements }
-    : { textures: { '0': atlasId }, display: itemDisplay, elements }
+    : { textures: { '0': atlasId }, display: value.held ? HELD_ITEM_DISPLAY : legacyItemDisplay, elements }
   const modelPath = isBlock ? layout.blockModelPath(modId, name) : layout.itemModelPath(modId, name)
   const modelContent = JSON.stringify(model, null, 2) + '\n'
   const atlasPng = encodePng(analysis.atlas.width, analysis.atlas.height, analysis.atlas.pixels)

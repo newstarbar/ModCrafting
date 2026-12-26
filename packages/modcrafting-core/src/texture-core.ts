@@ -1,3 +1,5 @@
+import { inferItemArchetype, inferItemMaterial, itemArchetypeGuide, ITEM_ARCHETYPES, type ItemArchetype } from './item-art.ts'
+
 export type RGBAImage = { width: number; height: number; data: Uint8ClampedArray }
 export type TextureSize = 16 | 32 | 64
 export type BackgroundMode = 'auto' | 'keep' | 'chroma' | 'color'
@@ -64,6 +66,12 @@ export type TextureBrief = {
   palette: string[]
   target: { textureId: string; filePath: string }
   standard: string
+  archetype: ItemArchetype
+  material: string
+  composition: string
+  mustShow: string[]
+  /** Ready-to-call deterministic fallback that draws the same archetype on the native grid. */
+  synthesis: { action: 'synthesize'; textureId: string; archetype: ItemArchetype; material: string; description: string; size: TextureSize }
   checklist: string[]
   instructions: string[]
 }
@@ -619,23 +627,35 @@ function detectUpscale(image: RGBAImage): number {
 }
 
 const ARCHETYPES: Array<{ standard: string; words: string[]; hint: string }> = [
-  { standard: 'sword', words: ['sword', '剑', 'blade'], hint: 'diagonal blade pointing up-right, crossguard, short grip, pommel' },
-  { standard: 'pickaxe', words: ['pickaxe', '镐'], hint: 'centered head with two pointed ends, straight handle, readable silhouette' },
-  { standard: 'axe', words: ['axe', '斧'], hint: 'single broad blade, eye/socket, straight handle' },
-  { standard: 'shovel', words: ['shovel', 'spade', '铲'], hint: 'flat scoop head, short neck, straight handle' },
-  { standard: 'hoe', words: ['hoe', '锄'], hint: 'perpendicular blade, short neck, straight handle' },
-  { standard: 'bow', words: ['bow', '弓'], hint: 'curved limbs, string, centered grip' },
+  { standard: 'sword', words: ['sword', '长剑', '剑', 'blade'], hint: 'diagonal blade pointing up-right, crossguard, short grip, pommel' },
+  { standard: 'dagger', words: ['dagger', '匕首', '短剑'], hint: 'short broad blade, clear crossguard, compact grip' },
+  { standard: 'spear', words: ['spear', 'lance', '长矛', '长枪'], hint: 'long straight shaft, collar, leaf-shaped tip' },
+  { standard: 'pickaxe', words: ['pickaxe', '镐'], hint: 'crescent head with two pointed ends, diagonal handle, readable silhouette' },
+  { standard: 'axe', words: ['axe', '战斧', '斧'], hint: 'single broad blade on one side, eye/socket, diagonal handle' },
+  { standard: 'shovel', words: ['shovel', 'spade', '铲', '锹'], hint: 'rounded scoop head, short neck, diagonal handle' },
+  { standard: 'hoe', words: ['hoe', '锄'], hint: 'perpendicular hook blade, short neck, diagonal handle' },
+  { standard: 'hammer', words: ['hammer', 'maul', '锤'], hint: 'heavy square/diamond head with bevel, short grip' },
+  { standard: 'staff', words: ['staff', 'wand', 'scepter', '法杖', '魔杖', '权杖', '杖'], hint: 'long shaft, ornate ring/cradle head with centered gem' },
+  { standard: 'bow', words: ['bow', '弓'], hint: 'curved limbs, taut string, centered grip' },
+  { standard: 'shield', words: ['shield', '盾'], hint: 'front-facing heater shield, metal rim, central emblem' },
   { standard: 'crossbow', words: ['crossbow', '弩'], hint: 'horizontal bow limbs, stock, trigger housing' },
   { standard: 'armor', words: ['helmet', 'chestplate', 'leggings', 'boots', 'armor', '头盔', '胸甲', '护腿', '靴'], hint: 'recognizable armor piece with clear plate/seam structure' },
-  { standard: 'potion', words: ['potion', 'bottle', '药水'], hint: 'rounded bottle, neck, cork, liquid body' },
+  { standard: 'potion', words: ['potion', 'bottle', '药水', '药剂'], hint: 'rounded bottle, neck, cork, liquid body' },
   { standard: 'book', words: ['book', 'tome', '书'], hint: 'cover, spine, page block, clasp if requested' },
-  { standard: 'food', words: ['apple', 'bread', 'meat', 'carrot', 'food', '食物', '苹果', '面包'], hint: 'compact food silhouette with one clear bite or texture cue' }
+  { standard: 'food', words: ['apple', 'bread', 'meat', 'carrot', 'food', '食物', '苹果', '面包'], hint: 'compact food silhouette with one clear bite or texture cue' },
+  { standard: 'gem', words: ['gem', 'crystal', 'shard', '宝石', '水晶', '结晶'], hint: 'vertical faceted crystal with sharp outline and top-left highlight' }
 ]
 
 export function detectStandard(text: string): { standard: string; hint?: string } {
   const lower = text.toLowerCase()
   const found = ARCHETYPES.find(value => value.words.some(word => lower.includes(word)))
   return found ? { standard: found.standard, hint: found.hint } : { standard: 'generic' }
+}
+
+function standardArchetype(standard: string, text: string): ItemArchetype {
+  if ((ITEM_ARCHETYPES as readonly string[]).includes(standard)) return standard as ItemArchetype
+  if (['crossbow', 'armor', 'book'].includes(standard)) return 'sword'
+  return inferItemArchetype(text, 'sword')
 }
 
 export function textureFileFor(textureId: string): string {
@@ -649,8 +669,12 @@ export function buildTextureBrief(input: TextureBriefInput): TextureBrief {
   const rawName = input.itemId?.includes(':') ? input.itemId.split(':')[1] : input.itemId
   const textureName = rawName?.startsWith('item/') ? rawName : `item/${(rawName || input.description).toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'texture'}`
   const textureId = `${modId}:${textureName}`
-  const background = input.background === 'auto' || !input.background ? (size === 16 ? 'magenta' : 'magenta') : input.background
-  const detected = detectStandard(`${input.description} ${input.itemId || ''}`)
+  const background = input.background === 'auto' || !input.background ? 'magenta' : input.background
+  const text = `${input.description} ${input.itemId || ''}`
+  const detected = detectStandard(text)
+  const archetype = standardArchetype(detected.standard, text)
+  const material = inferItemMaterial(text, archetype)
+  const guide = itemArchetypeGuide(archetype)
   const palette = input.palette?.filter(validHex).slice(0, 16) ?? []
   const detail = input.style === 'detailed'
     ? 'Moderate detail within the native grid, still readable at the target size; do not imitate a smooth illustration.'
@@ -659,12 +683,14 @@ export function buildTextureBrief(input: TextureBriefInput): TextureBrief {
     `A single Minecraft item icon of ${input.description}, centered and isolated.`,
     `Native ${size}x${size} pixel art drawn directly on the target grid; crisp integer pixels, no anti-aliasing, no smooth gradients.`,
     detected.hint ? `Preserve the recognizable ${detected.standard} macro silhouette: ${detected.hint}.` : 'Use a clear, readable object silhouette.',
-    `Upper-left lighting, 3-5 value steps per material, limited palette (${palette.length || 16} colors).`,
+    `Hand-held icon layout: ${guide.composition}.`,
+    `Must show: ${guide.mustShow.join('; ')}. Material accent: ${material}.`,
+    `Upper-left lighting, 3-5 value steps per material (shadow / base / light / highlight), limited palette (${palette.length || 16} colors), dark 1 px outer outline.`,
     `${detail} One dominant material mass; avoid unnecessary runes, gems, halos, or decorative noise.`,
     background === 'transparent' ? 'Transparent background (or solid chroma background if transparency is unsupported).' : `Solid pure ${background === 'magenta' ? 'magenta (#FF00FF)' : 'white (#FFFFFF)'} background for clean background removal.`,
-    'Square 1:1 composition with 1-2 pixels of transparent margin around the object.'
+    'Square 1:1 composition with 1-2 pixels of transparent margin around the object; no part may touch the canvas edge.'
   ].join(' ')
-  const negativePrompt = 'blurry, photo, photorealistic, 3D render, anti-aliasing, smooth gradient, soft shadow, drop shadow, text, letters, watermark, logo, frame, border, multiple objects, scene, perspective, background scenery, noisy texture, high resolution fake detail'
+  const negativePrompt = 'blurry, photo, photorealistic, 3D render, anti-aliasing, smooth gradient, soft shadow, drop shadow, text, letters, watermark, logo, frame, border, multiple objects, scene, perspective, background scenery, noisy texture, high resolution fake detail, floating disconnected fragments, blade touching canvas edge, cropped tip, flat horizontal weapon, missing handle'
   return {
     prompt,
     negativePrompt,
@@ -673,15 +699,22 @@ export function buildTextureBrief(input: TextureBriefInput): TextureBrief {
     palette,
     target: { textureId, filePath: textureFileFor(textureId) },
     standard: detected.standard,
+    archetype,
+    material,
+    composition: guide.composition,
+    mustShow: guide.mustShow,
+    synthesis: { action: 'synthesize', textureId, archetype, material, description: input.description, size },
     checklist: [
       '主体在 16×16 下仍能被一眼认出',
+      '手持工具沿左下→右上对角线排布，握柄、护手/头部、刃尖分段清楚',
       '背景干净且能自动抠除',
-      '轮廓清晰，没有抗锯齿或渐变',
-      '颜色数量受控，材质明暗层次可读',
+      '轮廓有 1px 深色描边，没有抗锯齿、渐变或贴边裁切',
+      '颜色数量受控：每个材质 3–5 个明暗台阶，左上亮、右下暗',
       '没有文字、水印、边框和多余装饰'
     ],
     instructions: [
-      '由 Agent 自动完成全流程，不要让用户手动执行每一步：拿到 brief 后立即用宿主图像工具按 prompt 生成正方形 PNG，接着连续调用 import（sourcePath 或 sourceBase64）→ save → bind（工程已有对应内容对象时），中途不要停下等用户确认。',
+      '由 Agent 自动完成全流程，不要让用户手动执行每一步：优先调用 mod_texture 的 synthesize（只需 archetype/material，可重复且保证 16×16 对角线构图）；想用图像模型时，用本 brief 的 prompt 生成正方形 PNG 后调用 import → save → bind，中途不要停下等用户确认。',
+      '手持物品的 3D 外观不要只靠平面图标：先用 synthesize 生成同 archetype/material 的 16×16 平面图，再在内容对象里设置 held: { archetype, material } 自动生成带原版 item/handheld 视角变换的三维体素模型，保持平面图与手持模型配色一致。',
       '保存后一次性汇报：质检结果与警告、纹理路径、绑定情况，并提醒重新构建、重启客户端后查看。',
       '浏览器工作台的“贴图”模块只作为可选的逐像素润色入口，向用户提一句即可；用户不满意再引导打开，不要默认要求用户手工编辑。'
     ]

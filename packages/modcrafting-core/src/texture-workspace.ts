@@ -7,6 +7,7 @@ import {
   validHex, type RGBAImage, type TextureAnalysis, type TextureOptions, type TextureSize
 } from './texture-core.ts'
 import { decodePng, decodeRgbaBase64, encodePng, encodeRgbaBase64, isPng, MAX_TEXTURE_SOURCE_BYTES, pngDataUrl } from './texture-png.ts'
+import { ITEM_ARCHETYPES, synthesizeItemTexture, type ItemArchetype } from './item-art.ts'
 import { inspectFabricProject } from './node.ts'
 import { gateFabricProject } from './version/project-gate.ts'
 import { CoreError } from './runtime.ts'
@@ -41,17 +42,26 @@ const texturePreviewRequest = z.object({ action: z.literal('preview'), projectPa
 const textureListRequest = z.object({ action: z.literal('list'), projectPath: projectPathField, textureId: z.string().min(1).max(200).optional() }).strict()
 const textureReadRequest = z.object({ action: z.literal('read'), projectPath: projectPathField, textureId: z.string().min(1).max(200) }).strict()
 const textureSaveRequest = z.object({ action: z.literal('save'), projectPath: projectPathField, textureId: z.string().min(1).max(200), candidateId: z.string().uuid().optional(), pixelsBase64: z.string().min(1).optional(), width: z.number().int().min(1).max(256).optional(), height: z.number().int().min(1).max(256).optional(), options: optionsSchema.optional(), expectedRevision: revisionSchema.nullable(), previewRevision: revisionSchema }).strict()
+const textureSynthesizeRequest = z.object({
+  action: z.literal('synthesize'),
+  projectPath: projectPathField,
+  textureId: z.string().min(1).max(200),
+  description: z.string().trim().max(500).optional(),
+  archetype: z.enum(ITEM_ARCHETYPES).optional(),
+  material: z.string().trim().min(1).max(32).optional(),
+  size: sizeSchema.optional()
+}).strict()
 
 /** Texture editing requests that do not require the content module. */
 export const textureEditRequestSchema = z.discriminatedUnion('action', [
-  texturePromptRequest, textureImportRequest, texturePreviewRequest, textureListRequest, textureReadRequest, textureSaveRequest
+  texturePromptRequest, textureImportRequest, textureSynthesizeRequest, texturePreviewRequest, textureListRequest, textureReadRequest, textureSaveRequest
 ])
 
 /** Binding a saved texture to an authored content object; owned by the content integration. */
 export const textureBindRequestSchema = z.object({ action: z.literal('bind'), projectPath: projectPathField, contentId: z.string().min(1).max(200), textureId: z.string().min(1).max(200), expectedRevision: revisionSchema.nullable() }).strict()
 
 export const textureRequestSchema = z.discriminatedUnion('action', [
-  texturePromptRequest, textureImportRequest, texturePreviewRequest, textureListRequest, textureReadRequest, textureSaveRequest, textureBindRequestSchema
+  texturePromptRequest, textureImportRequest, textureSynthesizeRequest, texturePreviewRequest, textureListRequest, textureReadRequest, textureSaveRequest, textureBindRequestSchema
 ])
 export type TextureRequest = z.input<typeof textureRequestSchema>
 type ParsedTextureRequest = z.output<typeof textureRequestSchema>
@@ -281,6 +291,36 @@ export function textureWorkspace(paths: RuntimePaths, raw: TextureRequest, conte
   }
 
   const target = textureTarget(request.textureId, modId)
+
+  if (request.action === 'synthesize') {
+    const synthesized = synthesizeItemTexture({
+      archetype: request.archetype as ItemArchetype | undefined,
+      material: request.material,
+      description: request.description,
+      itemId: request.textureId,
+      size: request.size
+    })
+    const png = Buffer.from(encodePng(synthesized.image))
+    const candidateId = randomUUID(), directory = safe(path.join(candidateRoot(paths, root, target.name), candidateId))
+    mkdirSync(directory, { recursive: true })
+    const meta: CandidateMeta = {
+      tool: 'modcrafting-texture', version: 1, candidateId, textureId: request.textureId, name: target.name,
+      createdAt: new Date().toISOString(), options: analysisOptions(synthesized.image), prompt: `synthesize:${synthesized.archetype}:${synthesized.material}`,
+      sourceHash: hash(png), palette: synthesized.hexPalette, metrics: {}, failures: [], warnings: []
+    }
+    writeFileSync(safe(path.join(directory, 'source.png')), png, { flag: 'wx' })
+    writeFileSync(safe(path.join(directory, 'texture.png')), png, { flag: 'wx' })
+    writeFileSync(safe(path.join(directory, 'meta.json')), json(meta), { flag: 'wx' })
+    pruneCandidates(paths, root, target.name)
+    const analysis = analyzeTexture(synthesized.image, analysisOptions(synthesized.image))
+    meta.metrics = analysis.metrics; meta.warnings = analysis.warnings; meta.failures = analysis.failures
+    writeFileSync(safe(path.join(directory, 'meta.json')), json(meta), { flag: 'w' })
+    const current = projectRevision(root, target.file)
+    return qualityPayload(request.textureId, target.file, png, synthesized.image, analysis, current.revision, {
+      candidateId, archetype: synthesized.archetype, material: synthesized.material, rows: synthesized.rows,
+      heldModel: { archetype: synthesized.archetype, material: synthesized.material, display: 'vanilla item/handheld' }
+    })
+  }
 
   if (request.action === 'read') {
     const current = projectRevision(root, target.file)

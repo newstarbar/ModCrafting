@@ -6,7 +6,7 @@ import {
   buildAsciiViews, buildLimits, buildSpecSchema, evaluateBuild, formatBuildIssues, lintBuild,
   validateBlockStates, validateBuild, type BlockState, type BuildSpec
 } from './build-spec.ts'
-import { BUILD_GUIDE, GENERATOR_HINTS } from './build-guide.ts'
+import { BUILD_GUIDE, BUILD_REFERENCES, GENERATOR_HINTS } from './build-guide.ts'
 import { generateBuild, generatorSchema, PALETTE_LEGEND } from './build-generators.ts'
 import { renderBuildPreview, type PreviewView } from './build-preview.ts'
 import { buildToStructureNbt, blockTableFromIndex, readStructureNbt, revealOrder, structureToBuild, STRUCTURE_DATA_VERSION } from './structure-nbt.ts'
@@ -230,6 +230,7 @@ export function buildWorkspace(paths: RuntimePaths, raw: BuildRequest): Record<s
       generators: Object.entries(GENERATOR_HINTS).map(([generator, note]) => ({ generator, note })),
       paletteLegend: PALETTE_LEGEND,
       guide: BUILD_GUIDE,
+      references: BUILD_REFERENCES,
       hint: HINT
     }
   }

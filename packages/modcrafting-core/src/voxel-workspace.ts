@@ -8,6 +8,7 @@ import { CoreError, resolveProjectPath } from './runtime.ts'
 import type { RuntimePaths } from './contracts.ts'
 import { voxelAsciiViews, voxelDslSchema, voxelLimits, validateVoxel, type VoxelDsl } from './voxel-dsl.ts'
 import { analyzeVoxel } from './voxel-codegen.ts'
+import { synthesizeHeldVoxel } from './held-models.ts'
 
 const fail = (code: string, message: string): never => { throw new CoreError(code, message) }
 const revisionSchema = z.string().regex(/^[a-f0-9]{64}$/)
@@ -25,7 +26,7 @@ export type VoxelRequest = z.input<typeof voxelRequestSchema>
 
 const VOXEL_HINT = '先用少量 box 定整体轮廓，再用 layers 补细节；调色板建议 ≤8 色；对称形状优先使用 mirror；layers 从下往上（第一层是 y=0）；每次修改后先 validate 查看 ASCII 三视图与 stats；cuboids 超限时开启 merge、quantize、downscale=2 或简化形状。'
 
-const exampleVoxel = (): VoxelDsl => ({
+const exampleVoxel = (kind: 'block' | 'item' = 'block'): VoxelDsl => kind === 'item' ? synthesizeHeldVoxel({ archetype: 'sword', material: 'diamond' }).voxel : ({
   version: 1,
   size: [16, 16, 16],
   palette: { a: { color: '#3a2a1a', pattern: 'noise' }, b: '#ffcc55' },
@@ -66,13 +67,17 @@ export function voxelWorkspace(paths: RuntimePaths, raw: VoxelRequest): Record<s
   if (request.action === 'template') {
     const project = requireProject(request.projectPath)
     const value = newContentObject(request.kind, project.modId)
-    value.voxel = exampleVoxel()
+    const example = exampleVoxel(request.kind)
+    value.voxel = example
     value.texture = atlasTexture(value, project.modId).texture
-    return { ok: true, value, schema: voxelDslSchema.toJSONSchema(), example: exampleVoxel(), limits: voxelLimits, hint: VOXEL_HINT }
+    return {
+      ok: true, value, schema: voxelDslSchema.toJSONSchema(), example, limits: voxelLimits, hint: VOXEL_HINT,
+      ...(request.kind === 'item' ? { heldModel: { archetype: 'sword', material: 'diamond', display: 'vanilla item/handheld' } } : {})
+    }
   }
   if (request.action === 'list') {
     const result = contentWorkspace(paths, { action: 'list', projectPath: request.projectPath } as ContentRequest) as { documents?: ContentDocument[] }
-    return { ok: true, documents: (result.documents ?? []).filter(document => document.value?.voxel) }
+    return { ok: true, documents: (result.documents ?? []).filter(document => document.value?.voxel || document.value?.held) }
   }
   if (request.action === 'read') {
     return contentWorkspace(paths, { action: 'read', projectPath: request.projectPath, id: request.id } as ContentRequest)

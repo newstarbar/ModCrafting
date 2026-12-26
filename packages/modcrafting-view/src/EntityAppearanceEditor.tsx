@@ -7,15 +7,21 @@ import {
   baseTextureSize,
   customTextureSize,
   defaultEntityBox,
+  entityAnimationPresets,
   entityAppearanceSchema,
+  entityRigPreset,
+  entityRigPresets,
   layoutEntityBoxes,
   newEntityAppearance,
+  type EntityAnimationClip,
   type EntityAppearance,
   type EntityBox,
+  type EntityRigPresetName,
   type EntitySkinPart,
   type EntityTextureSize,
   type EntityUvRegion
 } from '../../modcrafting-core/src/entity-appearance.ts'
+import { ENTITY_COLOR_THEMES, paintEntityAppearanceSkin, paintRigPreset, type EntityColorThemeId, type PaintedEntitySkin } from '../../modcrafting-core/src/entity-art.ts'
 
 type Tool = 'pencil' | 'eraser' | 'fill' | 'eyedropper'
 type SkinView = 'whole' | 'split'
@@ -69,6 +75,10 @@ export function EntityAppearanceEditor({ draft, modId, image, texturePreview, bu
   const [boxError, setBoxError] = useState('')
   const [skinView, setSkinView] = useState<SkinView>('whole')
   const [activePartId, setActivePartId] = useState('head')
+  const [rigPresetId, setRigPresetId] = useState<EntityRigPresetName>('humanoid')
+  const [themeId, setThemeId] = useState<EntityColorThemeId>('forest')
+  const [animationRig, setAnimationRig] = useState('')
+  const [animationPresetName, setAnimationPresetName] = useState('wave')
   const [paintedParts, setPaintedParts] = useState<Record<string, boolean>>({})
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const partCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -357,11 +367,20 @@ export function EntityAppearanceEditor({ draft, modId, image, texturePreview, bu
     reader.readAsDataURL(file)
   }
 
+  function sanitizeAnimations(clips: EntityAnimationClip[] | undefined, boxes: EntityBox[], previousIds: Record<string, string>): EntityAnimationClip[] | undefined {
+    if (!clips?.length) return undefined
+    const oldToNew = Object.fromEntries(Object.entries(previousIds).map(([nextId, oldId]) => [oldId, nextId]))
+    const ids = new Set(boxes.map(box => box.id))
+    const repaired = clips.map(clip => ({ ...clip, tracks: clip.tracks.flatMap(track => { const bone = oldToNew[track.bone] ?? track.bone; return ids.has(bone) ? [{ ...track, bone }] : [] }) })).filter(clip => clip.tracks.length > 0)
+    return repaired.length ? repaired : undefined
+  }
   function updateBoxes(next: EntityBox[], previousIds: Record<string, string> = {}): boolean {
     if (busy) return false
     if (!next.length || next.length > 32) { setBoxError('自定义模型需要 1–32 个方块部件'); return false }
     try {
-      const checked = entityAppearanceSchema.safeParse({ ...appearance, mode: 'custom', boxes: next })
+      const animations = sanitizeAnimations(appearance.animations as EntityAnimationClip[] | undefined, next, previousIds)
+      const { animations: _oldAnimations, ...appearanceBase } = appearance
+      const checked = entityAppearanceSchema.safeParse({ ...appearanceBase, ...(animations ? { animations } : {}), mode: 'custom', boxes: next })
       if (!checked.success) {
         setBoxError(checked.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('；'))
         return false
@@ -435,14 +454,33 @@ export function EntityAppearanceEditor({ draft, modId, image, texturePreview, bu
     if (appearance.boxes.some(value => value.parent === box.id)) { setBoxError('此部件仍有子部件，请先更改子部件的父级或删除子部件。'); return }
     updateBoxes(appearance.boxes.filter((_, current) => current !== index))
   }
-  function startCustom(boxes: EntityBox[]) {
+  function paintToPng(skin: PaintedEntitySkin): string | undefined {
+    const canvas = document.createElement('canvas')
+    canvas.width = skin.image.width; canvas.height = skin.image.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return undefined
+    ctx.putImageData(new ImageData(new Uint8ClampedArray(skin.image.data), skin.image.width, skin.image.height), 0, 0)
+    return canvas.toDataURL('image/png')
+  }
+  function startCustom(boxes: EntityBox[], options: { theme?: EntityColorThemeId | string; animations?: EntityAnimationClip[] } = {}) {
     try {
       const layout = layoutEntityBoxes(boxes, customTextureSize())
-      const next = entityAppearanceSchema.parse({ version: 1, mode: 'custom', textureSize: layout.textureSize, boxes })
+      const animations = options.animations?.length ? options.animations : undefined
+      const checked = entityAppearanceSchema.safeParse({ version: 1, mode: 'custom', textureSize: layout.textureSize, boxes, ...(animations ? { animations } : {}) })
+      if (!checked.success) { setBoxError(checked.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('；')); return }
+      const next = checked.data as EntityAppearance
       const canvas = canvasRef.current
       if (!canvas) return
       canvas.width = layout.textureSize[0]; canvas.height = layout.textureSize[1]
-      const png = canvas.toDataURL('image/png')
+      let png: string | undefined
+      if (options.theme) {
+        const skin = paintRigPreset(boxes, options.theme, layout.textureSize)
+        const painted = paintToPng(skin)
+        if (painted) png = painted
+        const ctx = canvas.getContext('2d')
+        if (ctx) ctx.putImageData(new ImageData(new Uint8ClampedArray(skin.image.data), skin.image.width, skin.image.height), 0, 0)
+      } else png = canvas.toDataURL('image/png')
+      if (!png) return
       canvasSource.current = png
       resetHistory()
       setReady(true)
@@ -453,10 +491,62 @@ export function EntityAppearanceEditor({ draft, modId, image, texturePreview, bu
       onChange({ ...draft, texture: textureId(draft, modId), appearance: next }, png)
     } catch (cause) { setBoxError(String(cause)) }
   }
-  function applyHumanoidPreset() {
-    if (busy || !window.confirm('应用关节人形预设？这会替换当前全部部件并清空纹理，无法撤销；尚未应用到工程。')) return
-    startCustom(articulatedHumanoidBoxes())
-    setNotice('已建立带腰、肘、膝父子关节的人形和空白纹理；调整躯干、小臂、小腿的 X 旋转可检查弯曲。')
+  function applyRigPreset() {
+    const preset = entityRigPresets().find(value => value.id === rigPresetId)
+    if (!preset || busy) return
+    if (!window.confirm(`应用「${preset.name}」预设？这会替换当前全部部件、纹理与动作，无法撤销；尚未应用到工程。`)) return
+    const clips = entityAnimationPresets(rigPresetId)
+    startCustom(preset.boxes, { theme: themeId, animations: clips })
+    setAnimationRig(rigPresetId)
+    setAnimationPresetName(clips[0]?.name ?? '')
+    setNotice(`已建立「${preset.name}」骨架、${entityColorThemesName(themeId)}配色皮肤和 ${clips.length} 段动作预设（idle/walk/attack 等）。在 3D 预览点「播放动作」检查，再保存到工程。`)
+  }
+  function applyThemeSkin() {
+    if (busy || appearance.mode !== 'custom') return
+    if (!window.confirm(`用「${entityColorThemesName(themeId)}」重新绘制当前 ${appearance.boxes.length} 个部件的皮肤？现有像素绘制会被替换，可用撤销恢复。`)) return
+    try {
+      const skin = paintEntityAppearanceSkin(appearance, themeId)
+      const png = paintToPng(skin)
+      const canvas = canvasRef.current, ctx = context()
+      if (!png || !canvas || !ctx) return
+      snapshot()
+      ctx.clearRect(0, 0, width, height)
+      ctx.putImageData(new ImageData(new Uint8ClampedArray(skin.image.data), skin.image.width, skin.image.height), 0, 0)
+      canvasSource.current = png
+      if (skinView === 'split') syncPartCanvas()
+      updatePaintedParts()
+      onChange({ ...draft, texture: textureId(draft, modId), appearance }, png)
+      setNotice(`已按「${entityColorThemesName(themeId)}」绘制 ${skin.regions.length} 个 UV 区域：亮顶、暗底、接缝、腹部、爪口与头部五官。`)
+    } catch (cause) { setBoxError(String(cause)) }
+  }
+  function entityColorThemesName(id: string) { return ENTITY_COLOR_THEMES.find(theme => theme.id === id)?.name ?? id }
+  const currentIds = new Set(appearance.boxes.map(box => box.id))
+  const rigsForAnimations = entityRigPresets().filter(preset => preset.boxes.every(box => currentIds.has(box.id)))
+  const effectiveAnimationRig = (rigsForAnimations.find(preset => preset.id === animationRig) ?? rigsForAnimations[0])?.id
+  const availableClips = effectiveAnimationRig ? entityAnimationPresets(effectiveAnimationRig) : []
+  function setAnimations(next: EntityAnimationClip[], message: string) {
+    const { animations: _old, ...base } = appearance
+    const candidate = { ...base, ...(next.length ? { animations: next } : {}) }
+    const checked = entityAppearanceSchema.safeParse(candidate)
+    if (!checked.success) { setBoxError(checked.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('；')); return }
+    setBoxError('')
+    onChange({ ...draft, appearance: checked.data as EntityAppearance })
+    setNotice(message)
+  }
+  function addAnimationPreset() {
+    if (!effectiveAnimationRig) return
+    const clip = availableClips.find(value => value.name === animationPresetName)
+    if (!clip) return
+    const existing = (appearance.animations as EntityAnimationClip[] | undefined) ?? []
+    if (existing.some(value => value.name === clip.name)) { setNotice(`动作 ${clip.name} 已存在；可在 3D 预览里播放检查。`); return }
+    setAnimations([...existing, clip], `已添加动作 ${clip.name}（trigger=${clip.trigger}，${clip.duration}s）。保存后生成 playAnimation("${clip.name}") 与对应关键帧。`)
+  }
+  function addAllAnimationPresets() {
+    if (!effectiveAnimationRig) return
+    setAnimations(entityAnimationPresets(effectiveAnimationRig), `已套用 ${effectiveAnimationRig} 整套动作预设（idle/walk/attack/hurt 等）；可在 3D 预览逐段播放。`)
+  }
+  function clearAnimations() {
+    setAnimations([], '已清空动作，模型回到旧版步态与死亡偏移。')
   }
   function switchMode(mode: 'base' | 'custom') {
     if (busy || mode === appearance.mode) return
@@ -481,7 +571,15 @@ export function EntityAppearanceEditor({ draft, modId, image, texturePreview, bu
   const partStyle = activePart ? { width: activePart.width * zoom, height: activePart.height * zoom } : undefined
   return <section className="appearance-studio" aria-label="生物外观编辑">
     <div className="row"><div className="grow"><p className="eyebrow">CREATURE / TEXTURE + MODEL</p><h3>绘制生物外观</h3><p className="muted">直接在像素画布上绘制纹理；基型皮肤或自定义方块模型都可以切换拆分绘制，分别编辑部件后整合到完整纹理。</p></div><span className="badge badge-INCONCLUSIVE">{appearance.mode === 'custom' ? skinView === 'split' ? '自定义模型 · 拆分' : '自定义模型' : skinView === 'split' ? '基型皮肤 · 拆分' : '基型皮肤'}</span></div>
-    <div className="appearance-mode" style={{ flexWrap: 'wrap' }}><button disabled={busy} aria-pressed={appearance.mode === 'base'} onClick={() => switchMode('base')}>基型皮肤</button><button disabled={busy} aria-pressed={appearance.mode === 'custom'} onClick={() => switchMode('custom')}>自定义方块模型</button><button disabled={busy} aria-label="应用关节人形预设" onClick={applyHumanoidPreset}>关节人形预设（空白纹理）</button></div>
+    <div className="appearance-mode" style={{ flexWrap: 'wrap' }}><button disabled={busy} aria-pressed={appearance.mode === 'base'} onClick={() => switchMode('base')}>基型皮肤</button><button disabled={busy} aria-pressed={appearance.mode === 'custom'} onClick={() => switchMode('custom')}>自定义方块模型</button></div>
+    <div className="appearance-splitbar" aria-label="骨架、配色与动作预设" style={{ flexWrap: 'wrap' }}>
+      <span>骨架预设</span>
+      <select aria-label="选择骨架预设" disabled={busy} value={rigPresetId} onChange={event => setRigPresetId(event.target.value as EntityRigPresetName)}>{entityRigPresets().map(preset => <option key={preset.id} value={preset.id}>{preset.name} · {preset.boxes.length} 部件</option>)}</select>
+      <span>配色</span>
+      <select aria-label="选择配色主题" disabled={busy} value={themeId} onChange={event => setThemeId(event.target.value as EntityColorThemeId)}>{ENTITY_COLOR_THEMES.map(theme => <option key={theme.id} value={theme.id}>{theme.name}</option>)}</select>
+      <button disabled={busy} aria-label="应用骨架与配色预设" onClick={applyRigPreset}>应用预设（含动作）</button>
+      <button disabled={busy || appearance.mode !== 'custom'} aria-label="按当前主题重绘皮肤" onClick={applyThemeSkin}>按主题绘制皮肤</button>
+    </div>
     {splitAvailable && <div className="appearance-splitbar" aria-label="绘制方式"><span>绘制方式</span><button disabled={busy} aria-pressed={skinView === 'whole'} onClick={() => switchSkinView('whole')}>整体绘制</button><button disabled={busy} aria-pressed={skinView === 'split'} onClick={() => switchSkinView('split')}>拆分绘制</button>{skinView === 'split' && <button className="primary" disabled={busy} onClick={integrate}>整合到整体纹理</button>}</div>}
     {appearance.mode === 'base' && !splitAvailable && <p className="muted">拆分绘制当前按僵尸皮肤布局提供；猪基型请使用整体绘制。</p>}
     {skinView === 'split' && activePart && <div className="appearance-parts" aria-label="皮肤部件">{parts.map(part => <button key={part.id} disabled={busy} aria-pressed={part.id === activePart.id} onClick={() => selectPart(part.id)}><span>{part.name}</span><small>{part.width}×{part.height} · {paintedParts[part.id] ? '已绘制' : '未绘制'}</small></button>)}</div>}
@@ -549,6 +647,19 @@ export function EntityAppearanceEditor({ draft, modId, image, texturePreview, bu
               </div>
             </details>
           })}</div>
+        </>}
+        {appearance.mode === 'custom' && <>
+          <h4>动作与关键帧</h4>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <label>骨架<select aria-label="动作骨架" disabled={busy || !rigsForAnimations.length} value={effectiveAnimationRig ?? ''} onChange={event => { setAnimationRig(event.target.value); setAnimationPresetName(entityAnimationPresets(event.target.value as EntityRigPresetName)[0]?.name ?? '') }}>{rigsForAnimations.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}</select></label>
+            <label>动作<select aria-label="选择动作预设" disabled={busy || !availableClips.length} value={animationPresetName} onChange={event => setAnimationPresetName(event.target.value)}>{availableClips.map(clip => <option key={clip.name} value={clip.name}>{clip.name} · {clip.trigger} · {clip.duration}s</option>)}</select></label>
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+            <button disabled={busy || !effectiveAnimationRig} onClick={addAnimationPreset}>添加动作</button>
+            <button disabled={busy || !effectiveAnimationRig} onClick={addAllAnimationPresets}>套用整套动作</button>
+            <button disabled={busy || !(appearance.animations as EntityAnimationClip[] | undefined)?.length} onClick={clearAnimations}>清空动作</button>
+          </div>
+          <p className="muted">已配置 {(appearance.animations as EntityAnimationClip[] | undefined)?.length ?? 0} 段动作：{((appearance.animations as EntityAnimationClip[] | undefined) ?? []).map(clip => `${clip.name}(${clip.trigger})`).join('、') || '无'}。idle 常驻循环，walk 随步幅混合，attack/use/hurt 自动触发，manual 用 Java playAnimation("名称") 触发；删改部件会自动清理或重映射受影响的轨道。</p>
         </>}
         <p className="muted">自定义模型仍使用所选猪/僵尸基型 AI、碰撞尺寸和属性；改变碰撞尺寸或特殊 AI 需要 Agent 写代码。</p>
         <EntityModelPreview appearance={appearance} image={texturePreview || image} />
