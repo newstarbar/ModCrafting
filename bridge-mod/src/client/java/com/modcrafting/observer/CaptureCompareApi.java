@@ -207,7 +207,11 @@ public final class CaptureCompareApi {
     }
 
     private static String relativeName(Path shotsRoot, Path directory) {
-        return shotsRoot.relativize(directory).toString().replace('\\', '/');
+        try {
+            return shotsRoot.toRealPath().relativize(directory).toString().replace('\\', '/');
+        } catch (IOException | IllegalArgumentException ignored) {
+            return shotsRoot.relativize(directory).toString().replace('\\', '/');
+        }
     }
 
     private static String text(Object value) {

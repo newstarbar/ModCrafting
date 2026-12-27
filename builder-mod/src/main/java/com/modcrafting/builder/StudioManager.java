@@ -93,6 +93,15 @@ public final class StudioManager {
         synchronized (lock) {
             this.server = null;
             this.studioWorld = null;
+            this.buildId = null;
+            this.size = new Vec3i(0, 0, 0);
+            this.origin = PLOT_ORIGIN;
+            this.blockCount = 0;
+            this.baselineHash = "";
+            this.lastCommitHash = null;
+            this.lastCommitAt = null;
+            this.lastError = null;
+            this.undoStack.clear();
             this.returnState = null;
             this.reveal = null;
             this.phase = "stopped";
@@ -369,20 +378,15 @@ public final class StudioManager {
                 meta.put("createdAt", Instant.now().toString());
                 StudioFiles.writeManifest(StudioFiles.manifest(undoDir), meta);
                 cancelReveal("new apply");
-                // Read the reveal blocks before anything is cleared: a structure
-                // the reveal cannot read must fail while the target is still intact.
-                List<RevealBlock> revealBlocks = revealOptions != null ? collectBlocks(selected.file(), targetPos) : List.of();
-                clearBox(targetWorld, targetPos, targetSize);
-                Map<String, Object> out = statusLocked();
-                Map<String, Object> applied = new LinkedHashMap<>();
-                applied.put("token", token);
-                applied.put("dimension", targetWorld.getRegistryKey().getValue().toString());
-                applied.put("x", targetPos.getX());
-                applied.put("y", targetPos.getY());
-                applied.put("z", targetPos.getZ());
-                applied.put("cleared", scan.count);
+                // Read and validate all reveal inputs before anything is cleared:
+                // any malformed reveal sidecar/order must fail while the target is still intact.
+                List<RevealBlock> revealBlocks = List.of();
+                boolean revealCompiled = false;
+                int[] revealOrder = null;
+                int revealPerTick = 1;
+                int revealTicks = 0;
                 if (revealOptions != null) {
-                    List<RevealBlock> blocks = revealBlocks;
+                    revealBlocks = collectBlocks(selected.file(), targetPos);
                     // The order comes from the file next to the structure, not from the
                     // HTTP body: the file is written by the compiler that produced the
                     // NBT, so it cannot describe a different structure. The body may
@@ -393,29 +397,48 @@ public final class StudioManager {
                     // reveal.json's order is relative to the structure, while the blocks
                     // collected for placement carry absolute world positions: compare in
                     // the file's own space so the compiler order is actually recognised.
-                    List<int[]> positions = blocks.stream().map(block -> new int[]{block.x - targetPos.getX(), block.y - targetPos.getY(), block.z - targetPos.getZ()}).toList();
+                    List<int[]> positions = revealBlocks.stream().map(block -> new int[]{block.x - targetPos.getX(), block.y - targetPos.getY(), block.z - targetPos.getZ()}).toList();
                     // Report what actually ran, not what was merely present: a stale
                     // sidecar parses fine and then fails the position check.
-                    boolean compiled = StudioReveal.accepts(positions, explicit);
-                    int[] order = StudioReveal.order(positions, explicit);
+                    revealCompiled = StudioReveal.accepts(positions, explicit);
+                    revealOrder = StudioReveal.order(positions, explicit);
                     // Blocks per tick: an explicit rate wins; otherwise spread the whole
                     // structure over the requested duration (20 ticks per second).
-                    int perTick = revealOptions.blocksPerTick() != null
+                    revealPerTick = revealOptions.blocksPerTick() != null
                             ? revealOptions.blocksPerTick()
-                            : Math.max(1, (int) Math.ceil(blocks.size() / Math.max(1.0, revealOptions.revealMs() / 50.0)));
-                    int ticks = StudioReveal.ticks(blocks.size(), perTick);
-                    RevealJob job = new RevealJob(targetWorld, blocks, order, player.getUuid(), perTick, 1);
+                            : Math.max(1, (int) Math.ceil(revealBlocks.size() / Math.max(1.0, revealOptions.revealMs() / 50.0)));
+                    revealTicks = StudioReveal.ticks(revealBlocks.size(), revealPerTick);
+                }
+                clearBox(targetWorld, targetPos, targetSize);
+                Map<String, Object> out = statusLocked();
+                Map<String, Object> applied = new LinkedHashMap<>();
+                applied.put("token", token);
+                applied.put("dimension", targetWorld.getRegistryKey().getValue().toString());
+                applied.put("x", targetPos.getX());
+                applied.put("y", targetPos.getY());
+                applied.put("z", targetPos.getZ());
+                applied.put("cleared", scan.count);
+                if (revealOptions != null) {
+                    RevealJob job = new RevealJob(targetWorld, revealBlocks, revealOrder, player.getUuid(), revealPerTick, 1);
                     reveal = job;
                     applied.put("reveal", true);
-                    applied.put("total", blocks.size());
-                    applied.put("order", compiled ? "compiler" : "geometric");
-                    applied.put("blocksPerTick", perTick);
-                    applied.put("ticks", ticks);
-                    applied.put("durationMs", ticks * 50);
-                    player.sendMessage(Text.literal("ModCrafting: 开始逐步搭建 " + blocks.size() + " 个方块（" + (compiled ? "编译顺序" : "自下而上") + "，约 " + (ticks * 50 / 1000.0) + " 秒），撤销 token=" + token).formatted(Formatting.GREEN), false);
+                    applied.put("total", revealBlocks.size());
+                    applied.put("order", revealCompiled ? "compiler" : "geometric");
+                    applied.put("blocksPerTick", revealPerTick);
+                    applied.put("ticks", revealTicks);
+                    applied.put("durationMs", revealTicks * 50);
+                    player.sendMessage(Text.literal("ModCrafting: 开始逐步搭建 " + revealBlocks.size() + " 个方块（" + (revealCompiled ? "编译顺序" : "自下而上") + "，约 " + (revealTicks * 50 / 1000.0) + " 秒），撤销 token=" + token).formatted(Formatting.GREEN), false);
                 } else {
-                    if (!template.place(targetWorld, targetPos, targetPos, placement(true), Random.create(0L), FLAGS)) {
-                        throw fail("PLACE_FAILED", "结构放置返回失败。");
+                    boolean placed;
+                    try {
+                        placed = template.place(targetWorld, targetPos, targetPos, placement(true), Random.create(0L), FLAGS);
+                    } catch (Exception placeError) {
+                        restoreAfterFailedApply(targetWorld, targetPos, targetSize, old, token);
+                        throw placeError;
+                    }
+                    if (!placed) {
+                        restoreAfterFailedApply(targetWorld, targetPos, targetSize, old, token);
+                        throw fail("PLACE_FAILED", "结构放置返回失败，已尝试恢复原区域方块。");
                     }
                     player.sendMessage(Text.literal("ModCrafting: 已应用（来源：" + selected.source() + "），撤销 token=" + token).formatted(Formatting.GREEN), false);
                 }
@@ -430,6 +453,17 @@ public final class StudioManager {
             } catch (Exception error) {
                 throw fail("APPLY_FAILED", String.valueOf(error));
             }
+        }
+    }
+
+    private void restoreAfterFailedApply(ServerWorld targetWorld, BlockPos targetPos, Vec3i targetSize, StructureTemplate old, String token) {
+        try {
+            clearBox(targetWorld, targetPos, targetSize);
+            old.place(targetWorld, targetPos, targetPos, placement(true), Random.create(0L), FLAGS);
+        } catch (Exception ignored) {
+            // Keep the saved undo token reachable if in-place rollback fails.
+            undoStack.addLast(token);
+            while (undoStack.size() > MAX_UNDO) undoStack.removeFirst();
         }
     }
 

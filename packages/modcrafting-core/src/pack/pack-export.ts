@@ -282,10 +282,14 @@ function writeMrpack(input: {
     fail('EXPORT_EXISTS', `${input.file} 已经存在。确认要覆盖时传 overwrite=true，或换一个输出目录。`)
   }
   mkdirSync(input.outputDir, { recursive: true })
-  const temporary = `${input.file}.${process.pid}.tmp`
-  writeFileSync(temporary, archive)
-  if (existsSync(input.file)) unlinkSync(input.file)
-  renameSync(temporary, input.file)
+  const temporary = `${input.file}.${process.pid}.${Date.now()}.tmp`
+  try {
+    writeFileSync(temporary, archive)
+    renameSync(temporary, input.file)
+  } catch (cause) {
+    try { if (existsSync(temporary)) unlinkSync(temporary) } catch { /* ignore */ }
+    throw cause
+  }
   return archive.length
 }
 
@@ -320,8 +324,9 @@ function writePrism(input: {
   const files: string[] = []
   const missing: string[] = []
   let bytes = 0
+  const hadExisting = existsSync(input.directory)
 
-  if (existsSync(input.directory)) {
+  if (hadExisting) {
     const recognizable = statSync(input.directory).isDirectory() && existsSync(path.join(input.directory, 'mmc-pack.json'))
     if (!input.overwrite) {
       fail('EXPORT_EXISTS', `${input.directory} 已经存在。确认要覆盖时传 overwrite=true，或换一个输出目录。`)
@@ -329,17 +334,19 @@ function writePrism(input: {
     if (!recognizable) {
       fail('EXPORT_EXISTS', `${input.directory} 已存在且不像 ModCrafting 导出的 Prism 实例（缺少 mmc-pack.json），为安全起见不覆盖。请手动清理或换一个目录。`)
     }
-    rmSync(input.directory, { recursive: true, force: true })
   }
 
-  const temporary = `${input.directory}.${process.pid}.tmp`
+  const suffix = `${process.pid}.${Date.now()}`
+  const temporary = `${input.directory}.${suffix}.tmp`
+  const backup = `${input.directory}.${suffix}.bak`
   rmSync(temporary, { recursive: true, force: true })
   mkdirSync(temporary, { recursive: true })
 
   try {
     bytes += writeFileInside(temporary, 'mmc-pack.json', `${JSON.stringify(mmc, null, 2)}\n`)
     files.push('mmc-pack.json')
-    bytes += writeFileInside(temporary, 'instance.cfg', `InstanceType=OneSix\nname=${manifest.name}\niconKey=default\n`)
+    const safeName = String(manifest.name || 'ModPack').replace(/[\r\n]+/g, ' ').trim() || 'ModPack'
+    bytes += writeFileInside(temporary, 'instance.cfg', `InstanceType=OneSix\nname=${safeName}\niconKey=default\n`)
     files.push('instance.cfg')
 
     for (const override of input.overrides) {
@@ -378,7 +385,19 @@ function writePrism(input: {
     bytes += writeFileInside(temporary, '.modcrafting-export.json', `${JSON.stringify(report, null, 2)}\n`)
     files.push('.modcrafting-export.json')
 
-    renameSync(temporary, input.directory)
+    if (hadExisting) {
+      rmSync(backup, { recursive: true, force: true })
+      renameSync(input.directory, backup)
+    }
+    try {
+      renameSync(temporary, input.directory)
+    } catch (swapCause) {
+      if (hadExisting && existsSync(backup) && !existsSync(input.directory)) {
+        try { renameSync(backup, input.directory) } catch { /* ignore */ }
+      }
+      throw swapCause
+    }
+    if (hadExisting) rmSync(backup, { recursive: true, force: true })
   } catch (cause) {
     rmSync(temporary, { recursive: true, force: true })
     throw cause

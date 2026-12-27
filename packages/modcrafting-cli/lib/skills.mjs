@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { SKILL_NAMES } from './hosts.mjs'
 import { capabilitiesOf, statusOf } from './host-capabilities.mjs'
-import { atomicWrite, backupFile, ensureDir, exists, removeIfEmpty, sha256 } from './fsx.mjs'
+import { assertWritablePath, atomicWrite, backupFile, ensureDir, exists, removeIfEmpty, sha256 } from './fsx.mjs'
 import { backupsDir } from './paths.mjs'
 
 const skillsOf = (host) => capabilitiesOf(host).skills
@@ -46,6 +46,7 @@ export function installSkills(bundle, host, ctx, options) {
         installed.push({ root, scope, name, file: target, action: previous ? 'update' : 'create', sha256: digest })
         continue
       }
+      assertWritablePath(target)
       if (previous) backupFile(target, path.join(backupsDir(), host.id))
       ensureDir(targetDir)
       atomicWrite(target, bytes)
@@ -60,6 +61,7 @@ export function removeSkills(records, { dryRun = false } = {}) {
   const kept = []
   for (const record of records ?? []) {
     if (!record?.file || !exists(record.file)) continue
+    assertWritablePath(record.file)
     const actual = sha256(fs.readFileSync(record.file))
     if (record.sha256 && actual !== record.sha256) {
       kept.push({ ...record, reason: '文件已被修改，保留不删' })
@@ -82,7 +84,7 @@ export function skillsStatus(host, ctx, options, bundleDir) {
       const file = path.join(root, name, 'SKILL.md')
       const installed = exists(file)
       const source = bundleDir ? path.join(bundleDir, 'skills', name, 'SKILL.md') : undefined
-      result.push({ root, name, file, installed, current: installed && source ? sha256(fs.readFileSync(file)) === sha256(fs.readFileSync(source)) : undefined })
+      result.push({ root, name, file, installed, current: installed && source && exists(source) ? sha256(fs.readFileSync(file)) === sha256(fs.readFileSync(source)) : undefined })
     }
   }
   return result

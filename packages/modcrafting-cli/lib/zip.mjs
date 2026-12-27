@@ -128,14 +128,15 @@ export function readZip(buffer) {
 
     if (flags & 0x1) throw corrupt(`条目已加密：${rawName}`)
     if (method !== 0 && method !== 8) throw corrupt(`不支持的压缩方式 ${method}：${rawName}`)
-    if ((external >>> 16) === 0xa000) throw corrupt(`条目是符号链接：${rawName}`)
+    if ((((external >>> 16) & 0xf000) === 0xa000)) throw corrupt(`条目是符号链接：${rawName}`)
     if (entry.uncompressed > MAX_ENTRY) throw corrupt(`条目超过 100MB：${rawName}`)
     total += entry.uncompressed
     if (total > MAX_TOTAL) throw corrupt('解压后总大小超过 250MB')
     if (entry.compressed > 0 && entry.uncompressed / entry.compressed > MAX_RATIO) throw corrupt(`压缩比异常：${rawName}`)
 
+    const isDirectory = /[\\/]$/.test(rawName)
     const name = assertSafeEntryName(rawName)
-    if (name.endsWith('/')) continue
+    if (isDirectory || !name) continue
     if (files.has(name)) throw corrupt(`重复条目：${name}`)
 
     const local = entry.localOffset

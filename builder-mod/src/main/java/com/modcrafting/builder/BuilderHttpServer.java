@@ -17,9 +17,11 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -32,12 +34,14 @@ public final class BuilderHttpServer {
     private static final int MAX_BODY = 64 * 1024;
 
     private final HttpServer http;
+    private final ExecutorService executor;
     private final int port;
     private final String token;
     private final MinecraftServer server;
 
-    private BuilderHttpServer(HttpServer http, int port, String token, MinecraftServer server) {
+    private BuilderHttpServer(HttpServer http, ExecutorService executor, int port, String token, MinecraftServer server) {
         this.http = http;
+        this.executor = executor;
         this.port = port;
         this.token = token;
         this.server = server;
@@ -46,13 +50,14 @@ public final class BuilderHttpServer {
     public static BuilderHttpServer start(MinecraftServer server) throws IOException {
         String token = StudioFiles.randomToken();
         HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        BuilderHttpServer bridge = new BuilderHttpServer(http, http.getAddress().getPort(), token, server);
-        http.createContext("/", bridge::handle);
-        http.setExecutor(Executors.newCachedThreadPool(runnable -> {
+        ExecutorService executor = Executors.newCachedThreadPool(runnable -> {
             Thread thread = new Thread(runnable, "modcrafting-builder-http");
             thread.setDaemon(true);
             return thread;
-        }));
+        });
+        BuilderHttpServer bridge = new BuilderHttpServer(http, executor, http.getAddress().getPort(), token, server);
+        http.createContext("/", bridge::handle);
+        http.setExecutor(executor);
         http.start();
         bridge.writeDiscovery();
         return bridge;
@@ -64,6 +69,7 @@ public final class BuilderHttpServer {
 
     public void stop() {
         http.stop(0);
+        executor.shutdownNow();
         try {
             Files.deleteIfExists(discoveryPath());
         } catch (IOException ignored) {
@@ -79,7 +85,13 @@ public final class BuilderHttpServer {
         payload.put("token", token);
         payload.put("modVersion", ModCraftingBuilder.MOD_VERSION);
         payload.put("dimension", StudioManager.STUDIO_WORLD.getValue().toString());
-        Files.writeString(file, GSON.toJson(payload), StandardCharsets.UTF_8);
+        Path tmp = file.resolveSibling(file.getFileName().toString() + ".tmp");
+        Files.writeString(tmp, GSON.toJson(payload), StandardCharsets.UTF_8);
+        try {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException ignored) {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     private Path discoveryPath() {

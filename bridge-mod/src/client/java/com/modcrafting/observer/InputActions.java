@@ -385,7 +385,7 @@ public final class InputActions {
             case "middle" -> client.options.pickItemKey;
             default -> client.options.attackKey;
         };
-        int duration = intVal(body.get("durationMs"), 80);
+        int duration = Math.max(10, Math.min(5_000, intVal(body.get("durationMs"), 80)));
         pressBindingAsync(binding, duration);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);

@@ -37,18 +37,20 @@ export function renderReadmeTable(hosts = HOSTS) {
   ].join('\n')
 }
 
+const formatViewPath = (file) => (VIEW.platform === 'win32' ? file.replace(/\//g, '\\') : file)
+
 function installMcpLabel(host, mcp) {
   if (host.id === 'generic') return '`--config-path` 指定'
   if (mcp.kind === 'manual') return '手动粘贴片段'
   if (mcp.kind === 'cli') return '官方命令'
   if (mcp.kind === 'none') return '—'
   const paths = typeof mcp.paths === 'function' ? mcp.paths(VIEW) : []
-  return paths.length ? paths.map((file) => `\`${file}\``).join(' 或 ') : '—'
+  return paths.length ? paths.map((file) => `\`${formatViewPath(file)}\``).join(' 或 ') : '—'
 }
 
 function installSkillsLabel(capabilities) {
   const skills = typeof capabilities.skills?.global === 'function' ? capabilities.skills.global(VIEW) : []
-  return skills.length ? skills.map((file) => `\`${file}/\``).join('、') : '—'
+  return skills.length ? skills.map((file) => `\`${formatViewPath(file)}/\``).join('、') : '—'
 }
 
 export function renderInstallTable(hosts = HOSTS) {

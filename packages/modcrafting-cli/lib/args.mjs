@@ -37,18 +37,26 @@ export function parseArgs(argv) {
       continue
     }
     const trimmed = token.replace(/^--?/, '')
-    const [rawKey, inline] = trimmed.split('=')
+    const eq = trimmed.indexOf('=')
+    const rawKey = eq >= 0 ? trimmed.slice(0, eq) : trimmed
+    const inline = eq >= 0 ? trimmed.slice(eq + 1) : undefined
     const key = ALIASES[rawKey] ?? rawKey
     if (key === 'version' && inline === undefined && !VALUE.has(key)) {
       options.flags.add('cli-version')
       continue
     }
     if (BOOLEAN.has(key) || key.startsWith('no-')) {
-      const name = key.startsWith('no-') ? key.slice(3) : key
-      const value = key.startsWith('no-') ? false : inline === undefined ? true : !/^(false|0|no)$/i.test(inline)
+      const explicitBoolean = BOOLEAN.has(key)
+      const negated = !explicitBoolean && key.startsWith('no-')
+      const name = negated ? key.slice(3) : key
+      const value = negated ? false : inline === undefined ? true : !/^(false|0|no)$/i.test(inline)
       if (value) options.flags.add(name)
       else options.flags.delete(name)
       options.values.set(name, value)
+      if (explicitBoolean && key.startsWith('no-')) {
+        options.values.set(key.slice(3), !value)
+        if (!value) options.flags.delete(key.slice(3))
+      }
       continue
     }
     if (VALUE.has(key)) {

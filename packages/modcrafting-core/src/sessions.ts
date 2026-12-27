@@ -1,20 +1,54 @@
 import { randomUUID } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { GameInstance, JobSnapshot, SessionEvent, SourceJourneyState, TaskSession, UserFeedbackItem, UserFeedbackKind } from './contracts.ts'
 import { PRIMARY_MEMBER_ID, type WorkspaceKind } from './workspace-model.ts'
 
 type SessionRecord = TaskSession & { schemaVersion: 1; backendOwner?: string; ownerPid?: number }
 type SessionChanges = Partial<Pick<TaskSession, 'name' | 'projectPath' | 'workspacePath' | 'workspaceKind' | 'activeMemberId' | 'phase' | 'currentModule' | 'recommendedModules' | 'profile'>>
+const SESSION_ID_RE = /^[0-9a-f-]{36}$/i
+const STALE_LOCK_GRACE_MS = 5_000
+
+function assertSessionId(sessionId: string): string {
+  if (typeof sessionId !== 'string' || !SESSION_ID_RE.test(sessionId)) {
+    throw Object.assign(new Error('sessionId 格式无效。'), { code: 'SESSION_NOT_FOUND' })
+  }
+  return sessionId
+}
 
 function samePath(left: string, right: string): boolean {
-  const normalize = (value: string) => path.resolve(value).replaceAll('\\', '/').toLowerCase()
+  const normalize = (value: string) => {
+    const resolved = path.resolve(value).replaceAll('\\', '/')
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+  }
   return normalize(left) === normalize(right)
 }
 
 function alive(pid?: number): boolean {
-  if (!Number.isInteger(pid) || !pid) return false
+  if (!Number.isInteger(pid) || !pid || pid <= 0) return false
   try { process.kill(pid, 0); return true } catch (cause) { return (cause as NodeJS.ErrnoException).code === 'EPERM' }
+}
+
+function tryRecoverStaleLockFile(lockFile: string): boolean {
+  try {
+    const raw = readFileSync(lockFile, 'utf8')
+    if (raw.trim()) {
+      const parsed = JSON.parse(raw) as { pid?: number }
+      if (alive(parsed.pid)) return false
+    } else {
+      const ageMs = Date.now() - statSync(lockFile).mtimeMs
+      if (ageMs < STALE_LOCK_GRACE_MS) return false
+    }
+    unlinkSync(lockFile)
+    return true
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException)?.code === 'ENOENT') return true
+    try {
+      const ageMs = Date.now() - statSync(lockFile).mtimeMs
+      if (ageMs >= STALE_LOCK_GRACE_MS) { unlinkSync(lockFile); return true }
+    } catch { /* ignore */ }
+    return false
+  }
 }
 
 /** Small file-backed session registry. Only the backend holding a session lease may mutate it. */
@@ -218,6 +252,7 @@ export class SessionRegistry {
   }
 
   readEvents(sessionId: string): SessionEvent[] {
+    if (typeof sessionId !== 'string' || !SESSION_ID_RE.test(sessionId)) return []
     const file = path.join(this.root, `${sessionId}.events.json`)
     if (!existsSync(file)) return []
     try {
@@ -227,16 +262,19 @@ export class SessionRegistry {
   }
 
   appendEvent(sessionId: string, event: SessionEvent): SessionEvent[] {
+    assertSessionId(sessionId)
     const list = this.readEvents(sessionId)
     list.push(event)
     const capped = list.length > 100 ? list.slice(-100) : list
+    const target = path.join(this.root, `${sessionId}.events.json`)
+    const temporary = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
     try {
       mkdirSync(this.root, { recursive: true })
-      const target = path.join(this.root, `${sessionId}.events.json`)
-      const temporary = `${target}.${process.pid}.tmp`
       writeFileSync(temporary, JSON.stringify(capped), { encoding: 'utf8', mode: 0o600 })
       renameSync(temporary, target)
-    } catch { /* non-fatal collaboration feed persistence */ }
+    } catch {
+      try { unlinkSync(temporary) } catch { /* ignore */ }
+    }
     return capped
   }
 
@@ -246,6 +284,7 @@ export class SessionRegistry {
    */
   readSourceJourney(sessionId: string): SourceJourneyState {
     const empty: SourceJourneyState = { version: 1, revision: 0, looks: [], changes: [] }
+    if (typeof sessionId !== 'string' || !SESSION_ID_RE.test(sessionId)) return empty
     const file = path.join(this.root, `${sessionId}.source.json`)
     if (!existsSync(file)) return empty
     try {
@@ -264,9 +303,14 @@ export class SessionRegistry {
     this.mustRead(sessionId)
     mkdirSync(this.root, { recursive: true })
     const target = path.join(this.root, `${sessionId}.source.json`)
-    const temporary = `${target}.${process.pid}.tmp`
-    writeFileSync(temporary, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 })
-    renameSync(temporary, target)
+    const temporary = `${target}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`
+    try {
+      writeFileSync(temporary, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 })
+      renameSync(temporary, target)
+    } catch (cause) {
+      try { unlinkSync(temporary) } catch { /* ignore */ }
+      throw cause
+    }
   }
 
   sync(sessionId: string, jobs: JobSnapshot[], instances: GameInstance[]): void {
@@ -311,14 +355,15 @@ export class SessionRegistry {
   private mustOwn(sessionId: string): SessionRecord {
     const record = this.mustRead(sessionId)
     if (record.status === 'ended') throw Object.assign(new Error('该任务会话已结束。'), { code: 'SESSION_ENDED' })
-    if (!this.owned.has(sessionId) || record.backendOwner !== this.backendId) throw Object.assign(new Error('该会话尚未由当前后端恢复，请先调用 modcrafting_session resume。'), { code: 'SESSION_NOT_OWNED' })
+    if (!this.owned.has(sessionId) || record.backendOwner !== this.backendId) throw Object.assign(new Error('该会话尚未由当前后端恢复，请先调用 mod_session (action="resume")。'), { code: 'SESSION_NOT_OWNED' })
     return record
   }
 
   private acquire(sessionId: string): void {
+    assertSessionId(sessionId)
     mkdirSync(this.root, { recursive: true })
     const lock = path.join(this.root, `${sessionId}.lock`)
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const descriptor = openSync(lock, 'wx', 0o600)
         try { writeFileSync(descriptor, JSON.stringify({ backendId: this.backendId, pid: process.pid }), 'utf8') }
@@ -328,15 +373,33 @@ export class SessionRegistry {
       } catch (cause) {
         if ((cause as NodeJS.ErrnoException).code !== 'EEXIST') throw cause
         const recovery = `${lock}.recovery`
-        let recoveryDescriptor: number
-        try { recoveryDescriptor = openSync(recovery, 'wx', 0o600) }
-        catch { throw Object.assign(new Error('该会话正在另一个 ModCrafting 后端中使用，或正在被恢复；请从原工作台继续。'), { code: 'SESSION_IN_USE' }) }
+        let recoveryDescriptor: number | undefined
         try {
+          recoveryDescriptor = openSync(recovery, 'wx', 0o600)
+        } catch (recCause) {
+          if ((recCause as NodeJS.ErrnoException).code === 'EEXIST' && tryRecoverStaleLockFile(recovery)) {
+            try { recoveryDescriptor = openSync(recovery, 'wx', 0o600) } catch { /* raced with another backend */ }
+          }
+          if (recoveryDescriptor === undefined) {
+            throw Object.assign(new Error('该会话正在另一个 ModCrafting 后端中使用，或正在被恢复；请从原工作台继续。'), { code: 'SESSION_IN_USE' })
+          }
+        }
+        try {
+          try { writeFileSync(recoveryDescriptor, JSON.stringify({ pid: process.pid, at: Date.now() }), 'utf8') } catch { /* ignore */ }
           let owner: { pid?: number } | undefined
-          try { owner = JSON.parse(readFileSync(lock, 'utf8')) as { pid?: number } } catch { /* try the persisted owner record below */ }
+          let rawLock = ''
+          try {
+            rawLock = readFileSync(lock, 'utf8')
+            if (rawLock.trim()) owner = JSON.parse(rawLock) as { pid?: number }
+          } catch { /* try the persisted owner record below */ }
           if (!owner) {
             const record = this.readRecord(sessionId)
             if (record && !alive(record.ownerPid)) owner = { pid: record.ownerPid }
+            else if (!rawLock.trim()) {
+              try {
+                if (Date.now() - statSync(lock).mtimeMs >= STALE_LOCK_GRACE_MS) owner = { pid: undefined }
+              } catch { /* ignore */ }
+            }
           }
           if (!owner || alive(owner.pid)) throw Object.assign(new Error('该会话正在另一个 ModCrafting 后端中使用；请关闭原工作台后再恢复，避免两个页面覆盖同一份数据。'), { code: 'SESSION_IN_USE' })
           try { unlinkSync(lock) } catch (error) {
@@ -361,7 +424,7 @@ export class SessionRegistry {
   }
 
   private mustRead(sessionId: string): SessionRecord {
-    if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw Object.assign(new Error('sessionId 格式无效。'), { code: 'SESSION_NOT_FOUND' })
+    assertSessionId(sessionId)
     const record = this.readRecord(sessionId)
     if (!record) throw Object.assign(new Error('未找到这个任务会话。'), { code: 'SESSION_NOT_FOUND' })
     return record

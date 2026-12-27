@@ -548,6 +548,10 @@ public final class GameQueries {
         if (!cleanHud || GamePreparation.isHudHidden()) {
             return ClientTasks.supply(GameQueries::screenshot, 15_000);
         }
+        boolean acquired = CaptureGuard.tryBeginCapture();
+        if (!acquired) {
+            return ClientTasks.supply(GameQueries::screenshot, 15_000);
+        }
         boolean previousClean = CaptureGuard.isCleanCaptureActive();
         CaptureGuard.setCleanCaptureActive(true);
         try {
@@ -559,6 +563,7 @@ public final class GameQueries {
             return ClientTasks.supply(GameQueries::screenshot, 15_000);
         } finally {
             CaptureGuard.setCleanCaptureActive(previousClean);
+            CaptureGuard.endCapture();
         }
     }
 
@@ -573,9 +578,8 @@ public final class GameQueries {
         }
         try {
             return captureLiveSequence(body);
-        } catch (RuntimeException error) {
+        } finally {
             CaptureGuard.endCapture();
-            throw error;
         }
     }
 
@@ -701,7 +705,6 @@ public final class GameQueries {
             return out;
         } finally {
             CaptureGuard.setCleanCaptureActive(prevClean);
-            CaptureGuard.endCapture();
         }
     }
 

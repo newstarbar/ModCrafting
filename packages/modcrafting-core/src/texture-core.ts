@@ -654,7 +654,9 @@ export function detectStandard(text: string): { standard: string; hint?: string 
 
 function standardArchetype(standard: string, text: string): ItemArchetype {
   if ((ITEM_ARCHETYPES as readonly string[]).includes(standard)) return standard as ItemArchetype
-  if (['crossbow', 'armor', 'book'].includes(standard)) return 'sword'
+  if (standard === 'crossbow') return 'bow'
+  if (standard === 'armor') return 'shield'
+  if (standard === 'book') return 'gem'
   return inferItemArchetype(text, 'sword')
 }
 
@@ -713,10 +715,10 @@ export function buildTextureBrief(input: TextureBriefInput): TextureBrief {
       '没有文字、水印、边框和多余装饰'
     ],
     instructions: [
-      '由 Agent 自动完成全流程，不要让用户手动执行每一步：优先调用 mod_texture 的 synthesize（只需 archetype/material，可重复且保证 16×16 对角线构图）；想用图像模型时，用本 brief 的 prompt 生成正方形 PNG 后调用 import → save → bind，中途不要停下等用户确认。',
-      '手持物品的 3D 外观不要只靠平面图标：先用 synthesize 生成同 archetype/material 的 16×16 平面图，再在内容对象里设置 held: { archetype, material } 自动生成带原版 item/handheld 视角变换的三维体素模型，保持平面图与手持模型配色一致。',
-      '保存后一次性汇报：质检结果与警告、纹理路径、绑定情况，并提醒重新构建、重启客户端后查看。',
-      '浏览器工作台的“贴图”模块只作为可选的逐像素润色入口，向用户提一句即可；用户不满意再引导打开，不要默认要求用户手工编辑。'
+      '由 Agent 自动完成全流程，不要让用户手动执行每一步：优先调用 mod_texture 的 synthesize（按 archetype/material 生成可重复的 16×16 像素画），或用图像模型按本 brief 生成正方形 PNG 后调用 import → preview → save（带 candidateId / expectedRevision / previewRevision）。',
+      '手持物品（held）的外观在 1.21.4 下需同步检查 assets/<modid>/models/item/<name>.json（使用 item/handheld 或定制 3D 模型）与 assets/<modid>/items/<name>.json，并与 synthesize 选用的 archetype/material 配色一致。',
+      '保存后一次性汇报质检结果、警告与纹理路径；若客户端已在运行，调用 mc_client action="reload_assets" 即可热生效（纯资源变更无需重启客户端）。',
+      '浏览器工作台的“贴图”模块可作为可选的逐像素润色入口，用户想精修时再打开即可，不要要求用户手工执行保存链路。'
     ]
   }
 }

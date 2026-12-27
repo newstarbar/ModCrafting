@@ -12,7 +12,8 @@
  *   cleanly report `HOTSWAP_SCHEMA_CHANGED` with `restartRequired: true`.
  */
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -216,8 +217,14 @@ export async function hotswapViaJdwp(options: {
   const workDir = options.cacheDir || path.join(os.tmpdir(), 'modcrafting-hotswap')
   mkdirSync(workDir, { recursive: true })
   const helperJava = path.join(workDir, 'ModCraftingHotSwapper.java')
-  writeFileSync(helperJava, HOTSWAPPER_JAVA, 'utf8')
-  const manifestPath = path.join(workDir, `manifest-${process.pid}-${Date.now()}.tsv`)
+  const helperTmp = `${helperJava}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`
+  try {
+    writeFileSync(helperTmp, HOTSWAPPER_JAVA, 'utf8')
+    renameSync(helperTmp, helperJava)
+  } finally {
+    if (existsSync(helperTmp)) { try { unlinkSync(helperTmp) } catch { /* ignore */ } }
+  }
+  const manifestPath = path.join(workDir, `manifest-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}.tsv`)
   writeFileSync(
     manifestPath,
     options.classes.map((entry) => `${entry.className}\t${entry.filePath}`).join('\n') + '\n',
@@ -233,6 +240,7 @@ export async function hotswapViaJdwp(options: {
       ['--add-modules', 'jdk.jdi', helperJava, '127.0.0.1', String(options.jdwpPort), manifestPath],
       { timeout: options.timeoutMs ?? 20_000, windowsHide: true },
       (err, stdout, stderr) => {
+        try { unlinkSync(manifestPath) } catch { /* best effort cleanup */ }
         const elapsedMs = Date.now() - startedAt
         const line = String(stdout || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).at(-1) || ''
         if (line.startsWith('OK\t')) {

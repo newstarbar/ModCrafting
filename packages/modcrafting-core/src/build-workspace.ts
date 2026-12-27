@@ -333,8 +333,11 @@ export function buildWorkspace(paths: RuntimePaths, raw: BuildRequest): Record<s
   }
 
   if (request.action === 'preview_structure') {
-    const file = path.resolve(request.structurePath)
-    if (!existsSync(file) || !lstatSync(file).isFile()) fail('STRUCTURE_MISSING', '结构文件不存在：' + file)
+    const file = safe(path.resolve(request.structurePath))
+    if (!existsSync(file)) fail('STRUCTURE_MISSING', '结构文件不存在：' + file)
+    const info = lstatSync(file)
+    if (!info.isFile() || info.isSymbolicLink()) fail('STRUCTURE_MISSING', '结构文件必须是普通文件：' + file)
+    if (info.size > 16 * 1024 * 1024) fail('STRUCTURE_TOO_LARGE', '结构文件超过 16MB 预览限制：' + file)
     const parsed = readStructureNbt(readFileSync(file))
     const build = structureToBuild(parsed)
     const preview = renderBuildPreview(paths, build, { view: request.view as PreviewView | undefined, scale: request.scale })

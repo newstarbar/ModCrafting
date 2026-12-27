@@ -145,8 +145,8 @@ export function applyMcp(host, ctx, options, state) {
   const entry = config.entry(ctx)
   const dryRun = options.flags.has('dry-run')
   const explicitPath = host.id === 'generic' && Boolean(options.values?.get('config-path'))
-  guardParent(file, host, { allowCreate: explicitPath || (config.createParents === true && statusOf(host) === 'verified'), dryRun })
   assertWritablePath(file)
+  guardParent(file, host, { allowCreate: explicitPath || (config.createParents === true && statusOf(host) === 'verified'), dryRun })
 
   if (config.kind === 'toml') {
     const document = exists(file) ? readText(file) : { exists: false, text: '' }

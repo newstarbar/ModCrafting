@@ -316,8 +316,9 @@ export function textureWorkspace(paths: RuntimePaths, raw: TextureRequest, conte
     meta.metrics = analysis.metrics; meta.warnings = analysis.warnings; meta.failures = analysis.failures
     writeFileSync(safe(path.join(directory, 'meta.json')), json(meta), { flag: 'w' })
     const current = projectRevision(root, target.file)
+    const previewRevision = hash(JSON.stringify({ textureId: request.textureId, width: synthesized.image.width, height: synthesized.image.height, pixels: hash(Buffer.from(synthesized.image.data)) }))
     return qualityPayload(request.textureId, target.file, png, synthesized.image, analysis, current.revision, {
-      candidateId, archetype: synthesized.archetype, material: synthesized.material, rows: synthesized.rows,
+      candidateId, previewRevision, archetype: synthesized.archetype, material: synthesized.material, rows: synthesized.rows,
       heldModel: { archetype: synthesized.archetype, material: synthesized.material, display: 'vanilla item/handheld' }
     })
   }
@@ -348,7 +349,8 @@ export function textureWorkspace(paths: RuntimePaths, raw: TextureRequest, conte
     pruneCandidates(paths, root, target.name)
     if (source.cleanup) try { unlinkSync(source.cleanup) } catch { /* The upload is already consumed; stale files are pruned by the route owner. */ }
     const current = projectRevision(root, target.file)
-    return qualityPayload(request.textureId, target.file, png, processed.image, processed, current.revision, { candidateId })
+    const previewRevision = hash(JSON.stringify({ textureId: request.textureId, width: processed.image.width, height: processed.image.height, pixels: hash(Buffer.from(processed.image.data)) }))
+    return qualityPayload(request.textureId, target.file, png, processed.image, processed, current.revision, { candidateId, previewRevision })
   }
 
   if (request.action === 'preview') {

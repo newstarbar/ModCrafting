@@ -173,6 +173,7 @@ export function readZip(buffer: Buffer): ZipEntry[] {
     }
     const flags = buffer.readUInt16LE(cursor + 8)
     const method = buffer.readUInt16LE(cursor + 10)
+    const expectedCrc = buffer.readUInt32LE(cursor + 16)
     const compression = buffer.readUInt32LE(cursor + 20)
     const uncompressed = buffer.readUInt32LE(cursor + 24)
     const nameLength = buffer.readUInt16LE(cursor + 28)
@@ -181,6 +182,8 @@ export function readZip(buffer: Buffer): ZipEntry[] {
     const localOffset = buffer.readUInt32LE(cursor + 42)
     if (flags & 0x0001) fail('ZIP_INVALID', '不支持加密 ZIP。')
     if (compression === 0xFFFFFFFF || uncompressed === 0xFFFFFFFF) fail('ZIP_INVALID', '不支持 ZIP64。')
+    const remainingBudget = MAX_TOTAL_BYTES - total
+    if (uncompressed > remainingBudget) fail('ZIP_TOO_LARGE', '解压后体积超过限制。')
     const nameStart = cursor + 46
     const nameEnd = nameStart + nameLength
     if (nameEnd > buffer.length) fail('ZIP_INVALID', 'ZIP 条目名越界。')
@@ -199,17 +202,22 @@ export function readZip(buffer: Buffer): ZipEntry[] {
     if (dataEnd > buffer.length) fail('ZIP_INVALID', `ZIP 条目 ${name} 的数据越界。`)
     const raw = buffer.subarray(dataStart, dataEnd)
     let data: Buffer
-    if (method === METHOD_STORE) data = Buffer.from(raw)
-    else if (method === METHOD_DEFLATE) {
+    if (method === METHOD_STORE) {
+      if (raw.length > remainingBudget) fail('ZIP_TOO_LARGE', '解压后体积超过限制。')
+      data = Buffer.from(raw)
+    } else if (method === METHOD_DEFLATE) {
       try {
-        data = inflateRawSync(raw)
+        data = inflateRawSync(raw, { maxOutputLength: Math.min(uncompressed, remainingBudget) })
       } catch (cause) {
-        fail('ZIP_INVALID', `ZIP 条目 ${name} 解压失败：${(cause as Error).message}`)
+        const message = (cause as Error).message || String(cause)
+        if (/maxOutputLength|length/i.test(message)) fail('ZIP_TOO_LARGE', `ZIP 条目 ${name} 解压体积超过限制。`)
+        fail('ZIP_INVALID', `ZIP 条目 ${name} 解压失败：${message}`)
       }
     } else {
       fail('ZIP_INVALID', `ZIP 条目 ${name} 使用了不支持的压缩方式 ${method}。`)
     }
     if (data.length !== uncompressed) fail('ZIP_INVALID', `ZIP 条目 ${name} 的长度与目录记录不一致。`)
+    if (crc32(data) !== expectedCrc) fail('ZIP_INVALID', `ZIP 条目 ${name} 的 CRC-32 校验失败。`)
     total += data.length
     if (total > MAX_TOTAL_BYTES) fail('ZIP_TOO_LARGE', '解压后体积超过限制。')
     cursor = nameEnd + extraLength + commentLength

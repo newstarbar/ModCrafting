@@ -72,6 +72,9 @@ export function readZipDirectory(jarPath: string): ZipEntryMeta[] {
  */
 function entryBytes(header: Buffer, read: (offset: number, length: number) => Buffer, entry: ZipEntryMeta, maxBytes: number): Buffer | undefined {
   if (header.readUInt32LE(0) !== 0x04034b50) return undefined
+  if (entry.compressedSize < 0) return undefined
+  if (entry.compressionMethod === 0 && entry.compressedSize > maxBytes) return undefined
+  if (entry.compressionMethod === 8 && entry.compressedSize > Math.max(maxBytes * 2, 64 * 1024)) return undefined
   const nameLen = header.readUInt16LE(26)
   const extraLen = header.readUInt16LE(28)
   const dataOffset = entry.localHeaderOffset + 30 + nameLen + extraLen

@@ -40,18 +40,18 @@ public final class GamePreparation {
     public static final String TEST_WORLD = "ModCrafting Test World";
     private static final String OWNER_FILE = ".modcrafting-owner.json";
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
-    private static String sessionId;
-    private static Map<String, Object> profile = Map.of();
-    private static Map<String, Object> mapProfile = Map.of();
-    private static String phase = "idle";
-    private static String blockedReason;
-    private static String recoveryAction;
+    private static volatile String sessionId;
+    private static volatile Map<String, Object> profile = Map.of();
+    private static volatile Map<String, Object> mapProfile = Map.of();
+    private static volatile String phase = "idle";
+    private static volatile String blockedReason;
+    private static volatile String recoveryAction;
     private static int onboardingAttempts;
     private static int createScreenTicks;
     private static boolean openingCreateScreen;
     private static boolean loadingWorld;
-    private static boolean ready;
-    private static boolean failed;
+    private static volatile boolean ready;
+    private static volatile boolean failed;
     private static volatile boolean hideObserverHud;
     private static Screen lastConfirmedScreen;
     private static final Set<String> EXPERIMENTAL_TITLE_KEYS = Set.of(
@@ -367,11 +367,14 @@ public final class GamePreparation {
     private static void applyWorldProfile(MinecraftServer server, ClientPlayerEntity clientPlayer) {
         Difficulty difficulty = Difficulty.valueOf(string(profile.getOrDefault("difficulty", "peaceful")).toUpperCase(java.util.Locale.ROOT));
         GameMode gameMode = GameMode.valueOf(string(profile.getOrDefault("gameMode", "creative")).toUpperCase(java.util.Locale.ROOT));
-        server.getSaveProperties().setDifficulty(difficulty);
-        server.setDifficulty(difficulty, true);
-        server.getSaveProperties().setGameMode(gameMode);
-        var serverPlayer = server.getPlayerManager().getPlayer(clientPlayer.getUuid());
-        if (serverPlayer != null) serverPlayer.changeGameMode(gameMode);
+        java.util.UUID playerUuid = clientPlayer.getUuid();
+        server.execute(() -> {
+            server.getSaveProperties().setDifficulty(difficulty);
+            server.setDifficulty(difficulty, true);
+            server.getSaveProperties().setGameMode(gameMode);
+            var serverPlayer = server.getPlayerManager().getPlayer(playerUuid);
+            if (serverPlayer != null) serverPlayer.changeGameMode(gameMode);
+        });
     }
 
     private static Path worldRoot(MinecraftServer server) {

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
@@ -157,7 +157,13 @@ export function recipeWorkspace(paths: RuntimePaths, raw: RecipeRequest): Record
     const backup = safePath(path.join(paths.dataRoot, 'recipe-backups', hash(root), currentHash + '.json'))
     mkdirSync(path.dirname(backup), { recursive: true })
     if (!existsSync(backup)) writeFileSync(backup, original, { flag: 'wx' })
-    writeFileSync(target, content, { flag: 'w' })
+    const migrateTmp = `${target}.modcrafting-${process.pid}-${randomBytes(4).toString('hex')}.tmp`
+    try {
+      writeFileSync(migrateTmp, content, { flag: 'wx' })
+      renameSync(migrateTmp, target)
+    } finally {
+      if (existsSync(migrateTmp)) { try { unlinkSync(migrateTmp) } catch { /* ignore */ } }
+    }
     unlinkSync(existing.file)
     return {
       ok: true, migrated: true,
@@ -193,7 +199,7 @@ export function recipeWorkspace(paths: RuntimePaths, raw: RecipeRequest): Record
   const parsed = JSON.parse(request.content)
   const content = JSON.stringify(parsed, null, 2) + '\n'
   mkdirSync(safePath(path.dirname(file)), { recursive: true })
-  const temporary = file + `.modcrafting-${process.pid}-${Date.now()}.tmp`
+  const temporary = file + `.modcrafting-${process.pid}-${Date.now()}-${randomBytes(4).toString('hex')}.tmp`
   let ownsTemporary = false
   try {
     writeFileSync(temporary, content, { flag: 'wx' }); ownsTemporary = true
@@ -205,7 +211,7 @@ export function recipeWorkspace(paths: RuntimePaths, raw: RecipeRequest): Record
       if (!existsSync(backup) && existing && existsSync(existing.file)) writeFileSync(backup, readFileSync(existing.file), { flag: 'wx' })
       checkRevision(); renameSync(temporary, file); ownsTemporary = false
     }
-  } finally { if (ownsTemporary) unlinkSync(temporary) }
+  } finally { if (ownsTemporary) { try { unlinkSync(temporary) } catch { /* ignore */ } } }
   const staleLegacy = existing && !existing.inTargetDialect
   return {
     ok: true,

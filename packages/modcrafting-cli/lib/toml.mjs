@@ -29,8 +29,8 @@ function splitKeyPath(raw) {
 
 function headerPath(line) {
   if (!/^\s*\[/.test(line)) return null
-  if (/^\s*\[\[/.test(line)) return { arrayTable: true, path: null }
-  const match = /^\s*\[([^\]]+)\]/.exec(line)
+  if (/^\s*\[\[[^\]]+\]\]\s*(?:#.*)?$/.test(line)) return { arrayTable: true, path: null }
+  const match = /^\s*\[([^\]]+)\]\s*(?:#.*)?$/.exec(line)
   if (!match) return null
   return { arrayTable: false, path: splitKeyPath(match[1]) }
 }
@@ -76,19 +76,48 @@ function conflict(reason, name) {
   )
 }
 
+function updateMultilineState(line, state) {
+  let active = state
+  for (let i = 0; i < line.length; i += 1) {
+    if (active) {
+      if (active === '"""' && line[i] === '\\') { i += 1; continue }
+      if (line.startsWith(active, i)) { active = null; i += 2 }
+      continue
+    }
+    if (line[i] === '#') break
+    if (line.startsWith('"""', i)) { active = '"""'; i += 2; continue }
+    if (line.startsWith("'''", i)) { active = "'''"; i += 2; continue }
+    if (line[i] === '"' || line[i] === "'") {
+      const q = line[i]
+      i += 1
+      while (i < line.length) {
+        if (q === '"' && line[i] === '\\') { i += 2; continue }
+        if (line[i] === q) break
+        i += 1
+      }
+    }
+  }
+  return active
+}
+
 function scan(body, name) {
   const lines = body.split(/\r?\n/)
   const headers = []
+  let multiline = null
   lines.forEach((line, index) => {
-    const parsed = headerPath(line)
-    if (parsed) headers.push({ index, ...parsed })
+    if (!multiline) {
+      const parsed = headerPath(line)
+      if (parsed) headers.push({ index, ...parsed })
+    }
+    multiline = updateMultilineState(line, multiline)
   })
   const target = ['mcp_servers', name]
   const envTarget = [...target, 'env']
+  const rootMcp = headers.filter((header) => header.path && samePath(header.path, ['mcp_servers']))
   const main = headers.filter((header) => header.path && samePath(header.path, target))
   const env = headers.filter((header) => header.path && samePath(header.path, envTarget))
   const children = headers.filter((header) => header.path && startsWithPath(header.path, target) && !samePath(header.path, envTarget))
-  return { lines, headers, main, env, children }
+  return { lines, headers, rootMcp, main, env, children }
 }
 
 function rangeOf(lines, headers, header) {
@@ -131,6 +160,16 @@ export function upsertServerBlock(input, name, entry) {
   if (/^\s*(?:"mcp_servers"|'mcp_servers'|mcp_servers)\s*\./m.test(body)) throw conflict('config.toml 使用了 mcp_servers 点号键，无法安全自动编辑', name)
 
   const scan1 = scan(body, name)
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const inlineKeyRe = new RegExp(`^\\s*(?:"${escaped}"|'${escaped}'|${escaped})\\s*=`)
+  for (const rootHeader of scan1.rootMcp) {
+    const [start, end] = rangeOf(scan1.lines, scan1.headers, rootHeader)
+    for (let i = start + 1; i <= end; i += 1) {
+      if (inlineKeyRe.test(scan1.lines[i])) {
+        throw conflict(`[mcp_servers] 表中已存在内联键 ${name}，无法安全自动编辑`, name)
+      }
+    }
+  }
   if (scan1.main.length > 1) throw conflict('[mcp_servers.modcrafting-fabric] 出现了多次，无法判断以哪个为准', name)
   if (scan1.env.length > 1) throw conflict('[mcp_servers.modcrafting-fabric.env] 出现了多次，无法判断以哪个为准', name)
   if (scan1.main.length === 1 && scan1.env.length === 0 && scan1.children.length) {
@@ -150,7 +189,7 @@ export function upsertServerBlock(input, name, entry) {
   lines.splice(insertAt, 0, ...insertion)
   const tidyLines = tidy(lines)
   const next = tidyLines.join('\n') + '\n'
-  if (next === text) return { text, changed: false, block }
+  if (next === body) return { text, changed: false, block }
   return { text: eol === '\r\n' ? next.replace(/\n/g, '\r\n') : next, changed: true, block }
 }
 

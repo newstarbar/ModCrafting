@@ -178,7 +178,7 @@ test('kiro installs steering and optional hook', () => {
   assert.equal(document.hooks.length, 1)
   assert.equal(document.hooks[0].trigger, 'SessionStart')
   assert.equal(document.hooks[0].action.type, 'agent')
-  assert.match(document.hooks[0].action.prompt, /modcrafting_session/)
+  assert.match(document.hooks[0].action.prompt, /mod_session/)
   assert.equal(document.hooks[0].enabled, true)
   const state = JSON.parse(fs.readFileSync(path.join(home, '.modcrafting', 'state.json'), 'utf8'))
   assert.equal(state.installs.kiro.hooks.length, 1)

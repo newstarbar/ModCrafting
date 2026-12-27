@@ -360,14 +360,18 @@ function migrate(paths: RuntimePaths, root: string, modId: string, id: string, e
     writes: writes.map(target => ({ path: target.path, binary: Buffer.isBuffer(target.content), before: bytes(root, target.path)?.toString('base64') ?? null })),
     deletes: deletes.map(target => ({ path: target, base64: bytes(root, target)?.toString('base64') ?? '' }))
   }), { flag: 'wx' })
-  const written: string[] = [], removed: Array<{ path: string; bytes: Buffer }> = []
+  const lock = safe(path.join(root, '.modcrafting/content.lock'))
+  mkdirSync(path.dirname(lock), { recursive: true })
+  try { writeFileSync(lock, String(process.pid), { flag: 'wx' }) } catch { return fail('CONTENT_BUSY', '工程内容正在保存或存在未恢复事务，请检查 content.lock；不自动删除') }
+  const written: Array<{ path: string; before: Buffer | null }> = [], removed: Array<{ path: string; bytes: Buffer }> = []
   try {
     for (const target of writes) {
       const destination = safe(path.join(root, target.path)), next = Buffer.isBuffer(target.content) ? target.content : Buffer.from(target.content)
+      const before = bytes(root, target.path) ?? null
       mkdirSync(path.dirname(destination), { recursive: true })
       const temporary = destination + '.modcrafting-' + randomUUID() + '.tmp'
-      try { writeFileSync(temporary, next, { flag: 'wx' }); renameSync(temporary, destination) } finally { if (existsSync(temporary)) unlinkSync(temporary) }
-      written.push(target.path)
+      try { writeFileSync(temporary, next, { flag: 'wx' }); renameSync(temporary, destination) } finally { if (existsSync(temporary)) { try { unlinkSync(temporary) } catch { /* ignore */ } } }
+      written.push({ path: target.path, before })
     }
     for (const target of deletes) {
       const destination = safe(path.join(root, target))
@@ -375,14 +379,24 @@ function migrate(paths: RuntimePaths, root: string, modId: string, id: string, e
       removed.push({ path: target, bytes: readFileSync(destination) })
       unlinkSync(destination)
     }
-    writeFileSync(safe(path.join(root, file)), manifest, { flag: 'w' })
+    const manifestDest = safe(path.join(root, file))
+    const manifestTmp = manifestDest + '.modcrafting-' + randomUUID() + '.tmp'
+    try { writeFileSync(manifestTmp, manifest, { flag: 'wx' }); renameSync(manifestTmp, manifestDest) } finally { if (existsSync(manifestTmp)) { try { unlinkSync(manifestTmp) } catch { /* ignore */ } } }
   } catch (cause) {
-    for (const target of written.reverse()) { try { unlinkSync(safe(path.join(root, target))) } catch { /* best effort */ } }
+    for (const entry of written.reverse()) {
+      try {
+        const destination = safe(path.join(root, entry.path))
+        if (entry.before === null) { if (existsSync(destination)) unlinkSync(destination) }
+        else { mkdirSync(path.dirname(destination), { recursive: true }); writeFileSync(destination, entry.before, { flag: 'w' }) }
+      } catch { /* best effort */ }
+    }
     for (const entry of removed.reverse()) { try { const destination = safe(path.join(root, entry.path)); mkdirSync(path.dirname(destination), { recursive: true }); writeFileSync(destination, entry.bytes, { flag: 'w' }) } catch { /* best effort */ } }
     throw cause
+  } finally {
+    try { unlinkSync(lock) } catch { /* ignore */ }
   }
   if (!written.length && !removed.length && !targetChanged) return { ok: true, noop: true, from: fromMinecraft, to: toLayout.minecraft, fromLoader, toLoader: projectLoader, document: readManaged(root, modId, id, true, paths) }
-  return { ok: true, migrated: true, from: fromMinecraft, to: toLayout.minecraft, fromLoader, toLoader: projectLoader, wrote: written, deleted: removed.map(entry => entry.path), backup, document: readManaged(root, modId, id, true, paths) }
+  return { ok: true, migrated: true, from: fromMinecraft, to: toLayout.minecraft, fromLoader, toLoader: projectLoader, wrote: written.map((entry) => entry.path), deleted: removed.map(entry => entry.path), backup, document: readManaged(root, modId, id, true, paths) }
 }
 
 export function contentWorkspace(paths: RuntimePaths, raw: ContentRequest): Record<string, unknown> {
@@ -441,7 +455,7 @@ export function contentWorkspace(paths: RuntimePaths, raw: ContentRequest): Reco
       if (file.before === null) writeFileSync(target, payloadOf(file), { flag: 'wx' })
       else {
         const temporary = target + '.modcrafting-' + randomUUID() + '.tmp'
-        try { writeFileSync(temporary, payloadOf(file), { flag: 'wx' }); renameSync(temporary, target) } finally { if (existsSync(temporary)) unlinkSync(temporary) }
+        try { writeFileSync(temporary, payloadOf(file), { flag: 'wx' }); renameSync(temporary, target) } finally { if (existsSync(temporary)) { try { unlinkSync(temporary) } catch { /* ignore */ } } }
       }
       written.push(file)
     }
@@ -453,28 +467,34 @@ export function contentWorkspace(paths: RuntimePaths, raw: ContentRequest): Reco
       if (!before) writeFileSync(target, after, { flag: 'wx' })
       else {
         const temporary = target + '.modcrafting-' + randomUUID() + '.tmp'
-        try { writeFileSync(temporary, after, { flag: 'wx' }); renameSync(temporary, target) } finally { if (existsSync(temporary)) unlinkSync(temporary) }
+        try { writeFileSync(temporary, after, { flag: 'wx' }); renameSync(temporary, target) } finally { if (existsSync(temporary)) { try { unlinkSync(temporary) } catch { /* ignore */ } } }
       }
       textureWritten = { target, before, after }
     }
     return { ok: true, document: readManaged(root, modId, request.value.id, true, paths), backup }
   } catch (cause) {
     if (textureWritten) {
-      const current = bytes(root, path.relative(root, textureWritten.target))
-      if (current && hash(current) === hash(textureWritten.after)) {
-        if (textureWritten.before) writeFileSync(textureWritten.target, textureWritten.before)
-        else unlinkSync(textureWritten.target)
-      }
+      try {
+        const current = bytes(root, path.relative(root, textureWritten.target))
+        if (current && hash(current) === hash(textureWritten.after)) {
+          if (textureWritten.before) writeFileSync(textureWritten.target, textureWritten.before)
+          else unlinkSync(textureWritten.target)
+        }
+      } catch { /* best effort rollback */ }
     }
     for (const file of written.reverse()) {
-      const current = bytes(root, file.path)
-      const after = Buffer.from(file.after, 'base64')
-      const unchanged = file.binary ? current !== null && current.equals(after) : current?.toString('utf8') === file.after
-      if (unchanged) {
-        if (file.before === null) unlinkSync(safe(path.join(root, file.path)))
-        else writeFileSync(safe(path.join(root, file.path)), file.binary ? Buffer.from(file.before, 'base64') : file.before)
-      }
+      try {
+        const current = bytes(root, file.path)
+        const after = Buffer.from(file.after, 'base64')
+        const unchanged = file.binary ? current !== null && current.equals(after) : current?.toString('utf8') === file.after
+        if (unchanged) {
+          if (file.before === null) unlinkSync(safe(path.join(root, file.path)))
+          else writeFileSync(safe(path.join(root, file.path)), file.binary ? Buffer.from(file.before, 'base64') : file.before)
+        }
+      } catch { /* best effort rollback */ }
     }
     throw cause
-  } finally { unlinkSync(lock) }
+  } finally {
+    try { unlinkSync(lock) } catch { /* ignore */ }
+  }
 }

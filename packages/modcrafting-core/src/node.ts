@@ -1,10 +1,12 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { accessSync, chmodSync, constants as fsConstants, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { request as httpRequest } from 'node:http'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { StringDecoder } from 'node:string_decoder'
 import { FABRIC_TARGET, GAME_TEST_WORLD, isAllowedBridgeApiPath, type GameTestVerdict } from './domain.ts'
 import { acceptanceVerdict } from './acceptance.ts'
 import { deriveResourceLayout, type ResourceLayout } from './version/resources-profile.ts'
@@ -446,7 +448,7 @@ export class SystemToolchainProvider {
   }
   async startGradle(projectPath: string, task: string, events?: RuntimeEvents, extraArgs: string[] = []): Promise<ChildProcess> {
     const project = inspectFabricProject(projectPath)
-    if (!project.wrapperPath) throw Object.assign(new Error('gradlew.bat is required; this plugin never downloads Gradle'), { code: 'ENVIRONMENT_UNAVAILABLE' })
+    if (!project.wrapperPath) throw Object.assign(new Error('gradlew is required; this plugin never downloads Gradle'), { code: 'ENVIRONMENT_UNAVAILABLE' })
     const status = await this.status(projectPath)
     if (!status.java.ok) throw Object.assign(new Error(status.java.error), { code: 'ENVIRONMENT_UNAVAILABLE' })
     if (!/^[A-Za-z][A-Za-z0-9:.-]*$/.test(task) || extraArgs.some((value) => /[%!&|<>^\r\n]/.test(value))) throw Object.assign(new Error('Unsafe Gradle task arguments'), { code: 'INVALID_ARGUMENT' })
@@ -465,9 +467,35 @@ export class SystemToolchainProvider {
       ? ['--no-daemon']
       : ['--daemon', '-Dorg.gradle.daemon.idletimeout=300000']
     const args = [task, ...daemonArgs, ...cached, ...extraArgs]
-    const child = spawn(process.platform === 'win32' ? 'cmd.exe' : project.wrapperPath, process.platform === 'win32' ? ['/d', '/v:off', '/s', '/c', '.\\gradlew.bat', ...args] : args, { cwd: project.path, windowsHide: true, shell: false, env: { ...process.env, JAVA_HOME: status.java.path, JAVA_TOOL_OPTIONS: process.env.JAVA_TOOL_OPTIONS || '', ...(storage ? { GRADLE_USER_HOME: storage.gradleUserHome, TEMP: storage.temporaryDirectory, TMP: storage.temporaryDirectory } : {}) } })
-    child.stdout.on('data', (value) => events?.onLog?.('gradle', String(value)))
-    child.stderr.on('data', (value) => events?.onLog?.('gradle', String(value)))
+    let command: string
+    let spawnArgs: string[]
+    if (process.platform === 'win32') {
+      command = 'cmd.exe'
+      spawnArgs = ['/d', '/v:off', '/s', '/c', '.\\gradlew.bat', ...args]
+    } else {
+      if (project.wrapperPath.toLowerCase().endsWith('.bat')) {
+        throw Object.assign(new Error('当前工程缺少 Unix 版 gradlew 脚本（仅有 gradlew.bat）；请在工程根目录补齐 gradlew 或重新初始化脚手架。'), { code: 'ENVIRONMENT_UNAVAILABLE' })
+      }
+      let executable = true
+      try { accessSync(project.wrapperPath, fsConstants.X_OK) } catch {
+        try { chmodSync(project.wrapperPath, 0o755) } catch { executable = false }
+      }
+      command = executable ? project.wrapperPath : '/bin/sh'
+      spawnArgs = executable ? args : [project.wrapperPath, ...args]
+    }
+    const child = spawn(command, spawnArgs, {
+      cwd: project.path,
+      windowsHide: true,
+      shell: false,
+      ...(process.platform !== 'win32' ? { detached: true } : {}),
+      env: { ...process.env, JAVA_HOME: status.java.path, JAVA_TOOL_OPTIONS: process.env.JAVA_TOOL_OPTIONS || '', ...(storage ? { GRADLE_USER_HOME: storage.gradleUserHome, TEMP: storage.temporaryDirectory, TMP: storage.temporaryDirectory } : {}) }
+    })
+    const outDecoder = new StringDecoder('utf8')
+    const errDecoder = new StringDecoder('utf8')
+    child.stdout.on('data', (value: Buffer | string) => { const text = typeof value === 'string' ? value : outDecoder.write(value); if (text) events?.onLog?.('gradle', text) })
+    child.stdout.on('end', () => { const tail = outDecoder.end(); if (tail) events?.onLog?.('gradle', tail) })
+    child.stderr.on('data', (value: Buffer | string) => { const text = typeof value === 'string' ? value : errDecoder.write(value); if (text) events?.onLog?.('gradle', text) })
+    child.stderr.on('end', () => { const tail = errDecoder.end(); if (tail) events?.onLog?.('gradle', tail) })
     return child
   }
 }
@@ -574,7 +602,11 @@ export function inspectFabricProject(projectPath: string): FabricProject {
   const root = path.resolve(projectPath)
   const errors: string[] = []
   if (!existsSync(root) || !statSync(root).isDirectory()) errors.push('project path does not exist')
-  const wrapper = path.join(root, 'gradlew.bat')
+  const batWrapper = path.join(root, 'gradlew.bat')
+  const shWrapper = path.join(root, 'gradlew')
+  const wrapper = process.platform === 'win32'
+    ? (existsSync(batWrapper) ? batWrapper : undefined)
+    : (existsSync(shWrapper) ? shWrapper : existsSync(batWrapper) ? batWrapper : undefined)
   let minecraftVersion: string | undefined, gradleProperties: string | undefined
   try {
     gradleProperties = readFileSync(path.join(root, 'gradle.properties'), 'utf8')
@@ -596,7 +628,7 @@ export function inspectFabricProject(projectPath: string): FabricProject {
   } else if (candidate) {
     modId = tomlModId(candidate.text, errors)
   }
-  if (!existsSync(wrapper)) errors.push('missing gradlew.bat')
+  if (!wrapper) errors.push(process.platform === 'win32' ? 'missing gradlew.bat' : 'missing gradlew')
   let gradleVersion: string | undefined
   try {
     const wrapperProperties = readFileSync(path.join(root, 'gradle', 'wrapper', 'gradle-wrapper.properties'), 'utf8')
@@ -614,7 +646,7 @@ export function inspectFabricProject(projectPath: string): FabricProject {
       } catch { /* ignore */ }
     }
   }
-  return { path: root, valid: errors.length === 0, loader, modId, minecraftVersion, mapping, wrapperPath: existsSync(wrapper) ? wrapper : undefined, gradleVersion, errors }
+  return { path: root, valid: errors.length === 0, loader, modId, minecraftVersion, mapping, wrapperPath: wrapper, gradleVersion, errors }
 }
 
 export interface ProjectDiagnostic { level: 'error' | 'warning'; code: string; path: string; message: string }
@@ -1137,8 +1169,14 @@ export async function scaffoldFabricProject(projectPath: string, modId: string, 
 }
 
 export function discoveryPath(gameDirectory: string): string { return path.join(gameDirectory, 'modcrafting-bridge.json') }
-export function readBridgeDiscovery(gameDirectory: string): BridgeDiscovery | null { try { const data = JSON.parse(readFileSync(discoveryPath(gameDirectory), 'utf8')); return typeof data.port === 'number' ? data : null } catch { return null } }
+export function readBridgeDiscovery(gameDirectory: string): BridgeDiscovery | null {
+  try {
+    const data = JSON.parse(readFileSync(discoveryPath(gameDirectory), 'utf8'))
+    return typeof data?.port === 'number' && Number.isInteger(data.port) && data.port >= 1 && data.port <= 65535 ? data : null
+  } catch { return null }
+}
 export function portIsListening(port: number): boolean {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return false
   try {
     const command = process.platform === 'win32' ? 'netstat.exe' : 'sh'
     const args = process.platform === 'win32' ? ['-ano', '-p', 'tcp'] : ['-c', `(ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null) | grep -Eq '[:.]${port}[[:space:]]'`]
@@ -1152,7 +1190,14 @@ export async function bridgeRequest(discovery: BridgeDiscovery, method: 'GET' | 
   return new Promise((resolve) => {
     const payload = body ? JSON.stringify(body) : undefined
     const request = httpRequest({ host: '127.0.0.1', port: discovery.port, path: apiPath, method, timeout: timeoutMs, headers: { ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}), ...(discovery.token ? { authorization: `Bearer ${discovery.token}` } : {}) } }, (response) => {
-      let text = ''; response.on('data', (part) => { text += String(part) }); response.on('end', () => { let data: Record<string, unknown> = {}; try { data = JSON.parse(text) } catch { data = { text } }; resolve({ ok: (response.statusCode || 500) < 400 && data.ok !== false, status: response.statusCode || 0, data, error: data.error as string | undefined }) })
+      const chunks: Buffer[] = []
+      response.on('data', (part: Buffer | string) => { chunks.push(typeof part === 'string' ? Buffer.from(part) : part) })
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8')
+        let data: Record<string, unknown> = {}
+        try { data = JSON.parse(text) } catch { data = { text } }
+        resolve({ ok: (response.statusCode || 500) < 400 && data.ok !== false, status: response.statusCode || 0, data, error: data.error as string | undefined })
+      })
     })
     request.on('error', (error) => resolve({ ok: false, status: 0, data: {}, error: String(error) })); request.on('timeout', () => request.destroy(new Error('bridge timeout'))); if (payload) request.write(payload); request.end()
   })
@@ -1160,28 +1205,69 @@ export async function bridgeRequest(discovery: BridgeDiscovery, method: 'GET' | 
 
 export interface AssetResult { name: string; ok: boolean; path?: string; error?: string }
 const PROXY = 'https://gh.xmly.dev/'
+const FETCH_API_TIMEOUT_MS = 30_000
+const FETCH_DOWNLOAD_TIMEOUT_MS = 120_000
 function proxy(url: string): string { return url.startsWith('https://github.com/') ? `${PROXY}${url}` : url }
 async function download(url: string, destination: string): Promise<void> {
-  const res = await fetch(url, { headers: { 'user-agent': 'ModCrafting Fabric plugin' } }); if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
-  await mkdir(path.dirname(destination), { recursive: true }); const temporary = `${destination}.download-${process.pid}`; await pipeline(res.body as never, createWriteStream(temporary)); await rm(destination, { force: true }); renameSync(temporary, destination)
+  const res = await fetch(url, { headers: { 'user-agent': 'ModCrafting Fabric plugin' }, signal: AbortSignal.timeout(FETCH_DOWNLOAD_TIMEOUT_MS) })
+  if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+  await mkdir(path.dirname(destination), { recursive: true })
+  const temporary = `${destination}.download-${process.pid}-${randomBytes(4).toString('hex')}`
+  try {
+    await pipeline(res.body as never, createWriteStream(temporary))
+    await rm(destination, { force: true })
+    renameSync(temporary, destination)
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {})
+    throw error
+  }
+}
+function isSafeArchiveEntry(entry: string): boolean {
+  const normalized = entry.replace(/\\/g, '/').trim()
+  if (!normalized || normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) return false
+  return !normalized.split('/').includes('..')
 }
 async function extractZip(archive: string, destination: string): Promise<void> {
-  const staging = `${destination}.staging-${process.pid}`
+  const suffix = `${process.pid}-${randomBytes(4).toString('hex')}`
+  const staging = `${destination}.staging-${suffix}`
+  const backup = `${destination}.backup-${suffix}`
   await rm(staging, { recursive: true, force: true })
   await mkdir(staging, { recursive: true })
   // Relative paths avoid GNU tar on Windows treating drive letters as remote hosts.
   const cwd = path.dirname(archive)
+  const listing = await execCapture('tar', ['-tf', path.basename(archive)], cwd)
+  if (listing.code === 0) {
+    const entries = listing.output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+    const unsafe = entries.find((entry) => !isSafeArchiveEntry(entry))
+    if (unsafe) {
+      await rm(staging, { recursive: true, force: true })
+      throw new Error(`unsafe archive entry rejected: ${unsafe}`)
+    }
+  }
   const result = await execCapture('tar', ['-xf', path.basename(archive), '-C', path.relative(cwd, staging).replace(/\\/g, '/')], cwd)
   if (result.code !== 0) { await rm(staging, { recursive: true, force: true }); throw new Error(`could not extract ${path.basename(archive)}: ${result.output.slice(-500)}`) }
-  await rm(destination, { recursive: true, force: true })
-  renameSync(staging, destination)
+  const hadDestination = existsSync(destination)
+  if (hadDestination) {
+    await rm(backup, { recursive: true, force: true })
+    renameSync(destination, backup)
+  }
+  try {
+    renameSync(staging, destination)
+  } catch (error) {
+    if (hadDestination && existsSync(backup) && !existsSync(destination)) {
+      try { renameSync(backup, destination) } catch { /* ignore */ }
+    }
+    await rm(staging, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
+  if (hadDestination) await rm(backup, { recursive: true, force: true }).catch(() => {})
 }
-async function githubRelease(repo: string, prefix?: string): Promise<Record<string, unknown>> { const response = await fetch(`https://api.github.com/repos/${repo}/releases`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'ModCrafting Fabric plugin' } }); if (!response.ok) throw new Error(`GitHub releases API: HTTP ${response.status}`); const releases = await response.json() as Record<string, unknown>[]; const release = releases.find((item) => !prefix || String(item.tag_name).startsWith(prefix)); if (!release) throw new Error(`no release matching ${prefix || 'latest'}`); return release }
+async function githubRelease(repo: string, prefix?: string): Promise<Record<string, unknown>> { const response = await fetch(`https://api.github.com/repos/${repo}/releases`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'ModCrafting Fabric plugin' }, signal: AbortSignal.timeout(FETCH_API_TIMEOUT_MS) }); if (!response.ok) throw new Error(`GitHub releases API: HTTP ${response.status}`); const releases = await response.json() as Record<string, unknown>[]; const release = releases.find((item) => !prefix || String(item.tag_name).startsWith(prefix)); if (!release) throw new Error(`no release matching ${prefix || 'latest'}`); return release }
 export type DownloadableAsset = 'minecraft-data' | 'mc-wiki-zh' | 'mc-wiki-zh-index' | 'agent-knowledge'
 /** Which Minecraft versions actually have published knowledge data. */
 async function knowledgeVersions(repo: string): Promise<string[]> {
   try {
-    const response = await fetch(`https://api.github.com/repos/${repo}/releases`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'ModCrafting Fabric plugin' } })
+    const response = await fetch(`https://api.github.com/repos/${repo}/releases`, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'ModCrafting Fabric plugin' }, signal: AbortSignal.timeout(FETCH_API_TIMEOUT_MS) })
     if (!response.ok) return []
     const releases = await response.json() as Record<string, unknown>[]
     const versions = releases.map((item) => String(item.tag_name ?? '').match(/^knowledge-(\d+\.\d+(?:\.\d+)?)-/)?.[1]).filter((value): value is string => Boolean(value))
@@ -1378,6 +1464,7 @@ export function searchWiki(paths: RuntimePaths, query: string, limit = 8): Recor
   return { ok: true, query, hits }
 }
 
+const MAX_JOB_OUTPUT_CHUNKS = 2_000
 interface Job {
   id: string; kind: string; sessionId?: string; status: 'running' | 'completed' | 'failed' | 'stopped'; startedAt: string; finishedAt?: string
   output: string[]; child?: ChildProcess; result?: Record<string, unknown>; error?: string
@@ -1389,14 +1476,35 @@ function stopOwnedChild(child: ChildProcess): void {
     const killer = spawn('taskkill.exe', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' })
     killer.once('error', () => child.kill())
     killer.once('close', (code) => { if (code !== 0 && child.exitCode === null) child.kill() })
-  } else child.kill()
+    return
+  }
+  if (child.pid && child.pid > 0) {
+    try { process.kill(-child.pid, 'SIGTERM') } catch { try { child.kill('SIGTERM') } catch { /* ignore */ } }
+    const escalate = setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      try { process.kill(-child.pid!, 'SIGKILL') } catch { try { child.kill('SIGKILL') } catch { /* ignore */ } }
+    }, 3_000)
+    escalate.unref?.()
+    return
+  }
+  child.kill()
+}
+function createBoundedOutputBuffer(limit = MAX_JOB_OUTPUT_CHUNKS): string[] {
+  const buffer: string[] = []
+  const origPush = buffer.push.bind(buffer)
+  buffer.push = (...items: string[]) => {
+    const length = origPush(...items)
+    if (buffer.length > limit) buffer.splice(0, buffer.length - limit)
+    return buffer.length
+  }
+  return buffer
 }
 export class JobManager {
   private jobs = new Map<string, Job>()
   private sequence = 0
   start(kind: string, work: (job: { id: string; output: string[]; setChild: (child: ChildProcess) => void; cancelled: () => boolean }) => Promise<Record<string, unknown>>, sessionId?: string): string {
     const id = `mc_${kind}_${Date.now().toString(36)}_${++this.sequence}`
-    const job: Job = { id, kind, sessionId, status: 'running', startedAt: new Date().toISOString(), output: [] }
+    const job: Job = { id, kind, sessionId, status: 'running', startedAt: new Date().toISOString(), output: createBoundedOutputBuffer() }
     this.jobs.set(id, job)
     void work({ id, output: job.output, setChild: (child) => { job.child = child; if (job.status === 'stopped') stopOwnedChild(child) }, cancelled: () => job.status === 'stopped' })
       .then((result) => { job.result = result; if (job.status !== 'stopped') job.status = 'completed'; job.finishedAt = new Date().toISOString() })
@@ -1407,8 +1515,13 @@ export class JobManager {
     const job = this.jobs.get(id)
     if (!job) return { ok: false, code: 'JOB_NOT_FOUND', error: 'job not found' }
     if (sessionId && job.sessionId !== sessionId) return { ok: false, code: 'JOB_NOT_OWNED', error: 'job belongs to another session' }
-    const { child, ...state } = job
-    return { ...structuredClone(state), output: job.output.slice(-300), pid: child?.pid }
+    const { child, output, result, ...rest } = job
+    return {
+      ...rest,
+      ...(result !== undefined ? { result: structuredClone(result) } : {}),
+      output: output.slice(-300),
+      pid: child?.pid
+    }
   }
   stop(id: string, sessionId?: string): Record<string, unknown> { const job = this.jobs.get(id); if (!job) return { ok: false, code: 'JOB_NOT_FOUND', error: 'job not found' }; if (sessionId && job.sessionId !== sessionId) return { ok: false, code: 'JOB_NOT_OWNED', error: 'job belongs to another session' }; if (job.status === 'running') { if (job.child) stopOwnedChild(job.child); job.status = 'stopped'; job.finishedAt = new Date().toISOString() }; return { ok: true, id } }
   list(sessionId?: string): Record<string, unknown>[] { return [...this.jobs.values()].filter((job) => !sessionId || job.sessionId === sessionId).map((job) => this.status(job.id, sessionId)) }

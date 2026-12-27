@@ -81,7 +81,7 @@ public final class StudioFiles {
         long size = Files.size(file);
         if (size <= 0 || size > MAX_BYTES) throw new IOException("structure file size is outside the allowed range");
         try (InputStream input = Files.newInputStream(file)) {
-            return NbtIo.readCompressed(input, NbtSizeTracker.ofUnlimitedBytes());
+            return NbtIo.readCompressed(input, NbtSizeTracker.of(64L * 1024 * 1024));
         }
     }
 

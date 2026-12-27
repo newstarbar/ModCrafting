@@ -535,7 +535,7 @@ export const HOSTS = [
               trigger: 'SessionStart',
               action: {
                 type: 'agent',
-                prompt: '在调用 ModCrafting 工具前，先创建或恢复 modcrafting_session，并确认 sessionId。'
+                prompt: '在调用 ModCrafting 工具前，先创建或恢复 mod_session，并确认 sessionId。'
               },
               enabled: true,
               description: 'Remind the agent to create or resume a ModCrafting session.'

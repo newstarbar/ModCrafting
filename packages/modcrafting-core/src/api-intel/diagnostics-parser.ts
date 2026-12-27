@@ -47,13 +47,13 @@ function inferHint(text: string, mapping?: DetectedMapping): string | undefined 
     }
   }
   if (/cannot find symbol/i.test(text)) {
-    return '使用 mod_api_lookup（action=search / inspect）直接查询当前工程真实 classpath 中的类名与方法签名，不要凭记忆猜测。'
+    return '使用 mod_api_lookup（action=search_symbols / inspect_class）直接查询当前工程真实 classpath 中的类名与方法签名，不要凭记忆猜测。'
   }
   if (/incompatible types|no suitable constructor|method .* cannot be applied/i.test(text)) {
-    return '1.21.4 API 签名有变化（如 Item/Block 构造需带 setId/registryKey、ToolMaterial/EntityRenderState）；请用 mod_api_lookup action=inspect 查看该类的精确构造器与方法签名。'
+    return '1.21.4 API 签名有变化（如 Item/Block 构造需带 setId/registryKey、ToolMaterial/EntityRenderState）；请用 mod_api_lookup action=inspect_class 查看该类的精确构造器与方法签名。'
   }
   if (/Mixin|@Inject|@Redirect|@Modify|Unable to locate obfuscation mapping/i.test(text)) {
-    return '请用 mod_api_lookup action=inspect 且 includeDescriptors=true 获取目标类的精确 JVM 方法描述符（javap -s）。'
+    return '请用 mod_api_lookup action=inspect_class 且 includeDescriptors=true 获取目标类的精确 JVM 方法描述符（javap -s）。'
   }
   return undefined
 }
@@ -70,7 +70,10 @@ export function parseBuildDiagnostics(
   warningCount: number
   summary: string
 } {
-  const lines = rawLines.flatMap((chunk) => chunk.split(/\r?\n/))
+  const hasNewlines = rawLines.some((chunk) => /[\r\n]/.test(chunk))
+  const lines = hasNewlines
+    ? rawLines.join('').split(/\r?\n/)
+    : rawLines.flatMap((chunk) => chunk.split(/\r?\n/))
   const diagnostics: BuildDiagnostic[] = []
   const seen = new Set<string>()
   const rootNorm = options.projectRoot ? options.projectRoot.replaceAll('\\', '/').replace(/\/$/, '') : undefined

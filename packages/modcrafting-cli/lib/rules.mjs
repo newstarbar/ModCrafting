@@ -132,6 +132,7 @@ export function installRules(host, ctx, options) {
       continue
     }
     const parent = path.dirname(file)
+    assertWritablePath(file)
     if (!exists(parent)) {
       if (dryRun) {
         records.push({ file, scope: entry.scope, block: Boolean(entry.block), action: 'create', sha256: sha256(Buffer.from(renderRulesBlock())) })
@@ -139,7 +140,6 @@ export function installRules(host, ctx, options) {
       }
       ensureDir(parent)
     }
-    assertWritablePath(file)
     const existing = readText(file)
     const next = existing.exists
       ? upsertRulesBlock(existing.text, RULES_BODY, detectEol(existing.text))
@@ -167,6 +167,7 @@ export function removeRules(records, { dryRun = false } = {}) {
     // Records may predate the absolute-path fix; resolve before touching disk.
     const file = path.resolve(record.file)
     if (!exists(file)) continue
+    assertWritablePath(file)
     const text = readText(file).text
     const block = extractRulesBlock(text)
     if (!block) continue

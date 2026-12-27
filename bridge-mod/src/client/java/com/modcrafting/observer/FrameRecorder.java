@@ -145,7 +145,9 @@ final class FrameRecorder {
                 warnings.add("帧读回失败：" + message(error));
             }
         }
-        hookDurations.add(System.nanoTime() - hookStart);
+        synchronized (this) {
+            hookDurations.add(System.nanoTime() - hookStart);
+        }
     }
 
     /** Runs on the render thread (via ClientTasks) to stop recording and flush the delayed PBO frame. */
@@ -180,7 +182,9 @@ final class FrameRecorder {
         row.put("epochMs", now);
         row.put("renderFrame", RenderFrameClock.frames());
         row.put("worldTick", client.world.getTime());
-        row.put("serverTick", client.getServer() == null ? -1L : client.getServer().getOverworld().getTime());
+        var server = client.getServer();
+        var overworld = server == null ? null : server.getOverworld();
+        row.put("serverTick", overworld == null ? -1L : overworld.getTime());
         RenderTickCounter counter = client.getRenderTickCounter();
         row.put("tickDelta", round(counter == null ? 0f : counter.getTickDelta(false)));
         row.put("tickDeltaIgnoreFreeze", round(counter == null ? 0f : counter.getTickDelta(true)));
@@ -225,9 +229,11 @@ final class FrameRecorder {
         capturedFrames++;
         if (viaPbo) pboFrames++;
         else screenshotFrames++;
-        frames.add(meta);
         int fps = meta.get("fps") instanceof Number number ? number.intValue() : 0;
-        fpsValues.add(fps);
+        synchronized (this) {
+            frames.add(meta);
+            fpsValues.add(fps);
+        }
         long pending = writer.pendingBytes();
         if (pending > queueHighWater) queueHighWater = pending;
     }

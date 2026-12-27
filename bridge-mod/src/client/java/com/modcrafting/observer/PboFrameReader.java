@@ -63,12 +63,14 @@ public final class PboFrameReader implements AutoCloseable {
         int slot = nextSlot;
         nextSlot = 1 - nextSlot;
         int previousReadFramebuffer = GlStateManager._getInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int previousPackAlignment = GlStateManager._getInteger(GL11.GL_PACK_ALIGNMENT);
         GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer.fbo);
         GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, buffers[slot]);
         try {
             GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1);
             GL11.glReadPixels(0, 0, width, height, GL12.GL_BGRA, GL11.GL_UNSIGNED_BYTE, 0L);
         } finally {
+            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, previousPackAlignment);
             GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0);
             GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, previousReadFramebuffer);
         }

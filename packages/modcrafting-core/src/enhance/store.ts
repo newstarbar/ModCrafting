@@ -132,8 +132,10 @@ export function saveEnhancement(input: SaveEnhancementInput): { id: string; revi
   }
   if (input.expectedRevision !== current) {
     fail('ENHANCE_REVISION_CONFLICT', current === 'none'
-      ? `增强记录 "${input.id}" 已经存在。请先读取，再带着它当前的 revision 保存。`
-      : `enhancement.json 在读取后已被修改（当前 revision ${current.slice(0, 12)}…）。请重新读取，确认改动后再保存。`)
+      ? `增强记录 "${input.id}" 尚未创建（当前 revision 为 "none"）。请传 expectedRevision="none" 创建。`
+      : input.expectedRevision === 'none'
+        ? `增强记录 "${input.id}" 已经存在（当前 revision ${current.slice(0, 12)}…）。请先读取，再带着它当前的 revision 保存。`
+        : `enhancement.json 在读取后已被修改（当前 revision ${current.slice(0, 12)}…）。请重新读取，确认改动后再保存。`)
   }
   let document = pinDocumentHashes(input.projectRoot, input.document)
   if (input.touch) document = input.touch(document)

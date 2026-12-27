@@ -53,9 +53,17 @@ function delegateCommand(host, ctx, options) {
  * `shell: true`. Passing an args array together with `shell` also triggers
  * Node's DEP0190 warning on stderr, which corrupts the `--json` error output.
  */
+function quoteWinCmdArg(arg) {
+  const text = String(arg)
+  if (/[\r\n\0]/.test(text)) throw new CliError('参数包含非法换行或 NUL 字符', { code: 'USAGE' })
+  if (!/[\s"&|<>^()%!]/.test(text)) return text
+  return `"${text.replace(/"/g, '""')}"`
+}
+
 function spawnHost(executable, args) {
   if (process.platform !== 'win32') return spawnSync(executable, args, { encoding: 'utf8', windowsHide: true })
-  return spawnSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', executable, ...args], { encoding: 'utf8', windowsHide: true })
+  const cmdline = [executable, ...args].map(quoteWinCmdArg).join(' ')
+  return spawnSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/v:off', '/s', '/c', `"${cmdline}"`], { encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: true })
 }
 
 function tryDelegate(host, ctx, options) {
@@ -88,16 +96,21 @@ export async function install(options) {
     const status = statusOf(host)
     const entry = { host: host.id, label: host.label, restartHint: host.restartHint, verified: legacyVerifiedOf(status), status }
     if (capabilitiesOf(host).mcp.kind === 'cli' || options.flags.has('delegate')) {
-      const delegated = dryRun ? undefined : tryDelegate(host, ctx, options)
-      if (delegated) {
-        entry.delegate = delegated
-        if (!delegated.ok) throw new CliError(`${host.label} 的官方命令执行失败：${delegated.output}`, { code: 'DELEGATE_FAILED', exitCode: EXIT.CONFIG })
-        entry.config = { action: 'delegated', file: delegated.command }
-      } else if (capabilitiesOf(host).mcp.kind === 'cli') {
-        throw new CliError(
-          `没有找到 ${host.id} 命令。请先安装并登录 ${host.label}，然后重试：\n  ${capabilitiesOf(host).native?.install ?? ''}`,
-          { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED }
-        )
+      if (dryRun && capabilitiesOf(host).mcp.kind === 'cli') {
+        const command = delegateCommand(host, ctx, options)
+        entry.config = { action: 'dry-run', file: command ? [command.executable, ...command.args].join(' ') : host.id }
+      } else {
+        const delegated = dryRun ? undefined : tryDelegate(host, ctx, options)
+        if (delegated) {
+          entry.delegate = delegated
+          if (!delegated.ok) throw new CliError(`${host.label} 的官方命令执行失败：${delegated.output}`, { code: 'DELEGATE_FAILED', exitCode: EXIT.CONFIG })
+          entry.config = { action: 'delegated', file: delegated.command }
+        } else if (capabilitiesOf(host).mcp.kind === 'cli') {
+          throw new CliError(
+            `没有找到 ${host.id} 命令。请先安装并登录 ${host.label}，然后重试：\n  ${capabilitiesOf(host).native?.install ?? ''}`,
+            { code: 'UNSUPPORTED_HOST', exitCode: EXIT.UNSUPPORTED }
+          )
+        }
       }
     }
     if (!entry.config) entry.config = applyMcp(host, ctx, options, state)
@@ -135,23 +148,55 @@ export async function install(options) {
   }
 }
 
+function hasRemainingArtifacts(record) {
+  if (!record) return false
+  return Boolean(
+    record.configFile
+    || record.skills?.length
+    || record.rules?.length
+    || record.commands?.length
+    || record.hooks?.length
+  )
+}
+
 export async function mcp(options) {
   const selected = selection(options)
+  const state = readState()
   const dryRun = options.flags.has('dry-run')
   if (options.flags.has('remove')) {
     const results = []
     for (const host of selected.hosts) {
       const ctx = { platform: process.platform, env: process.env, home: userHome(), appData: appData(), configHome: configHome(), node: 'node', script: '', flags: [], bundleDir: '', dataDir: '' }
-      results.push(removeMcp(host, ctx, options))
+      const savedConfig = state.installs[host.id]?.configFile
+      const effectiveOptions = (!options.values?.get('config-path') && savedConfig && host.id === 'generic')
+        ? { ...options, values: new Map([...options.values, ['config-path', savedConfig]]) }
+        : options
+      results.push(removeMcp(host, ctx, effectiveOptions))
+      if (!dryRun && state.installs[host.id]) {
+        const next = { ...state.installs[host.id] }
+        delete next.configFile
+        delete next.entry
+        if (hasRemainingArtifacts(next)) recordHost(state, host.id, next)
+        else forgetHost(state, host.id)
+      }
     }
+    if (!dryRun) writeState(state)
     return { ok: true, command: 'mcp', remove: true, dryRun, hosts: results }
   }
   const bundle = await resolveBundle(options, { defaultVersion: cliVersion() })
-  const state = readState()
   const results = []
   for (const host of selected.hosts) {
     const ctx = buildContext(host, { bundle, options })
-    results.push(applyMcp(host, ctx, options, state))
+    const outcome = applyMcp(host, ctx, options, state)
+    results.push(outcome)
+    if (!dryRun) {
+      recordHost(state, host.id, {
+        ...(state.installs[host.id] ?? {}),
+        bundleVersion: bundle.manifest.version,
+        configFile: outcome.file,
+        entry: outcome.entry
+      })
+    }
   }
   if (!dryRun) writeState(state)
   return { ok: true, command: 'mcp', dryRun, bundle: { version: bundle.manifest.version, directory: bundle.directory }, hosts: results }
@@ -165,7 +210,11 @@ export async function skills(options) {
     const results = []
     for (const host of selected.hosts) {
       const outcome = removeSkills(state.installs[host.id]?.skills, { dryRun })
-      if (!dryRun) forgetHost(state, host.id)
+      if (!dryRun && state.installs[host.id]) {
+        const next = { ...state.installs[host.id], skills: [] }
+        if (hasRemainingArtifacts(next)) recordHost(state, host.id, next)
+        else forgetHost(state, host.id)
+      }
       results.push({ host: host.id, ...outcome })
     }
     if (!dryRun) writeState(state)
@@ -288,7 +337,7 @@ export async function update(options) {
   const current = cliVersion()
   const explicit = options.bundleVersion
   const check = options.flags.has('check')
-  const noNetwork = options.flags.has('no-network') || Boolean(process.env.MODCRAFTING_NO_NETWORK)
+  const noNetwork = options.flags.has('no-network') || options.values?.get('network') === false || Boolean(process.env.MODCRAFTING_NO_NETWORK)
   const timeout = Number(options.values?.get('timeout') ?? 15000)
 
   // Only ask GitHub when the caller did not pin an exact version.
@@ -374,7 +423,11 @@ export function uninstall(options) {
       const commands = removeCommands(state.installs[host.id]?.commands, { dryRun })
       const rules = removeRules(state.installs[host.id]?.rules, { dryRun })
       const skills = removeSkills(state.installs[host.id]?.skills, { dryRun })
-      const config = removeMcp(host, ctx, options)
+      const savedConfig = state.installs[host.id]?.configFile
+      const effectiveOptions = (!options.values?.get('config-path') && savedConfig && host.id === 'generic')
+        ? { ...options, values: new Map([...options.values, ['config-path', savedConfig]]) }
+        : options
+      const config = removeMcp(host, ctx, effectiveOptions)
       if (!dryRun) forgetHost(state, host.id)
       results.push({ host: host.id, label: host.label, config, skills, rules, commands, hooks })
     } catch (error) {

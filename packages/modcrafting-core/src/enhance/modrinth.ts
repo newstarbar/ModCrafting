@@ -127,13 +127,67 @@ function normalizeVersion(raw: unknown, projectId: string): ModrinthAssetVersion
   }
 }
 
+const MAX_ENHANCE_DOWNLOAD_BYTES = 128 * 1024 * 1024
+const SHA1_HEX_RE = /^[0-9a-f]{40}$/
+const SHA512_HEX_RE = /^[0-9a-f]{128}$/
+
+function validateRemoteUrl(raw: string, code: string, allowLoopback: boolean): string {
+  let parsed: URL
+  try { parsed = new URL(raw) } catch { fail(code, `无效的远程地址：${raw}`) }
+  const host = parsed.hostname.toLowerCase()
+  const isLoopback = host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1'
+  if (parsed.protocol === 'https:') {
+    if (!allowLoopback && (isLoopback || host === '169.254.169.254' || host.startsWith('10.') || host.startsWith('192.168.') || /^172\.(1[6-9]|2\d|3[01])\./.test(host))) {
+      fail(code, `拒绝访问内网或本机地址：${parsed.origin}`)
+    }
+    return parsed.toString()
+  }
+  if (parsed.protocol === 'http:' && allowLoopback && isLoopback) return parsed.toString()
+  fail(code, `仅支持 HTTPS 地址：${raw}`)
+}
+
+async function readBoundedBytes(response: Response, maxBytes: number, fileName: string): Promise<Uint8Array> {
+  const declared = Number(response.headers.get('content-length') ?? '')
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    fail('ENHANCE_DOWNLOAD_FAILED', `${fileName} 体积超过 ${Math.round(maxBytes / 1024 / 1024)} MB 限制，已拒绝下载。`)
+  }
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.byteLength > maxBytes) fail('ENHANCE_DOWNLOAD_FAILED', `${fileName} 体积超过限制。`)
+    return bytes
+  }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {})
+        fail('ENHANCE_DOWNLOAD_FAILED', `${fileName} 体积超过 ${Math.round(maxBytes / 1024 / 1024)} MB 限制，已中止下载。`)
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.byteLength }
+  return out
+}
+
 export function createEnhanceModrinthClient(options: {
   cacheRoot: string
   fetchImpl?: typeof fetch
   endpoint?: string
   now?: () => number
 }): EnhanceModrinth {
-  const endpoint = (options.endpoint ?? process.env.MODCRAFTING_MODRINTH_API ?? DEFAULT_ENDPOINT).replace(/\/+$/, '')
+  const rawEndpoint = (options.endpoint ?? process.env.MODCRAFTING_MODRINTH_API ?? DEFAULT_ENDPOINT).replace(/\/+$/, '')
+  const endpoint = validateRemoteUrl(rawEndpoint, 'ENHANCE_REGISTRY_INVALID', Boolean(options.endpoint || options.fetchImpl)).replace(/\/+$/, '')
   const fetchImpl = options.fetchImpl ?? fetch
   const now = options.now ?? Date.now
 
@@ -187,10 +241,13 @@ export function createEnhanceDownloader(options: { cacheRoot: string; fetchImpl?
     async download(input) {
       const sha1 = input.hashes.sha1?.toLowerCase()
       const sha512 = input.hashes.sha512?.toLowerCase()
+      if (sha1 && !SHA1_HEX_RE.test(sha1)) fail('ENHANCE_HASH_INVALID', `下载 ${input.fileName} 时的 SHA-1 格式无效，已拒绝。`)
+      if (sha512 && !SHA512_HEX_RE.test(sha512)) fail('ENHANCE_HASH_INVALID', `下载 ${input.fileName} 时的 SHA-512 格式无效，已拒绝。`)
       if (!sha1 && !sha512) fail('ENHANCE_HASH_MISSING', `下载 ${input.fileName} 时没有可核对的哈希，拒绝保存。`)
       const cacheKey = sha512 ?? sha1 ?? ''
       const fileName = path.basename(input.fileName)
       if (!fileName || fileName === '.' || fileName === '..') fail('ENHANCE_BAD_FILE_NAME', `注册表返回了不可用的文件名：${input.fileName}`)
+      const safeUrl = validateRemoteUrl(input.url, 'ENHANCE_DOWNLOAD_FAILED', Boolean(options.fetchImpl))
       const directory = path.join(options.cacheRoot, 'enhance-files', cacheKey.slice(0, 2))
       const target = path.join(directory, cacheKey, fileName)
       if (existsSync(target)) {
@@ -200,12 +257,12 @@ export function createEnhanceDownloader(options: { cacheRoot: string; fetchImpl?
       }
       let response: Response
       try {
-        response = await fetchImpl(input.url, { headers: { 'user-agent': 'ModCrafting-Enhance' }, signal: AbortSignal.timeout(60_000) })
+        response = await fetchImpl(safeUrl, { headers: { 'user-agent': 'ModCrafting-Enhance' }, signal: AbortSignal.timeout(60_000) })
       } catch (cause) {
         fail('ENHANCE_DOWNLOAD_FAILED', `下载 ${input.fileName} 失败：${(cause as Error).message}`)
       }
-      if (!response.ok) fail('ENHANCE_DOWNLOAD_FAILED', `下载 ${input.fileName} 返回 ${response.status}（${input.url}）。`)
-      const bytes = new Uint8Array(await response.arrayBuffer())
+      if (!response.ok) fail('ENHANCE_DOWNLOAD_FAILED', `下载 ${input.fileName} 返回 ${response.status}（${safeUrl}）。`)
+      const bytes = await readBoundedBytes(response, MAX_ENHANCE_DOWNLOAD_BYTES, fileName)
       if (sha512 && hashOf(bytes, 'sha512') !== sha512) fail('ENHANCE_HASH_MISMATCH', `${input.fileName} 的 SHA-512 与注册表记录不一致，已拒绝保存。`)
       if (!sha512 && sha1 && hashOf(bytes, 'sha1') !== sha1) fail('ENHANCE_HASH_MISMATCH', `${input.fileName} 的 SHA-1 与注册表记录不一致，已拒绝保存。`)
       writeAtomic(target, bytes)

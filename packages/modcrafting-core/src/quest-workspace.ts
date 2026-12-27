@@ -358,6 +358,10 @@ function applyOps(state: BookState, ops: readonly QuestOp[]): BookState {
         }
         const quest: Quest = { id: questId, x: op.x, y: op.y, dependencies: [], tasks: [], rewards: [], extra: {} }
         state.chapters.set(key, { ...chapter, quests: [...chapter.quests, quest] })
+        if (op.title !== undefined && op.title.trim()) {
+          const targetLocale = state.langs.has('zh_cn') ? 'zh_cn' : state.langs.has('en_us') ? 'en_us' : (state.langs.keys().next().value ?? 'en_us')
+          state.langs.set(targetLocale, withQuestText(ensureLocale(state, targetLocale), questId, { title: op.title }))
+        }
         break
       }
       case 'remove_quest': {

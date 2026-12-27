@@ -187,11 +187,21 @@ class Reader {
   long() { const value = Number(this.data.readBigInt64BE(this.offset)); this.offset += 8; return value }
   float() { const value = this.data.readFloatBE(this.offset); this.offset += 4; return value }
   double() { const value = this.data.readDoubleBE(this.offset); this.offset += 8; return value }
-  string() { const length = this.short(); const value = this.data.subarray(this.offset, this.offset + length).toString('utf8'); this.offset += length; return value }
+  string() {
+    const length = this.data.readUInt16BE(this.offset)
+    this.offset += 2
+    if (this.offset + length > this.data.length) throw Object.assign(new Error('结构 NBT 字符串越界'), { code: 'STRUCTURE_NBT_INVALID' })
+    const value = this.data.subarray(this.offset, this.offset + length).toString('utf8')
+    this.offset += length
+    return value
+  }
   remaining() { return this.data.length - this.offset }
 }
 
-function readPayload(reader: Reader, type: number): unknown {
+const MAX_NBT_BYTES = 64 * 1024 * 1024
+
+function readPayload(reader: Reader, type: number, depth = 0): unknown {
+  if (depth > 64) throw Object.assign(new Error('结构 NBT 嵌套层数超限'), { code: 'STRUCTURE_NBT_INVALID' })
   switch (type) {
     case TAG_BYTE: return reader.byte()
     case TAG_SHORT: return reader.short()
@@ -200,14 +210,15 @@ function readPayload(reader: Reader, type: number): unknown {
     case TAG_FLOAT: return reader.float()
     case TAG_DOUBLE: return reader.double()
     case TAG_STRING: return reader.string()
-    case TAG_BYTE_ARRAY: { const length = reader.int(); const values: number[] = []; for (let index = 0; index < length; index += 1) values.push(reader.byte()); return values }
-    case TAG_INT_ARRAY: { const length = reader.int(); const values: number[] = []; for (let index = 0; index < length; index += 1) values.push(reader.int()); return values }
-    case TAG_LONG_ARRAY: { const length = reader.int(); const values: number[] = []; for (let index = 0; index < length; index += 1) values.push(reader.long()); return values }
+    case TAG_BYTE_ARRAY: { const length = reader.int(); if (length < 0 || length > reader.remaining()) throw Object.assign(new Error('NBT 字节数组长度非法'), { code: 'STRUCTURE_NBT_INVALID' }); const values: number[] = []; for (let index = 0; index < length; index += 1) values.push(reader.byte()); return values }
+    case TAG_INT_ARRAY: { const length = reader.int(); if (length < 0 || length * 4 > reader.remaining()) throw Object.assign(new Error('NBT 整型数组长度非法'), { code: 'STRUCTURE_NBT_INVALID' }); const values: number[] = []; for (let index = 0; index < length; index += 1) values.push(reader.int()); return values }
+    case TAG_LONG_ARRAY: { const length = reader.int(); if (length < 0 || length * 8 > reader.remaining()) throw Object.assign(new Error('NBT 长整型数组长度非法'), { code: 'STRUCTURE_NBT_INVALID' }); const values: number[] = []; for (let index = 0; index < length; index += 1) values.push(reader.long()); return values }
     case TAG_LIST: {
       const element = reader.byte()
       const length = reader.int()
+      if (length < 0 || length > 1_000_000) throw Object.assign(new Error('NBT 列表长度非法'), { code: 'STRUCTURE_NBT_INVALID' })
       const values: unknown[] = []
-      for (let index = 0; index < length; index += 1) values.push(readPayload(reader, element))
+      for (let index = 0; index < length; index += 1) values.push(readPayload(reader, element, depth + 1))
       return values
     }
     case TAG_COMPOUND: {
@@ -216,7 +227,7 @@ function readPayload(reader: Reader, type: number): unknown {
         const tag = reader.byte()
         if (tag === TAG_END) return value
         const key = reader.string()
-        value[key] = readPayload(reader, tag)
+        value[key] = readPayload(reader, tag, depth + 1)
       }
     }
     default: throw Object.assign(new Error(`未知 NBT 标签类型 ${type}`), { code: 'STRUCTURE_NBT_INVALID' })
@@ -233,7 +244,13 @@ export type ReadStructure = {
 
 export function readStructureNbt(input: Buffer): ReadStructure {
   // Vanilla writes structure NBT gzipped; accept both so a hand-made file still works.
-  const data = input.subarray(0, 2).toString('hex') === '1f8b' ? gunzipSync(input) : input
+  let data: Buffer
+  try {
+    data = input.subarray(0, 2).toString('hex') === '1f8b' ? gunzipSync(input, { maxOutputLength: MAX_NBT_BYTES }) : input
+  } catch (cause) {
+    throw Object.assign(new Error(`结构 NBT 解压失败或超过 64MB 限制：${String(cause)}`), { code: 'STRUCTURE_NBT_INVALID' })
+  }
+  if (data.length > MAX_NBT_BYTES) throw Object.assign(new Error('结构 NBT 体积超过 64MB 限制'), { code: 'STRUCTURE_NBT_INVALID' })
   const reader = new Reader(data)
   const rootType = reader.byte()
   if (rootType !== TAG_COMPOUND) throw Object.assign(new Error('结构 NBT 顶层必须是复合标签'), { code: 'STRUCTURE_NBT_INVALID' })

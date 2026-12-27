@@ -25,8 +25,16 @@ public final class ReloadApi {
     public static Map<String, Object> reload() {
         if (InputGuard.isManual()) return error("MANUAL_TAKEOVER_ACTIVE", "用户已手动接管游戏控制");
         MinecraftClient client = MinecraftClient.getInstance();
-        MinecraftServer server = client == null ? null : client.getServer();
-        if (client == null || client.player == null || server == null) {
+        if (client == null) {
+            return error("NOT_IN_INTEGRATED_WORLD", "需要已进入单人集成服务器世界才能重载资源");
+        }
+        MinecraftServer server;
+        try {
+            server = ClientTasks.supply(() -> (client.player == null ? null : client.getServer()), 5_000);
+        } catch (Exception error) {
+            return error("RELOAD_FAILED", "无法检查客户端世界状态：" + message(error));
+        }
+        if (server == null) {
             return error("NOT_IN_INTEGRATED_WORLD", "需要已进入单人集成服务器世界才能重载资源");
         }
         if (!GamePreparation.isTestWorld(server)) {
@@ -68,6 +76,17 @@ public final class ReloadApi {
             return error("RELOAD_FAILED", "客户端资源重载失败：" + message(error));
         }
 
+        int recipeCount = 0;
+        try {
+            CompletableFuture<Integer> countFuture = new CompletableFuture<>();
+            server.execute(() -> {
+                try { countFuture.complete(server.getRecipeManager().values().size()); }
+                catch (Throwable t) { countFuture.completeExceptionally(t); }
+            });
+            recipeCount = countFuture.get(5, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        }
+
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("reloaded", true);
@@ -75,7 +94,7 @@ public final class ReloadApi {
         out.put("client", true);
         out.put("worldName", GamePreparation.TEST_WORLD);
         out.put("elapsedMs", System.currentTimeMillis() - startedAt);
-        out.put("recipeCount", server.getRecipeManager().values().size());
+        out.put("recipeCount", recipeCount);
         out.put("capabilityRevision", 6);
         AiActivity.record("重载资源与数据包");
         return out;

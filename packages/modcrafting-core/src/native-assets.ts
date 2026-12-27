@@ -309,14 +309,31 @@ function resolveTextureVar(ref: string, map: Record<string, string>, depth = 0):
   return next ? resolveTextureVar(next, map, depth + 1) : ref
 }
 
+function assertSafeNamespace(ns: string): string {
+  if (!/^[a-z0-9_.-]{1,64}$/.test(ns)) {
+    throw Object.assign(new Error(`非法资源命名空间：${ns}`), { code: 'INVALID_ASSET_PATH' })
+  }
+  return ns
+}
+
 function loadTexturePngForModel(resourcesRoot: string, paths: RuntimePaths | undefined, mcVersion: string | undefined, texId: string): string | undefined {
-  const [ns, rel] = texId.includes(':') ? texId.split(':', 2) : ['minecraft', texId]
+  const [rawNs, rawRel] = texId.includes(':') ? texId.split(':', 2) : ['minecraft', texId]
+  let ns: string
+  let rel: string
+  try {
+    ns = assertSafeNamespace(rawNs)
+    rel = assertSafeRelPath(rawRel)
+  } catch {
+    return undefined
+  }
   const localFile = path.join(resourcesRoot, 'assets', ns, 'textures', `${rel}.png`)
   if (existsSync(localFile)) {
     try { return pngDataUrl(readFileSync(localFile)) } catch { /* fall through */ }
   }
   if (paths && ns === 'minecraft') {
     const cacheDirs = [
+      mcVersion ? path.join(paths.assetsRoot, 'minecraft-textures', mcVersion, 'assets', 'minecraft', 'textures', `${rel}.png`) : '',
+      path.join(paths.assetsRoot, 'minecraft-textures', '1.21.4', 'assets', 'minecraft', 'textures', `${rel}.png`),
       mcVersion ? path.join(paths.assetsRoot, 'client-textures', mcVersion, 'assets', 'minecraft', 'textures', `${rel}.png`) : '',
       path.join(paths.assetsRoot, 'client-textures', '1.21.4', 'assets', 'minecraft', 'textures', `${rel}.png`)
     ].filter(Boolean)
@@ -398,7 +415,13 @@ export function resolveNativeModel(projectPath: string, modelId: string, paths?:
       current = builtin as Record<string, unknown>
       continue
     }
-    const [pNs, pRel] = parentRef.includes(':') ? parentRef.split(':', 2) : ['minecraft', parentRef]
+    const [rawPNs, rawPRel] = parentRef.includes(':') ? parentRef.split(':', 2) : ['minecraft', parentRef]
+    let pNs: string
+    let pRel: string
+    try {
+      pNs = assertSafeNamespace(rawPNs)
+      pRel = assertSafeRelPath(rawPRel)
+    } catch { break }
     const pFile = path.join(resourcesRoot, 'assets', pNs, 'models', `${pRel}.json`)
     if (existsSync(pFile)) {
       try { current = JSON.parse(readFileSync(pFile, 'utf8')) as Record<string, unknown>; continue } catch { break }
@@ -532,20 +555,26 @@ export function saveNativeLang(input: {
   expectedRevisions?: { zh_cn?: string | null; en_us?: string | null }
 }) {
   const { modId, resourcesRoot } = projectModInfo(input.projectPath)
-  const writeLocale = (locale: 'zh_cn' | 'en_us', entries?: Record<string, string>, expected?: string | null): string | null => {
+  const planLocale = (locale: 'zh_cn' | 'en_us', entries?: Record<string, string>, expected?: string | null) => {
     const file = path.join(resourcesRoot, 'assets', modId, 'lang', `${locale}.json`)
     const current = existsSync(file) ? sha256(readFileSync(file, 'utf8')) : null
-    if (!entries) return current
+    if (!entries) return { file, current, text: undefined as string | undefined }
     if (expected !== undefined && expected !== current) {
       throw Object.assign(new Error(`${locale}.json 已被外部修改，请先刷新。`), { code: 'LANG_CONFLICT', locale, currentRevision: current })
     }
     const sorted = Object.fromEntries(Object.entries(entries).filter(([, v]) => typeof v === 'string').sort(([a], [b]) => a.localeCompare(b)))
-    const text = JSON.stringify(sorted, null, 2) + '\n'
-    atomicWriteBuffer(file, text)
-    return sha256(text)
+    return { file, current, text: JSON.stringify(sorted, null, 2) + '\n' }
   }
-  const zhRev = writeLocale('zh_cn', input.zh_cn, input.expectedRevisions?.zh_cn)
-  const enRev = writeLocale('en_us', input.en_us, input.expectedRevisions?.en_us)
+  // Validate both revisions before writing either file so a conflict on en_us never leaves zh_cn half-committed.
+  const zhPlan = planLocale('zh_cn', input.zh_cn, input.expectedRevisions?.zh_cn)
+  const enPlan = planLocale('en_us', input.en_us, input.expectedRevisions?.en_us)
+  const commit = (plan: { file: string; current: string | null; text?: string }) => {
+    if (plan.text === undefined) return plan.current
+    atomicWriteBuffer(plan.file, plan.text)
+    return sha256(plan.text)
+  }
+  const zhRev = commit(zhPlan)
+  const enRev = commit(enPlan)
   return { ok: true, saved: true, modId, revisions: { zh_cn: zhRev, en_us: enRev } }
 }
 

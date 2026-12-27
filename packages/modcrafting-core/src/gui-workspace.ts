@@ -110,6 +110,7 @@ export function guiWorkspace(paths: RuntimePaths, raw: GuiRequest): Record<strin
   const root = safe(path.resolve(request.projectPath)), project = inspectFabricProject(root)
   const projectGate = gateFabricProject(project)
   if (!projectGate.ok) fail('PROJECT_UNAVAILABLE', projectGate.message)
+  if (project.loader !== 'fabric') fail('CAPABILITY_UNAVAILABLE', `可视化 GUI 工作区当前仅支持 Fabric 工程（当前为 ${project.loader ?? 'unknown'}），请直接编写原版/NeoForge Screen Java 代码。`)
   const modId = project.modId!
   if (request.action === 'template') return { ok: true, value: newGuiLayout(modId, request.layoutType), components: guiTypes.filter(type => request.layoutType !== 'hud-overlay' || !['button', 'toggle', 'slider'].includes(type)).map(type => newGuiElement(type, type + '_1')) }
   if (request.action === 'list') return { ok: true, documents: list(root, modId) }
@@ -128,12 +129,19 @@ export function guiWorkspace(paths: RuntimePaths, raw: GuiRequest): Record<strin
       if ((bytes(root, file.path)?.toString('utf8') ?? null) !== file.before || existsSync(target) && lstatSync(target).nlink > 1) fail('GUI_CONFLICT', '文件改变或存在硬链接：' + file.path)
       mkdirSync(path.dirname(target), { recursive: true })
       if (file.before === null) writeFileSync(target, file.after, { flag: 'wx' })
-      else { const temporary = target + '.modcrafting-' + randomUUID() + '.tmp'; try { writeFileSync(temporary, file.after, { flag: 'wx' }); renameSync(temporary, target) } finally { if (existsSync(temporary)) unlinkSync(temporary) } }
+      else { const temporary = target + '.modcrafting-' + randomUUID() + '.tmp'; try { writeFileSync(temporary, file.after, { flag: 'wx' }); renameSync(temporary, target) } finally { if (existsSync(temporary)) { try { unlinkSync(temporary) } catch { /* ignore */ } } } }
       written.push(file)
     }
     return { ok: true, document: read(root, modId, request.value.id), backup }
   } catch (error) {
-    for (const file of written.reverse()) if (bytes(root, file.path)?.toString('utf8') === file.after) { if (file.before === null) unlinkSync(safe(path.join(root, file.path))); else writeFileSync(safe(path.join(root, file.path)), file.before) }
+    for (const file of written.reverse()) {
+      try {
+        if (bytes(root, file.path)?.toString('utf8') === file.after) {
+          if (file.before === null) unlinkSync(safe(path.join(root, file.path)))
+          else writeFileSync(safe(path.join(root, file.path)), file.before)
+        }
+      } catch { /* best effort rollback */ }
+    }
     throw error
-  } finally { unlinkSync(lock) }
+  } finally { try { unlinkSync(lock) } catch { /* ignore */ } }
 }

@@ -256,7 +256,16 @@ export async function executeGameTest(raw: unknown, adapter: GameTestAdapter, ve
           } catch { report.cleanup.failed = true }
         }
       } catch { report.cleanup.failed = true }
-      if (report.cleanup.failed) { report.verdict = 'INCONCLUSIVE'; report.code = 'CLEANUP_FAILED'; report.reason = 'Cleanup could not be completed safely' }
+      if (report.cleanup.failed) {
+        report.verdict = 'INCONCLUSIVE'
+        const hadRootError = report.code !== 'OK' && report.code !== 'ASSERTION_FAILED'
+        if (!hadRootError) {
+          report.code = 'CLEANUP_FAILED'
+          report.reason = 'Cleanup could not be completed safely'
+        } else {
+          report.cleanup.reason = 'Cleanup could not be completed after prior test failure'
+        }
+      }
     } else report.cleanup.reason = 'Skipped: dedicated test world was not established'
   }
   if (adapter.cancelled?.() && report.code !== 'CLEANUP_FAILED') { report.verdict = 'INCONCLUSIVE'; report.code = 'ENVIRONMENT_UNAVAILABLE'; report.reason = 'Test was cancelled' }

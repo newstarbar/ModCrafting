@@ -92,14 +92,14 @@ export function validateStudioSize(size: { x: number; y: number; z: number }): {
 }
 
 export function assertBuildId(value: string): string {
-  if (!ID.test(value)) throw new StudioError('INVALID_BUILD_ID', 'buildId 必须是小写字母、数字或下划线（1-64 位）。')
+  if (typeof value !== 'string' || !ID.test(value)) throw new StudioError('INVALID_BUILD_ID', 'buildId 必须是小写字母、数字或下划线（1-64 位）。')
   return value
 }
 
 export function readStudioDiscovery(gameDirectory: string): StudioDiscovery | null {
   try {
     const value = JSON.parse(readFileSync(path.join(gameDirectory, STUDIO_DISCOVERY), 'utf8')) as StudioDiscovery
-    return typeof value.port === 'number' ? value : null
+    return typeof value?.port === 'number' && Number.isInteger(value.port) && value.port >= 1 && value.port <= 65535 ? value : null
   } catch {
     return null
   }
@@ -117,9 +117,10 @@ export async function studioRequest(discovery: StudioDiscovery, method: 'GET' | 
       host: '127.0.0.1', port: discovery.port, path: apiPath, method, timeout: timeoutMs,
       headers: { ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}), ...(discovery.token ? { authorization: `Bearer ${discovery.token}` } : {}) }
     }, (response) => {
-      let text = ''
-      response.on('data', (part) => { text += String(part) })
+      const chunks: Buffer[] = []
+      response.on('data', (part: Buffer | string) => { chunks.push(typeof part === 'string' ? Buffer.from(part) : part) })
       response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8')
         let data: Record<string, unknown> = {}
         try { data = JSON.parse(text) } catch { data = { text } }
         resolve({ ok: (response.statusCode || 500) < 400 && data.ok !== false, status: response.statusCode || 0, data, error: typeof data.error === 'string' ? data.error : undefined })

@@ -134,7 +134,7 @@ test('when the data root already lives on a non-system drive, its cache director
 test('when the data root is on the system drive, a project on another drive gets the cache', async () => {
   const f = fixture()
   const status = await resolveStorage({
-    dataRoot: f.dataRoot, projectPath: f.project, env: {}, systemDrive: f.c, driveOf: f.driveOf,
+    dataRoot: f.dataRoot, projectPath: f.project, env: {}, platform: 'win32', systemDrive: f.c, driveOf: f.driveOf,
     listDrives: async () => [{ root: f.c, freeBytes: 12 * GB, totalBytes: 250 * GB }, { root: f.e, freeBytes: 200 * GB, totalBytes: 500 * GB }],
     freeBytes: freeMap({ [f.c]: 12 * GB, [f.e]: 200 * GB })
   })
@@ -147,7 +147,7 @@ test('a cache root already marked by another host is shared instead of duplicate
   const f = fixture(), marked = cacheRootForDrive(f.f)
   mkdirSync(marked, { recursive: true }); writeFileSync(path.join(marked, STORAGE_MARKER), '{}')
   const status = await resolveStorage({
-    dataRoot: f.dataRoot, projectPath: f.project, env: {}, systemDrive: f.c, driveOf: f.driveOf,
+    dataRoot: f.dataRoot, projectPath: f.project, env: {}, platform: 'win32', systemDrive: f.c, driveOf: f.driveOf,
     listDrives: async () => [{ root: f.c, freeBytes: 10 * GB, totalBytes: 250 * GB }, { root: f.e, freeBytes: 100 * GB, totalBytes: 500 * GB }, { root: f.f, freeBytes: 400 * GB, totalBytes: 900 * GB }],
     freeBytes: freeMap({ [f.c]: 10 * GB, [f.e]: 100 * GB, [f.f]: 400 * GB })
   })
@@ -158,7 +158,7 @@ test('a cache root already marked by another host is shared instead of duplicate
 test('a full system drive with no project moves the cache to the roomiest fixed drive', async () => {
   const f = fixture()
   const status = await resolveStorage({
-    dataRoot: f.dataRoot, env: {}, systemDrive: f.c, driveOf: f.driveOf,
+    dataRoot: f.dataRoot, env: {}, platform: 'win32', systemDrive: f.c, driveOf: f.driveOf,
     listDrives: async () => [{ root: f.c, freeBytes: 8 * GB, totalBytes: 250 * GB }, { root: f.e, freeBytes: 100 * GB, totalBytes: 500 * GB }, { root: f.f, freeBytes: 400 * GB, totalBytes: 900 * GB }],
     freeBytes: freeMap({ [f.c]: 8 * GB, [f.e]: 100 * GB, [f.f]: 400 * GB })
   })
@@ -169,7 +169,7 @@ test('a full system drive with no project moves the cache to the roomiest fixed 
 test('a roomy system drive keeps the default cache without a migration warning', async () => {
   const f = fixture()
   const status = await resolveStorage({
-    dataRoot: f.dataRoot, env: {}, systemDrive: f.c, driveOf: f.driveOf,
+    dataRoot: f.dataRoot, env: {}, platform: 'win32', systemDrive: f.c, driveOf: f.driveOf,
     listDrives: async () => [], freeBytes: freeMap({ [f.c]: 100 * GB })
   })
   assert.equal(status.cacheRoot, path.join(f.dataRoot, 'cache'))
@@ -180,7 +180,7 @@ test('a roomy system drive keeps the default cache without a migration warning',
 test('without another usable drive the resolver falls back to the data directory and warns', async () => {
   const f = fixture()
   const status = await resolveStorage({
-    dataRoot: f.dataRoot, env: {}, systemDrive: f.c, driveOf: f.driveOf,
+    dataRoot: f.dataRoot, env: {}, platform: 'win32', systemDrive: f.c, driveOf: f.driveOf,
     listDrives: async () => [{ root: f.c, freeBytes: 8 * GB, totalBytes: 250 * GB }],
     freeBytes: freeMap({ [f.c]: 8 * GB })
   })
@@ -192,7 +192,7 @@ test('without another usable drive the resolver falls back to the data directory
 test('building creates the cache, writes the share marker and persists the auto choice', async () => {
   const f = fixture()
   const status = await resolveStorage({
-    dataRoot: f.dataRoot, projectPath: f.project, env: {}, systemDrive: f.c, driveOf: f.driveOf,
+    dataRoot: f.dataRoot, projectPath: f.project, env: {}, platform: 'win32', systemDrive: f.c, driveOf: f.driveOf,
     listDrives: async () => [{ root: f.c, freeBytes: 12 * GB, totalBytes: 250 * GB }, { root: f.e, freeBytes: 200 * GB, totalBytes: 500 * GB }],
     freeBytes: freeMap({ [f.c]: 12 * GB, [f.e]: 200 * GB })
   })
@@ -205,7 +205,7 @@ test('building creates the cache, writes the share marker and persists the auto 
   const config = readStorageConfig(f.dataRoot)
   assert.equal(config?.source, 'auto'); assert.equal(config?.cacheRoot, status.cacheRoot)
   const again = await resolveStorage({
-    dataRoot: f.dataRoot, projectPath: f.project, env: {}, systemDrive: f.c, driveOf: f.driveOf,
+    dataRoot: f.dataRoot, projectPath: f.project, env: {}, platform: 'win32', systemDrive: f.c, driveOf: f.driveOf,
     listDrives: async () => [{ root: f.c, freeBytes: 12 * GB, totalBytes: 250 * GB }, { root: f.e, freeBytes: 200 * GB, totalBytes: 500 * GB }],
     freeBytes: freeMap({ [f.c]: 12 * GB, [f.e]: 200 * GB })
   })

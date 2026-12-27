@@ -13,19 +13,19 @@ export const COMMAND_TEMPLATES = [
     name: 'mc-inspect',
     description: '检查模组工程并打开可视化工作台。',
     argumentHint: '工程路径（可省略，使用当前工作目录）',
-    prompt: '按 modcrafting-plan 与 modcrafting-start 的沟通约定执行。如果用户提出的是新制作、复刻、还原或整合包需求，先说明会按 modcrafting-plan 确认需求与方案。使用 $ARGUMENTS；省略时使用当前工作目录，只有无法确定时才问。检查环境和工程，调用 modcrafting_open_workbench 打开同一后端的工作台；空目录先打开不带 projectPath 的介绍页，说明可以新建模组。用普通中文简短说明当前能否开始、需要处理的实际问题和下一步，附可点击链接。此命令不编辑工程、不下载资料、不构建、不启动游戏、不执行 Git 操作。'
+    prompt: '按 modcrafting-plan 与 modcrafting-start 的沟通约定执行。如果用户提出的是新制作、复刻、还原或整合包需求，先说明会按 modcrafting-plan 确认需求与方案。使用 $ARGUMENTS；省略时使用当前工作目录，只有无法确定时才问。调用 mod_session、mod_environment（action="status"）与 mod_project（action="inspect"）检查环境和工程，调用 mod_workbench 打开同一后端的工作台；空目录先打开不带 projectPath 的概览页，说明可以新建模组。用普通中文简短说明当前能否开始、需要处理的实际问题和下一步，附可点击链接。此命令不编辑工程、不下载资料、不构建、不启动游戏、不执行 Git 操作。'
   },
   {
     name: 'mc-build',
     description: '打包当前模组并说明结果。',
     argumentHint: '工程路径（可省略）',
-    prompt: '按 modcrafting-start 的沟通约定执行。优先使用 $ARGUMENTS，否则使用当前工作目录。检查环境和 fabric_validate，再执行 fabric_build_start(task="build")，通过 fabric_job_status(waitMs=30000) 在服务端等待真实结束，返回 running 时再等一次；任务编号不等于成功。首次下载前说明网络和实际缓存位置，遵循用户授权与宿主策略。成功后用普通中文给出模组产物位置；失败时解释原因与下一步，详细日志按需提供。不自动修改代码、启动游戏或发布。'
+    prompt: '按 modcrafting-start 与 fabric-mod-development 的沟通约定执行。优先使用 $ARGUMENTS，否则使用当前工作目录。先用 mod_session 获取 sessionId，检查 mod_environment 和 mod_validate，再执行 mod_build(action="start", task="build", waitMs=30000)，返回 running 时用 mod_build(action="status", waitMs=30000) 在服务端等待真实结束；任务编号不等于成功。首次下载前说明网络和实际缓存位置，遵循用户授权与宿主策略。成功后用普通中文给出模组产物位置；失败时按 diagnostics 解释根因与下一步，详细日志按需用 action="log" 提供。不自动修改代码、启动游戏或发布。'
   },
   {
     name: 'mc-test',
     description: '在游戏中检查模组效果。',
     argumentHint: '想检查的功能，可附工程路径',
-    prompt: '使用 fabric-game-validation 和 modcrafting-start，结合 $ARGUMENTS、当前工程和上文需求检查游戏效果；已有信息不要重复询问。先确认打包成功，再使用插件启动独立测试客户端并检查连接。配套组件由插件自动应用；版本不匹配时给出更新完整包并重启的处理方式。自动测试仅允许 ModCrafting Test World，并包含准备、操作、结果检查和清理。等待结束，以「已通过 / 未通过 / 暂时无法验证」说明功能结果及具体原因。截图或发送命令成功不等于功能通过。'
+    prompt: '使用 fabric-game-validation 和 modcrafting-start，结合 $ARGUMENTS、当前工程和上文需求检查游戏效果；已有信息不要重复询问。先确认 mod_build 成功，再使用 mc_client 启动独立测试客户端并等待 canRunTests===true（纯服务端验证可用 mc_test mode="auto"）。配套组件由插件自动应用；版本不匹配时给出更新完整包并重启的处理方式。自动测试仅允许 ModCrafting Test World，并包含准备、操作、结果检查和清理。通过 mc_test 等待结束，以「已通过 / 未通过 / 暂时无法验证」说明功能结果及具体原因。截图（mc_observe）或发送命令（mc_control）成功不等于功能通过。'
   }
 ]
 

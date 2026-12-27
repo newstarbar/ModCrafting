@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { SKILL_NAMES } from '../../packages/modcrafting-cli/lib/hosts.mjs'
+import { zipDirectory } from '../release/zip-dir.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const sha = value => createHash('sha256').update(value).digest('hex')
@@ -84,8 +85,11 @@ export async function stageQoder({ source, outputRoot = path.join(root, 'temp/qo
 }
 
 export function createPortableZip(source, target) {
-  if (process.platform !== 'win32') throw Error('Portable ZIP creation currently requires Windows PowerShell')
   source = path.resolve(source); target = path.resolve(target)
+  if (process.platform !== 'win32') {
+    zipDirectory(source, target)
+    return
+  }
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
     "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem; $archive = [System.IO.Compression.ZipFile]::Open($env:MODCRAFTING_ZIP_TARGET, [System.IO.Compression.ZipArchiveMode]::Create); try { Get-ChildItem -LiteralPath $env:MODCRAFTING_ZIP_SOURCE -Recurse -File -Force | ForEach-Object { $relative = $_.FullName.Substring($env:MODCRAFTING_ZIP_SOURCE.Length + 1).Replace('\\', '/'); [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $relative, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null } } finally { $archive.Dispose() }"],
   { env: { ...process.env, MODCRAFTING_ZIP_SOURCE: source, MODCRAFTING_ZIP_TARGET: target }, windowsHide: true, stdio: 'pipe' })

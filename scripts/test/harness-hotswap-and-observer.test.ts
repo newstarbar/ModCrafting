@@ -120,6 +120,7 @@ test('SystemToolchainProvider uses controlled Gradle Daemon for build tasks and 
     writeFileSync(path.join(dir, 'gradle.properties'), 'minecraft_version=1.21.4\n')
     writeFileSync(path.join(dir, 'gradle/wrapper/gradle-wrapper.properties'), 'distributionUrl=https\\://services.gradle.org/distributions/gradle-9.5.0-bin.zip\n')
     writeFileSync(path.join(dir, 'gradlew.bat'), '@echo off\r\necho ARGS=%*\r\nexit /b 0\r\n')
+    writeFileSync(path.join(dir, 'gradlew'), '#!/bin/sh\necho "ARGS=$*"\nexit 0\n', { mode: 0o755 })
 
     class StubProvider extends SystemToolchainProvider {
       async status() {

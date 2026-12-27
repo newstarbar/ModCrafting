@@ -175,15 +175,19 @@ export async function listWindowsDrives(): Promise<StorageDrive[]> {
   if (driveCache && Date.now() - driveCache.at < 60_000) return driveCache.value
   const script = 'Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Select-Object DeviceID,FreeSpace,Size | ConvertTo-Json -Compress'
   const value = await new Promise<string>((resolve) => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, shell: false })
+    let child: ReturnType<typeof spawn>
+    try {
+      child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, shell: false })
+    } catch { resolve(''); return }
     let output = ''
-    const timer = setTimeout(() => { child.kill(); resolve('') }, 3000)
-    child.stdout.on('data', (chunk) => { output += String(chunk) })
+    const timer = setTimeout(() => { try { child.kill() } catch { /* ignore */ }; resolve('') }, 3000)
+    timer.unref?.()
+    child.stdout?.on('data', (chunk) => { output += String(chunk) })
     child.on('error', () => { clearTimeout(timer); resolve('') })
     child.on('close', () => { clearTimeout(timer); resolve(output) })
   })
   const drives = parseWindowsDriveList(value)
-  driveCache = { at: Date.now(), value: drives }
+  if (drives.length > 0) driveCache = { at: Date.now(), value: drives }
   return drives
 }
 
@@ -205,7 +209,7 @@ export async function resolveStorage(options: StorageOptions): Promise<StorageSt
   const dataRoot = path.resolve(options.dataRoot)
   const configPath = storageFilePath(dataRoot)
   const driveOf = options.driveOf ?? ((value: string) => path.parse(path.resolve(value)).root)
-  const systemDrive = options.systemDrive ?? (platform === 'win32' ? `${env.SystemDrive?.replace(/[\\/]+$/, '') || 'C'}:\\` : '/')
+  const systemDrive = options.systemDrive ?? (platform === 'win32' ? `${env.SystemDrive?.replace(/[:\\/]+$/, '') || 'C'}:\\` : '/')
   const freeBytes = options.freeBytes ?? defaultFreeBytes
   const warnings: string[] = []
 
@@ -372,10 +376,18 @@ export async function storageUsage(root: string, budgetMs = 1500): Promise<Stora
 export async function migrateStorage(options: StorageOptions & { targetRoot: string }): Promise<{ from: string; to: string; bytes: number; files: number }> {
   const current = await resolveStorage(options)
   const targetRoot = validateCacheRoot(options.targetRoot)
-  if (sameDrive(current.cacheRoot, targetRoot, options.platform ?? process.platform) || sameDrive(current.gradleUserHome, gradleHomeFor(targetRoot), options.platform ?? process.platform)) {
-    throw new Error('目标目录就是当前缓存目录，无需迁移。')
-  }
+  const platform = options.platform ?? process.platform
   const destination = gradleHomeFor(targetRoot)
+  if (
+    sameDrive(current.cacheRoot, targetRoot, platform)
+    || sameDrive(current.gradleUserHome, destination, platform)
+    || isInside(current.cacheRoot, targetRoot)
+    || isInside(targetRoot, current.cacheRoot)
+    || isInside(current.gradleUserHome, destination)
+    || isInside(destination, current.gradleUserHome)
+  ) {
+    throw new Error('目标目录与当前缓存目录相同或存在嵌套包含关系，无法迁移；请选择独立的新目录。')
+  }
   if (hasEntries(destination)) throw new Error(`迁移目标已经包含 Gradle 缓存（非空）：${destination}。请选择空目录，避免覆盖。`)
   const usage = await storageUsage(current.gradleUserHome, 5000)
   let files = usage.files

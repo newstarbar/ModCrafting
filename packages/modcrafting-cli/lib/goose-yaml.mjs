@@ -672,7 +672,11 @@ export function upsertGooseExtension(text, values) {
   } else {
     const lines = [...located.lines]
     if (located.header === undefined) {
-      lines.splice(located.section.end, 0, ...rendered)
+      let insertAt = located.section.end
+      if (insertAt === lines.length && lines.length > 0 && lines[lines.length - 1] === '') {
+        insertAt = lines.length - 1
+      }
+      lines.splice(insertAt, 0, ...rendered)
     } else {
       lines.splice(
         located.header,
@@ -681,6 +685,7 @@ export function upsertGooseExtension(text, values) {
       )
     }
     next = lines.join('\n')
+    if (body.endsWith('\n') && !next.endsWith('\n')) next += '\n'
   }
   return restore(next, bom, eol)
 }

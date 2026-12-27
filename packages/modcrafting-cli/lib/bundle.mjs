@@ -198,20 +198,31 @@ export async function resolveBundle(options, { defaultVersion } = {}) {
 
   const wanted = normalizeVersion(options.bundleVersion ?? defaultVersion)
   const cached = cachedVersions()
-  const noNetwork = options.flags?.has('no-network') || Boolean(process.env.MODCRAFTING_NO_NETWORK)
+  const noNetwork = options.flags?.has('no-network') || options.values?.get('network') === false || Boolean(process.env.MODCRAFTING_NO_NETWORK)
+  const rawTimeout = options.values?.get('timeout')
+  const timeout = rawTimeout === undefined ? 120000 : Number(rawTimeout)
+  if (!Number.isFinite(timeout) || timeout < 1000) {
+    throw new CliError(`--timeout 必须是 >= 1000 的毫秒数：${rawTimeout}`, { code: 'USAGE', exitCode: EXIT.USAGE })
+  }
 
   if (wanted) {
     const hit = cached.find((item) => item.version === wanted)
-    if (hit?.manifest) return { directory: hit.directory, manifest: hit.manifest, source: 'cache' }
+    if (hit?.manifest) {
+      const verified = verifyBundle(hit.directory)
+      return { directory: hit.directory, manifest: verified, source: 'cache' }
+    }
     if (noNetwork) {
       const available = cached.filter((item) => item.manifest).map((item) => item.version)
       throw bundleError(`本地没有 ${wanted} 版本缓存（可用：${available.join('、') || '无'}）`)
     }
-    return downloadBundle(wanted, { noNetwork, timeout: Number(options.values?.get('timeout') ?? 120000) })
+    return downloadBundle(wanted, { noNetwork, timeout })
   }
 
   const latestLocal = cached.find((item) => item.manifest)
-  if (latestLocal) return { directory: latestLocal.directory, manifest: latestLocal.manifest, source: 'cache' }
+  if (latestLocal) {
+    const verified = verifyBundle(latestLocal.directory)
+    return { directory: latestLocal.directory, manifest: verified, source: 'cache' }
+  }
   if (noNetwork) throw bundleError('本地没有已缓存的 bundle，且处于 --no-network 模式')
   throw bundleError('无法确定要安装的 bundle 版本；请用 --bundle-version、--from-zip 或 --bundle-dir')
 }

@@ -21,18 +21,22 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class BridgeHttpServer {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final TypeToken<Map<String, Object>> MAP_TYPE = new TypeToken<>() {};
+    private static final int MAX_BODY_BYTES = 8 * 1024 * 1024;
 
     private final HttpServer http;
+    private final ExecutorService executor;
     private final int port;
     private final String token;
 
-    private BridgeHttpServer(HttpServer http, int port, String token) {
+    private BridgeHttpServer(HttpServer http, ExecutorService executor, int port, String token) {
         this.http = http;
+        this.executor = executor;
         this.port = port;
         this.token = token;
     }
@@ -45,13 +49,14 @@ public final class BridgeHttpServer {
         String token = randomToken();
         HttpServer http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         int port = http.getAddress().getPort();
-        BridgeHttpServer bridge = new BridgeHttpServer(http, port, token);
-        http.createContext("/", bridge::handle);
-        http.setExecutor(Executors.newCachedThreadPool(r -> {
+        ExecutorService executor = Executors.newCachedThreadPool(r -> {
             Thread t = new Thread(r, "modcrafting-observer-http");
             t.setDaemon(true);
             return t;
-        }));
+        });
+        BridgeHttpServer bridge = new BridgeHttpServer(http, executor, port, token);
+        http.createContext("/", bridge::handle);
+        http.setExecutor(executor);
         http.start();
         bridge.writeDiscoveryFile();
         return bridge;
@@ -59,6 +64,7 @@ public final class BridgeHttpServer {
 
     public void stop() {
         http.stop(0);
+        executor.shutdownNow();
         try {
             Path file = discoveryPath();
             if (file != null) {
@@ -99,7 +105,6 @@ public final class BridgeHttpServer {
             String method = exchange.getRequestMethod();
             if ("OPTIONS".equalsIgnoreCase(method)) {
                 Headers h = exchange.getResponseHeaders();
-                h.add("Access-Control-Allow-Origin", "*");
                 h.add("Access-Control-Allow-Headers", "Authorization, Content-Type");
                 h.add("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
                 exchange.sendResponseHeaders(204, -1);
@@ -148,6 +153,14 @@ public final class BridgeHttpServer {
                     result = CaptureCompareApi.compare(finalBody);
                 } else if ("/v2/diagnostics/tail-probe".equals(finalPath)) {
                     result = DiagnosticsApi.tailProbe(finalBody);
+                } else if ("/v2/command".equals(finalPath)) {
+                    result = GameTestApi.command(string(finalBody.get("command"), finalBody.get("text")));
+                } else if ("/v2/snapshot".equals(finalPath)) {
+                    result = GameTestApi.snapshot(finalBody);
+                } else if ("/v2/player-state".equals(finalPath)) {
+                    result = GameTestApi.playerState(finalBody);
+                } else if ("/v2/query".equals(finalPath)) {
+                    result = GameTestApi.query(finalBody);
                 } else {
                     result = ClientTasks.supply(() -> routePost(finalPath, finalBody), timeout);
                 }
@@ -235,7 +248,11 @@ public final class BridgeHttpServer {
 
     private static String readBody(HttpExchange exchange) throws IOException {
         try (InputStream in = exchange.getRequestBody()) {
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            byte[] data = in.readNBytes(MAX_BODY_BYTES + 1);
+            if (data.length > MAX_BODY_BYTES) {
+                throw new IOException("request body exceeds 8 MiB limit");
+            }
+            return new String(data, StandardCharsets.UTF_8);
         }
     }
 
@@ -243,7 +260,6 @@ public final class BridgeHttpServer {
         byte[] bytes = GSON.toJson(body).getBytes(StandardCharsets.UTF_8);
         Headers h = exchange.getResponseHeaders();
         h.set("Content-Type", "application/json; charset=utf-8");
-        h.set("Access-Control-Allow-Origin", "*");
         exchange.sendResponseHeaders(status, bytes.length);
         try (OutputStream out = exchange.getResponseBody()) {
             out.write(bytes);

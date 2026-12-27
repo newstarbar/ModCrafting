@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync, statSync, lstatSync, copyFileSync, openSync, closeSync, unlinkSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, writeFileSync, readFileSync, statSync, lstatSync, copyFileSync, openSync, closeSync, unlinkSync, renameSync, rmSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { ChildProcess } from 'node:child_process'
@@ -105,13 +105,33 @@ export function compactSnapshot(result: BridgeResult, options: SnapshotOptions):
   return { ...result, data }
 }
 function pidIsAlive(pid?: number): boolean {
-  if (!Number.isInteger(pid) || !pid) return false
+  if (!Number.isInteger(pid) || !pid || pid <= 0) return false
   try { process.kill(pid, 0); return true } catch (cause) { return (cause as NodeJS.ErrnoException).code === 'EPERM' }
+}
+const LEASE_STALE_GRACE_MS = 5_000
+function tryRecoverStaleLeaseFile(lockFile: string): boolean {
+  try {
+    const raw = readFileSync(lockFile, 'utf8')
+    if (raw.trim()) {
+      const parsed = JSON.parse(raw) as { pid?: number }
+      if (pidIsAlive(parsed.pid)) return false
+    } else if (Date.now() - statSync(lockFile).mtimeMs < LEASE_STALE_GRACE_MS) {
+      return false
+    }
+    unlinkSync(lockFile)
+    return true
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException)?.code === 'ENOENT') return true
+    try {
+      if (Date.now() - statSync(lockFile).mtimeMs >= LEASE_STALE_GRACE_MS) { unlinkSync(lockFile); return true }
+    } catch { /* ignore */ }
+    return false
+  }
 }
 function acquireFileLease(file: string, metadata: Record<string, unknown>, busyCode: string, busyMessage: string): () => void {
   mkdirSync(path.dirname(file), { recursive: true })
   const token = randomUUID(), recovery = `${file}.recovery`
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const fd = openSync(file, 'wx', 0o600)
       try { writeFileSync(fd, JSON.stringify({ ...metadata, token, pid: process.pid }), 'utf8') } finally { closeSync(fd) }
@@ -123,15 +143,30 @@ function acquireFileLease(file: string, metadata: Record<string, unknown>, busyC
       }
     } catch (cause) {
       if ((cause as NodeJS.ErrnoException).code !== 'EEXIST') throw cause
-      let fd: number
+      let fd: number | undefined
       try { fd = openSync(recovery, 'wx', 0o600) }
-      catch { throw new CoreError(busyCode, busyMessage) }
+      catch (recCause) {
+        if ((recCause as NodeJS.ErrnoException).code === 'EEXIST' && tryRecoverStaleLeaseFile(recovery)) {
+          try { fd = openSync(recovery, 'wx', 0o600) } catch { /* raced */ }
+        }
+        if (fd === undefined) throw new CoreError(busyCode, busyMessage)
+      }
       let stale = false
       try {
+        try { writeFileSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }), 'utf8') } catch { /* ignore */ }
         let owner: { pid?: number } | undefined
-        try { owner = JSON.parse(readFileSync(file, 'utf8')) as { pid?: number } } catch { /* fail closed */ }
-        if (!owner) throw new CoreError(busyCode, busyMessage)
-        if (pidIsAlive(owner.pid)) throw new CoreError(busyCode, busyMessage)
+        let raw = ''
+        try {
+          raw = readFileSync(file, 'utf8')
+          if (raw.trim()) owner = JSON.parse(raw) as { pid?: number }
+        } catch { /* fail closed unless stale below */ }
+        if (!owner) {
+          let ageMs = 0
+          try { ageMs = Date.now() - statSync(file).mtimeMs } catch { /* ignore */ }
+          if (raw.trim() || ageMs < LEASE_STALE_GRACE_MS) throw new CoreError(busyCode, busyMessage)
+        } else if (pidIsAlive(owner.pid)) {
+          throw new CoreError(busyCode, busyMessage)
+        }
         stale = true
         try { unlinkSync(file) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
       } finally {
@@ -354,6 +389,7 @@ export class FabricRuntime {
     return session
   }
   readSession(sessionId: string) { return this.sessions.read(sessionId) }
+  assertSessionOwned(sessionId: string) { return this.sessions.assertOwned(sessionId) }
   resumeSession(sessionId: string) {
     const session = this.sessions.resume(sessionId)
     for (const instance of session.instances) this.instances.set(instance.instanceId, instance)
@@ -716,12 +752,7 @@ export class FabricRuntime {
         return { ok: true, task, exitCode: code, diagnostics: parsed.diagnostics, errorCount: parsed.errorCount, warningCount: parsed.warningCount, diagnosticSummary: parsed.summary }
       } finally {
         releaseProject?.(); release(); if (this.buildQueues.get(key) === queued) this.buildQueues.delete(key)
-        setTimeout(() => {
-          try {
-            const snap = this.jobs.status(job.id, sessionId)
-            if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
-          } catch { /* session ended */ }
-        }, 0).unref()
+        this.notifyJobSettled(job.id, sessionId)
       }
     }, sessionId)
     this.syncSession(sessionId)
@@ -834,7 +865,7 @@ export class FabricRuntime {
     const jobId = this.jobs.start('minecraft', async (job) => {
       try {
         const extraGradleArgs = [gameArgs]
-        if (existsSync(path.join(root, 'build.gradle')) && process.env.MODCRAFTING_DISABLE_JDWP !== '1') {
+        if ((existsSync(path.join(root, 'build.gradle')) || existsSync(path.join(root, 'build.gradle.kts'))) && process.env.MODCRAFTING_DISABLE_JDWP !== '1') {
           try {
             const jdwpPort = await pickLoopbackPort()
             const initScript = writeJdwpInitScript(gameDir, jdwpPort)
@@ -855,19 +886,17 @@ export class FabricRuntime {
         return { exitCode: code }
       } finally {
         releaseGameLease()
-        setTimeout(() => {
-          try {
-            const snap = this.jobs.status(job.id, sessionId)
-            if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
-          } catch { /* session ended */ }
-        }, 0).unref()
+        this.notifyJobSettled(job.id, sessionId)
       }
     }, sessionId)
     instance.jobId = jobId
     this.instances.set(instanceId, instance)
     this.preparationState.set(instanceId, { phase: 'starting_client' })
     this.sessions.update(sessionId, { phase: '正在准备测试游戏', currentModule: 'game', recommendedModules: ['game', 'tests'] })
-    const preparationJobId = this.jobs.start('minecraft_prepare', async (job) => this.prepareInstance(instance, profile, job), sessionId)
+    const preparationJobId = this.jobs.start('minecraft_prepare', async (job) => {
+      try { return await this.prepareInstance(instance, profile, job) }
+      finally { this.notifyJobSettled(job.id, sessionId) }
+    }, sessionId)
     instance.preparationJobId = preparationJobId
     this.syncSession(sessionId)
     try {
@@ -1111,7 +1140,14 @@ export class FabricRuntime {
     const notReadyMessage = targetProblem ?? (incompatible ? '游戏测试组件版本不匹配，请停止并用新版插件重启游戏。' : !jobRunning ? (prep.blockedReason || 'Minecraft 客户端当前未运行；点击“启动测试世界”重新拉起实例。') : prep.blockedReason || '游戏仍在准备中；进入专用测试世界后才会运行测试。')
     return { ok: true, ...current, job, bridgeReady, canRunTests, control, ...(resolved && runtimeTest ? { target: { id: resolved.id, runtimeTest } } : {}), preparation: { ...prep, ...(preparationJob ? { job: preparationJob } : {}) }, capabilities: capabilities?.data, ...(!canRunTests ? { code: notReadyCode, message: notReadyMessage } : {}) }
   }
-  stopClient(id?: string, requestedSessionId?: string) { const sessionId = this.sessionId(requestedSessionId); return this.stopJob(this.instance(id, sessionId).jobId, sessionId) }
+  stopClient(id?: string, requestedSessionId?: string) {
+    const sessionId = this.sessionId(requestedSessionId)
+    const current = this.instance(id, sessionId)
+    if (current.preparationJobId) {
+      try { this.stopJob(current.preparationJobId, sessionId) } catch { /* preparation already finished */ }
+    }
+    return this.stopJob(current.jobId, sessionId)
+  }
   async snapshot(id?: string, spec?: GameTestSpec, requestedSessionId?: string, options?: SnapshotOptions): Promise<BridgeResult> {
     const sessionId = this.sessionId(requestedSessionId)
     const value = await this.snapshotFor(this.instance(id, sessionId), spec, options)
@@ -1192,6 +1228,13 @@ export class FabricRuntime {
   async hotswapClient(id?: string, requestedSessionId?: string): Promise<Record<string, unknown>> {
     const sessionId = this.sessionId(requestedSessionId)
     const current = this.instance(id, sessionId)
+    const runningTest = (this.jobs.list(sessionId) as unknown as JobSnapshot[]).find((job) => job.kind === 'game_test' && job.status === 'running')
+    if (runningTest) {
+      throw new CoreError('TEST_IN_PROGRESS', '有游戏测试正在运行；请等测试结束后再执行 JDWP 热替换。')
+    }
+    if (this.controlStates.get(current.instanceId)?.mode === 'manual') {
+      throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制后再执行热替换。')
+    }
     const gameJob = this.jobs.status(current.jobId, sessionId)
     if (!('status' in gameJob) || gameJob.status !== 'running') {
       throw new CoreError('INSTANCE_UNAVAILABLE', 'Minecraft 实例未在运行，无法执行 JDWP 热替换。')
@@ -1208,13 +1251,34 @@ export class FabricRuntime {
     if (!env.java.ok || !env.java.path) {
       throw new CoreError('ENVIRONMENT_UNAVAILABLE', env.java.error || '未找到系统 JDK，无法执行 JDWP 热替换。')
     }
+    const root = resolveProjectPath(current.projectPath)
+    const key = pathKey(root)
+    const previous = this.buildQueues.get(key) || Promise.resolve()
+    let releaseQueue = () => {}
+    const queued = new Promise<void>((resolve) => { releaseQueue = resolve })
+    this.buildQueues.set(key, queued)
+    await previous.catch(() => {})
+    let releaseProject: (() => void) | undefined
     const compileStarted = Date.now() - 1000
     const compileOutput: string[] = []
-    const child = await this.toolchainProvider.startGradle(current.projectPath, 'classes', { onLog: (_, line) => compileOutput.push(line) })
-    const exitCode = await waitForChild(child)
+    let exitCode = -1
+    try {
+      const leaseFile = path.join(this.paths.dataRoot, 'project-leases', `${createHash('sha256').update(key).digest('hex')}.build.lock`)
+      while (!releaseProject && !this.closed) {
+        try { releaseProject = acquireFileLease(leaseFile, { projectPath: root, sessionId, operation: 'hotswap' }, 'PROJECT_BUSY', '另一个 ModCrafting 后端正在构建这个工程，热替换编译已排队。') }
+        catch (cause) { if (!(cause instanceof CoreError) || cause.code !== 'PROJECT_BUSY') throw cause; await delay(500) }
+      }
+      if (this.closed) throw new CoreError('CANCELLED', '后端已关闭，已取消热替换编译。')
+      const child = await this.toolchainProvider.startGradle(root, 'classes', { onLog: (_, line) => compileOutput.push(line) })
+      exitCode = await waitForChild(child)
+    } finally {
+      releaseProject?.()
+      releaseQueue()
+      if (this.buildQueues.get(key) === queued) this.buildQueues.delete(key)
+    }
     if (exitCode !== 0) {
-      const mapping = detectProjectMapping(current.projectPath)
-      const parsed = parseBuildDiagnostics(compileOutput, { mapping, projectRoot: current.projectPath })
+      const mapping = detectProjectMapping(root)
+      const parsed = parseBuildDiagnostics(compileOutput, { mapping, projectRoot: root })
       return {
         ok: false,
         code: 'BUILD_FAILED',
@@ -1227,7 +1291,7 @@ export class FabricRuntime {
         error: `热替换前的增量编译失败（exit ${exitCode}），请先根据 diagnostics 修复编译错误。`
       }
     }
-    const classes = collectCompiledClasses(current.projectPath, compileStarted)
+    const classes = collectCompiledClasses(root, compileStarted)
     const swapped = await hotswapViaJdwp({
       javaHome: env.java.path,
       jdwpPort: current.jdwpPort,
@@ -1371,16 +1435,13 @@ export class FabricRuntime {
     // Fast failure for callers that start a test while the user holds control;
     // the in-job gate below still catches the race where takeover happens later.
     if (this.controlStates.get(current.instanceId)?.mode === 'manual') throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
+    const runningLiveTest = (this.jobs.list(sessionId) as unknown as JobSnapshot[]).find((job) => job.kind === 'game_test' && job.status === 'running')
+    if (runningLiveTest) throw new CoreError('TEST_IN_PROGRESS', '当前会话已有一个游戏测试在运行；请等待它结束或停止后再启动新测试。')
     const jobId = this.jobs.start('game_test', async (job) => {
       try {
         return await this.runLiveGameTest(parsed.spec, current, job, minecraftVersion, sessionId)
       } finally {
-        setTimeout(() => {
-          try {
-            const snap = this.jobs.status(job.id, sessionId)
-            if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
-          } catch { /* session ended */ }
-        }, 0).unref()
+        this.notifyJobSettled(job.id, sessionId)
       }
     }, sessionId)
     this.sessions.update(sessionId, { phase: '正在验证游戏效果', currentModule: 'tests', recommendedModules: ['tests'] })
@@ -1482,7 +1543,7 @@ export class FabricRuntime {
           this.pausedTests.set(current.instanceId, { jobId: job.id, pauses: stats.pauses, since: stats.since })
           job.output.push('用户手动接管，测试已在下一个动作前暂停')
         }
-        if (Date.now() - stats.since > this.manualTakeoverLimitMs) {
+        if (stats.pausedMs + (Date.now() - stats.since) > this.manualTakeoverLimitMs) {
           stats.timedOut = true
           stats.abortedReason = 'Skipped: manual takeover exceeded the pause limit'
           settlePause()
@@ -1549,29 +1610,40 @@ export class FabricRuntime {
     this.assertRuntimeSupported(target)
     const minecraftVersion = target.minecraft
     if (this.controlStates.get(current.instanceId)?.mode === 'manual') throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
+    const runningLiveTest = (this.jobs.list(sessionId) as unknown as JobSnapshot[]).find((job) => job.kind === 'game_test' && job.status === 'running')
+    if (runningLiveTest) throw new CoreError('TEST_IN_PROGRESS', '当前会话已有一个游戏测试在运行；请等待它结束或停止后再启动新测试。')
     const jobId = this.jobs.start('game_test', async (job) => {
-      const full: Array<Record<string, unknown>> = []
-      const skipped: string[] = []
-      let index = 0
-      while (index < specs.length) {
-        if (job.cancelled()) break
-        const result = await this.runLiveGameTest(specs[index], current, job, minecraftVersion, sessionId)
-        full.push(result)
-        index++
-        // A blocked test world cannot become ready for the next spec in the
-        // same batch; stop instead of repeating the same environment failure.
-        if ('preparation' in result) break
+      try {
+        const full: Array<Record<string, unknown>> = []
+        const skipped: string[] = []
+        let index = 0
+        while (index < specs.length) {
+          if (job.cancelled()) break
+          const result = await this.runLiveGameTest(specs[index], current, job, minecraftVersion, sessionId)
+          full.push(result)
+          index++
+          // A blocked test world cannot become ready for the next spec in the
+          // same batch; stop instead of repeating the same environment failure.
+          if ('preparation' in result) break
+        }
+        while (index < specs.length) skipped.push(specs[index++].id)
+        const summary = summarizeBatch(full, skipped)
+        const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-batch`, {
+          mode: 'live', ...summary, results: full.map((result, position) => ({ ...result, spec: specs[position] })), skipped, sessionId,
+          instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString()
+        }, sessionId)
+        return { ...summary, mode: 'live' as const, reportPath, instanceId: current.instanceId }
+      } finally {
+        this.notifyJobSettled(job.id, sessionId)
       }
-      while (index < specs.length) skipped.push(specs[index++].id)
-      const summary = summarizeBatch(full, skipped)
-      const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-batch`, {
-        mode: 'live', ...summary, results: full.map((result, position) => ({ ...result, spec: specs[position] })), skipped, sessionId,
-        instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString()
-      }, sessionId)
-      return { ...summary, mode: 'live' as const, reportPath, instanceId: current.instanceId }
     }, sessionId)
     this.sessions.update(sessionId, { phase: '正在验证批量游戏测试', currentModule: 'tests', recommendedModules: ['tests'] })
     this.syncSession(sessionId)
+    try {
+      const snap = this.jobs.status(jobId, sessionId)
+      if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+      this.emit({ type: 'session_updated', sessionId, session: this.sessions.read(sessionId) })
+    } catch { /* ignore */ }
     return { ok: true, jobId, mode: 'live' as const, count: specs.length, scenarioIds: specs.map((spec) => spec.id) }
   }
 
@@ -1600,7 +1672,12 @@ export class FabricRuntime {
     const reportPath = headlessReportPath(root), minecraftVersion = target.minecraft
     const jobId = this.jobs.start('game_test', async (job) => {
       try {
-        const child = await this.toolchainProvider.startGradle(root, harnessTask, { onLog: (_, line) => job.output.push(line) })
+        const child = await this.toolchainProvider.startGradle(root, harnessTask, {
+          onLog: (_, line) => {
+            job.output.push(line)
+            this.emit({ type: 'job_log', sessionId, jobId: job.id, stream: 'test', chunk: line })
+          }
+        })
         job.setChild(child)
         const exitCode = await waitForChild(child)
         if (job.cancelled()) return { ok: false, code: 'CANCELLED', mode: 'headless', exitCode }
@@ -1622,10 +1699,16 @@ export class FabricRuntime {
         return { ...summary, mode: 'headless' as const, reportPath: written, projectPath: root, harnessError: String(cause) }
       } finally {
         this.headlessProjects.delete(key)
+        this.notifyJobSettled(job.id, sessionId)
       }
     }, sessionId)
     this.sessions.update(sessionId, { phase: '正在运行批量无头游戏测试', currentModule: 'tests', recommendedModules: ['tests'] })
     this.syncSession(sessionId)
+    try {
+      const snap = this.jobs.status(jobId, sessionId)
+      if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+      this.emit({ type: 'session_updated', sessionId, session: this.sessions.read(sessionId) })
+    } catch { /* ignore */ }
     return { ok: true, jobId, mode: 'headless' as const, projectPath: root, targetId: target.id, count: specs.length, scenarioIds: specs.map((spec) => spec.id) }
   }
 
@@ -1698,12 +1781,7 @@ export class FabricRuntime {
         return { ...result, reportPath: written, mode: 'headless', projectPath: root, harnessError: String(cause) }
       } finally {
         this.headlessProjects.delete(key)
-        setTimeout(() => {
-          try {
-            const snap = this.jobs.status(job.id, sessionId)
-            if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
-          } catch { /* session ended */ }
-        }, 0).unref()
+        this.notifyJobSettled(job.id, sessionId)
       }
     }, sessionId)
     this.sessions.update(sessionId, { phase: '正在运行无头游戏测试', currentModule: 'tests', recommendedModules: ['tests'] })
@@ -2028,6 +2106,16 @@ export class FabricRuntime {
     if (!this.compatibilitySessionId) this.compatibilitySessionId = this.sessions.create({ name: '兼容任务' }).sessionId
     return this.compatibilitySessionId
   }
+  private notifyJobSettled(jobId: string, sessionId: string): void {
+    setTimeout(() => {
+      try {
+        this.syncSession(sessionId)
+        const snap = this.jobs.status(jobId, sessionId)
+        if ('status' in snap) this.emit({ type: 'job_status', sessionId, job: snap as JobSnapshot })
+        this.emit({ type: 'session_updated', sessionId, session: this.sessions.read(sessionId) })
+      } catch { /* session ended */ }
+    }, 0).unref()
+  }
   private syncSession(sessionId: string): void {
     try {
       const jobs = this.jobs.list(sessionId) as JobSnapshot[]
@@ -2049,10 +2137,18 @@ export class FabricRuntime {
     if (profile.map.source === 'save_copy') {
       const source = profile.map.sourcePath!
       if (!path.isAbsolute(source)) throw new CoreError('SAVE_SOURCE_INVALID', '复制存档时必须提供绝对路径。')
+      if (!existsSync(source)) throw new CoreError('SAVE_SOURCE_INVALID', `存档来源目录不存在：${source}`)
       const info = lstatSync(source)
       if (!info.isDirectory() || info.isSymbolicLink() || !existsSync(path.join(source, 'level.dat'))) throw new CoreError('SAVE_SOURCE_INVALID', '存档来源必须是包含 level.dat 的普通目录。')
-      copyDirectoryNoLinks(source, target)
-      writeFileSync(markerPath, JSON.stringify({ sessionId, worldName: GAME_TEST_WORLD, copiedFrom: source, createdAt: new Date().toISOString() }, null, 2), 'utf8')
+      const staging = path.join(saves, `.${GAME_TEST_WORLD}.staging-${process.pid}-${randomUUID().slice(0, 8)}`)
+      try {
+        copyDirectoryNoLinks(source, staging)
+        writeFileSync(path.join(staging, '.modcrafting-owner.json'), JSON.stringify({ sessionId, worldName: GAME_TEST_WORLD, copiedFrom: source, createdAt: new Date().toISOString() }, null, 2), 'utf8')
+        renameSync(staging, target)
+      } catch (cause) {
+        try { rmSync(staging, { recursive: true, force: true }) } catch { /* ignore */ }
+        throw cause
+      }
     }
   }
   private writeGameOptions(gameDir: string, profile: TestProfile): void {

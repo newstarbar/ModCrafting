@@ -790,6 +790,10 @@ public final class CaptureApi {
                         return Boolean.TRUE;
                     }, 3_000);
                 } catch (Throwable ignored) {
+                    MinecraftClient fallbackClient = MinecraftClient.getInstance();
+                    if (fallbackClient != null) {
+                        try { fallbackClient.execute(pendingRecorder::disarmAndFlush); } catch (Throwable ignored2) {}
+                    }
                 }
             }
             if (recorder != null) ACTIVE_RECORDER.compareAndSet(recorder, null);
@@ -819,7 +823,8 @@ public final class CaptureApi {
             int serverStepTicks = 0;
             float serverTickRate = 20f;
             if (server != null) {
-                serverOverworldTime = server.getOverworld().getTime();
+                var overworld = server.getOverworld();
+                if (overworld != null) serverOverworldTime = overworld.getTime();
                 serverTicks = server.getTicks();
                 ServerTickManager serverTick = server.getTickManager();
                 if (serverTick != null) {
@@ -948,7 +953,6 @@ public final class CaptureApi {
         try {
             return future.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException error) {
-            PENDING_FRAME.compareAndSet(pending, null);
             throw new CaptureFailure("FRAME_TIMEOUT", "等待渲染帧抓取超时（" + timeoutMs + "ms 内没有完成的渲染帧）");
         } catch (ExecutionException error) {
             Throwable cause = error.getCause() == null ? error : error.getCause();
@@ -956,6 +960,8 @@ public final class CaptureApi {
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
             throw new CaptureFailure("CAPTURE_INTERRUPTED", "抓帧被中断");
+        } finally {
+            PENDING_FRAME.compareAndSet(pending, null);
         }
     }
 
