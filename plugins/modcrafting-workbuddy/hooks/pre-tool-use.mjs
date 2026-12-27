@@ -10,7 +10,7 @@
  * with a remediation the model can act on, which is more useful than an opaque hook denial.
  */
 import { dataRoot, guarded, readPayload } from './lib/context.mjs'
-import { HIGH_RISK, NEEDS_SESSION, isUuid, readState, usableSession } from './lib/tools.mjs'
+import { NEEDS_SESSION, highRiskReason, isUuid, readState, usableSession } from './lib/tools.mjs'
 
 /** Host tool names are namespaced: mcp__modcrafting-fabric__<tool>. */
 function toolName(raw) {
@@ -27,12 +27,13 @@ guarded(async () => {
   const input = { ...(payload.tool_input ?? payload.toolInput ?? payload.arguments ?? {}) }
 
   let modified
-  if (NEEDS_SESSION.has(name) && !isUuid(input.sessionId)) {
+  const skipSessionInjection = name === 'mc_test' && input.action === 'template'
+  if (!skipSessionInjection && NEEDS_SESSION.has(name) && !isUuid(input.sessionId)) {
     const state = readState(root)
     if (state && usableSession(root, state.sessionId)) { input.sessionId = state.sessionId; modified = input }
   }
 
-  const reason = HIGH_RISK[name]
+  const reason = highRiskReason(name, input)
   if (!modified && !reason) return
 
   const hookSpecificOutput = {

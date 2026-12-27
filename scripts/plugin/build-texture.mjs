@@ -74,7 +74,7 @@ await writeFile(path.join(outRoot, '.codex-plugin/plugin.json'), JSON.stringify(
     brandColor: '#5E8C31', composerIcon: './assets/modcrafting.png', logo: './assets/modcrafting.png', screenshots: []
   }
 }, null, 2) + '\n')
-await writeFile(path.join(outRoot, 'README.md'), '# ModCrafting 贴图工作台\n\n独立的 Minecraft 模组贴图编辑入口：只提供原生 PNG 贴图编辑和 AI 图生像素流水线。\n\n- MCP 工具：`mod_texture`（列出、读取、保存、提示词、导入、预览）和 `texture_workbench`（打开浏览器工作台）。\n- 只写入工程内的 `assets/<modid>/textures/` 贴图 PNG；不提供构建、启动游戏、修改配方/模型/物品定义或绑定物品的操作。\n- 浏览器工作台只有贴图页面，隐藏音频和物品绑定。\n')
+await writeFile(path.join(outRoot, 'README.md'), '# ModCrafting 贴图工作台\n\n独立的 Minecraft 模组贴图编辑入口：只提供原生 PNG 贴图编辑、程序化合成与 AI 图生像素流水线。\n\n- MCP 工具：`mod_texture`（列出、读取、保存、合成 `synthesize`、提示词、导入、预览）和 `texture_workbench`（打开浏览器工作台）。\n- 只写入工程内的 `assets/<modid>/textures/` 贴图 PNG；不提供构建、启动游戏、修改配方/模型/物品定义或绑定物品的操作。\n- 浏览器工作台只有贴图页面，隐藏音频和物品绑定。\n')
 
 const licenses = new Map()
 for (const input of [...Object.keys(bundle.metafile.inputs), ...Object.keys(view.metafile.inputs)].filter((file) => file.replace(/\\/g, '/').includes('node_modules/'))) {

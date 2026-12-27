@@ -1,27 +1,32 @@
 ---
 name: modcrafting-start
-description: Start any Minecraft mod, modpack, or structure workflow with ModCrafting: open the always-on visual workbench, route by complexity, and maintain session isolation.
+description: Entrypoint for any Minecraft mod, modpack (整合包), or structure building task with ModCrafting — initializes isolated session, opens the always-on visual workbench, runs environment preflight, and routes by complexity. Use whenever the user asks to create, edit, port, inspect, build, or test a Minecraft mod or modpack; skip for pure non-Minecraft software tasks.
 ---
 
 # ModCrafting 工作流入口
 
-接到 Minecraft 模组、整合包或结构建筑需求时，按以下精简路径推进：
+接到 Minecraft 模组、整合包或结构建筑需求时，按以下路径推进：
 
-1. **会话与可视化工作台（第一步）**
-   - 调用 `mod_session`（`action: "create"` 或 `"resume"`）获取 `sessionId`，并在后续全部构建、游戏、测试与工作台调用中传递。
-   - 立即调用 `mod_workbench`（传入 `sessionId`、目录路径与合适视图）打开实时可视化工作室：
-     - 模组开发：`view: "overview"`（切贴图用 `"textures"`、3D 模型用 `"model"`、配方/语言用 `"recipe"`、实机测试用 `"game"` / `"tests"`）。
-     - 整合包：`view: "pack"`（目录含 `pack.json` 自动识别）。
-     - 离线建筑回放：`view: "replay"`（不要传 `"build"`，`"build"` 是 Gradle 编译页）。
-   - 工作台已开启时会自动复用原标签页并通过 SSE 实时同步，无需重复开页。
+## 1. 会话、环境与可视化工作台（第一步）
 
-2. **按需求复杂度自适应路由**
-   - **单一/小型模组改动**（如新增 1–3 个物品、方块、配方、贴图或单个自定义机制）：无需繁重规划仪式，直接转入 `fabric-mod-development`（Code-First 实现 → 编译 → 验证）。
-   - **复杂多系统模组或整合包**（含多维度、多机制联动、复刻/还原完整玩法、整合包选型与改造）：先读 `modcrafting-plan` 产出清晰方案并获用户确认后再动工。
-   - **实机验证与热重载**：转入 `fabric-game-validation`。
+1. **显式建会话**：调用 `mod_session`（新任务 `action: "create"`，继续旧任务 `action: "resume"`）拿到 `sessionId`，后续全部构建、客户端、控制、观测、测试与工作台调用都必须传这个 `sessionId`。
+2. **立即打开实时工作台**：调用 `mod_workbench`（传 `sessionId`、工程或空目录路径与视图）：
+   - 模组开发：`view: "overview"`（规划用 `"plan"`、贴图用 `"textures"`、3D 模型用 `"model"`、配方/语言用 `"recipe"`、源码之旅用 `"source"`、运行与测试用 `"game"` / `"tests"`）。
+   - 整合包：`view: "pack"`（省略 `view` 且目录含 `pack.json` 时自动选中）。
+   - 建筑结构回放：`view: "replay"`（不要传 `"build"`，`"build"` 是 Gradle 编译页）。
+   - 已打开的浏览器标签页会通过 SSE 自动复用与跳转，不会重复开页。
+3. **环境预检**：首次构建或用户反馈环境异常时，调用 `mod_environment`（`action: "status"`）检查 JDK 21、Gradle 缓存盘与离线知识资产；缺少 JDK 时用 `toolchain_scan` + `toolchain_write` 配置，不要让用户重启宿主。
 
-3. **双向协作感知**
-   - 如果工具结果包含 `_workbench.pendingUserActions`，说明用户在浏览器工作室里修改了贴图/配方/语言或提交了批注与审批，**务必优先响应用户反馈**，处理完后调用 `mod_session`（`action: "ack_feedback"`）确认。
+## 2. 按复杂度自适应路由
 
-4. **扩展工具集说明**
-   - 默认 MCP 仅加载 14 个核心模组开发工具以保持上下文极简；需要整合包或建筑工作室工具时，启动参数开启 `--toolsets=all`（整合包目录含 `pack.json` 时自动激活 `pack` 工具集）。
+| 需求类型 | 推荐入口 | 说明 |
+| --- | --- | --- |
+| 单一/小型模组改动（1–3 个物品、方块、配方、贴图或单个自定义机制） | 直接进入 `fabric-mod-development` | 跳过繁重规划仪式，Code-First 实现 → 编译 → 验证 |
+| 复杂多系统模组、视觉/渲染/演出/音频模组、玩法复刻/还原、整合包 | 先读 `modcrafting-plan` | 禁用通用 brainstorming，双文件方案经用户批准后再大范围动工 |
+| 实机启动、热重载、JDWP 热替换、动态录屏、GameTest 验收 | 进入 `fabric-game-validation` | 等待 `canRunTests === true`，严格输出三态结论 |
+
+## 3. 双向协作与新手友好表达
+
+- **优先响应浏览器反馈**：若任意工具返回 `_workbench.pendingUserActions`，说明用户在工作台里改了贴图/模型/语言/配方或留了规划批注与审批，**立即优先响应**，处理完调用 `mod_session`（`action: "ack_feedback"`）确认。
+- **人话优先**：面向新手先说清「发生了什么、现在能做什么、下一步怎么做」，再给 1 条具体建议；内部工具名、JSON 字段与错误码仅留在诊断详情里，不直接甩给用户。
+- **扩展工具集**：默认 MCP 注册 16 个核心模组开发工具以保持上下文精简；需要整合包（`modpack_workspace` / `modpack_quest` / `modpack_transform` / `mod_enhance`）或建筑工作室（`mc_build_workspace` / `mc_build_studio`）时，用 `--toolsets=all` 开启（目录含 `pack.json` 时自动激活 `pack`）。

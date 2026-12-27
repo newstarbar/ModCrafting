@@ -1,6 +1,6 @@
 # 让 Agent 一句话安装 ModCrafting
 
-把下面这段话发给任意支持的 Agent（Codex、Claude Code、Cursor、Devin、OpenCode、Pi、ZCode、DeepSeek Harness、Qoder、Trae、WorkBuddy、CodeBuddy、GitHub Copilot、Kimi），它会自己完成安装。
+把下面这段话发给任意支持的 Agent（Codex、Claude Code、Claude Desktop、Cursor、Windsurf、Cline、Roo Code、Devin、OpenCode、Pi、ZCode、DeepSeek Harness、Qoder、Trae、WorkBuddy、CodeBuddy、GitHub Copilot、Gemini CLI、Qwen Code、Kiro、Amazon Q、Goose、Crush、Junie、Zed、Warp、Kimi），它会自己完成安装。
 
 ---
 

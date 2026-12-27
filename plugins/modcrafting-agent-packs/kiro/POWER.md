@@ -7,4 +7,4 @@ keywords: [minecraft, fabric, modding, gradle, testing]
 
 # ModCrafting Fabric
 
-使用随包 MCP 服务完成工程检查、构建、游戏准备与测试。任务开始时先创建或恢复 `modcrafting_session`。
+使用随包 MCP 服务完成工程检查、Code-First 开发、实时可视化工作台协同、构建与实机测试。任务开始时先调用 `mod_session` 创建或恢复会话，再调用 `mod_workbench` 打开工作台。

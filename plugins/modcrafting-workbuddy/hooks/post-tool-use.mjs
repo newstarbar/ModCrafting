@@ -40,13 +40,15 @@ guarded(async () => {
 
   const value = decode(response)
 
-  if (name === 'modcrafting_session') {
+  if (name === 'mod_session' || name === 'modcrafting_session') {
     const session = value?.session
-    if (session?.sessionId) writeState(dataRoot(), { sessionId: session.sessionId, projectPath: session.projectPath, name: session.name, at: new Date().toISOString() })
+    if (session?.sessionId && session?.status !== 'ended') {
+      writeState(dataRoot(), { sessionId: session.sessionId, projectPath: session.projectPath, name: session.name, at: new Date().toISOString() })
+    }
   }
 
   let additionalContext
-  if (name === 'modcrafting_open_workbench') {
+  if (name === 'mod_workbench' || name === 'modcrafting_open_workbench') {
     const url = value?.browserUrl
     if (typeof url === 'string' && url.startsWith('http')) {
       additionalContext = `工作台已就绪：${url}\n请用 present_files 直接打开这个 URL（宿主内置浏览器）。不要用 Shell、Start-Process 或另起一个服务去打开；在用户确认看到页面之前，不要说“已打开”。`
@@ -60,7 +62,7 @@ guarded(async () => {
     updatedToolOutput = blocks.map((block) => {
       if (block?.type !== 'text' || typeof block.text !== 'string' || block.text.length <= TEXT_BUDGET) return block
       const omitted = block.text.length - KEEP_HEAD - KEEP_TAIL
-      return { type: 'text', text: `${block.text.slice(0, KEEP_HEAD)}\n…（已省略 ${omitted} 字符；完整数据见 structuredContent，或用 minecraft_log_read 分页读取）…\n${block.text.slice(-KEEP_TAIL)}` }
+      return { type: 'text', text: `${block.text.slice(0, KEEP_HEAD)}\n…（已省略 ${omitted} 字符；完整数据见 structuredContent，或用 mod_build(action="log") 分页读取）…\n${block.text.slice(-KEEP_TAIL)}` }
     })
   }
 

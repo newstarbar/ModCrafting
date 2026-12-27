@@ -96,6 +96,21 @@ if (hasBash) {
   const handoff = await runHook(commands.PostToolUse[0], { hook_event_name: 'PostToolUse', tool_name: 'mcp__modcrafting-fabric__modcrafting_open_workbench', tool_response: { content: [{ type: 'text', text: '{}' }], structuredContent: { ok: true, browserUrl: 'http://127.0.0.1:4178/#token=abc' } } })
   assert.match(JSON.parse(handoff.stdout).hookSpecificOutput.additionalContext, /present_files/, 'The workbench URL must be handed to the host browser')
 
+  // Consolidated v1.0 hook coverage: session caching, action-aware risk gating, and workbench handoff.
+  const v1Session = await runHook(commands.PostToolUse[0], { hook_event_name: 'PostToolUse', tool_name: 'mcp__modcrafting-fabric__mod_session', tool_input: { action: 'create' }, tool_response: { content: [{ type: 'text', text: '{}' }], structuredContent: { ok: true, session: { sessionId, name: 'v1 冒烟任务', status: 'active' } } } })
+  assert.equal(v1Session.code, 0)
+  const v1Patched = await runHook(commands.PreToolUse[0], { hook_event_name: 'PreToolUse', tool_name: 'mcp__modcrafting-fabric__mod_build', tool_input: { action: 'status', jobId: 'x' } })
+  assert.equal(v1Patched.code, 0)
+  const v1PatchedOut = JSON.parse(v1Patched.stdout).hookSpecificOutput
+  assert.equal(v1PatchedOut.modifiedInput.sessionId, sessionId, 'PreToolUse must fill sessionId for consolidated mod_build')
+  assert.equal(v1PatchedOut.permissionDecision, undefined, 'Read-only mod_build status must not trigger a risk prompt')
+  const v1Template = await runHook(commands.PreToolUse[0], { hook_event_name: 'PreToolUse', tool_name: 'mcp__modcrafting-fabric__mc_test', tool_input: { action: 'template', featureType: 'new_item' } })
+  assert.equal(v1Template.stdout.trim(), '', 'Stateless mc_test template must neither prompt nor inject sessionId')
+  const v1TestRisk = await runHook(commands.PreToolUse[0], { hook_event_name: 'PreToolUse', tool_name: 'mcp__modcrafting-fabric__mc_test', tool_input: { action: 'start', sessionId } })
+  assert.equal(JSON.parse(v1TestRisk.stdout).hookSpecificOutput.permissionDecision, 'ask', 'Consolidated mc_test start must ask once')
+  const v1Workbench = await runHook(commands.PostToolUse[0], { hook_event_name: 'PostToolUse', tool_name: 'mcp__modcrafting-fabric__mod_workbench', tool_response: { content: [{ type: 'text', text: '{}' }], structuredContent: { ok: true, browserUrl: 'http://127.0.0.1:4178/#token=def' } } })
+  assert.match(JSON.parse(v1Workbench.stdout).hookSpecificOutput.additionalContext, /present_files/, 'Consolidated mod_workbench must hand browserUrl to present_files')
+
   results.hooks = 'executed'
 } else {
   process.stderr.write('bash is not available; hook commands were not executed (reported as not exercised)\n')
