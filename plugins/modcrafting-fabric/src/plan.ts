@@ -66,7 +66,8 @@ export async function runPlan({ runtime, paths, version, planPath }: PlanRun) {
   const plan = await readPlan(planPath)
   const projectPath = plan.projectPath
   const createdAt = new Date().toISOString()
-  const planId = `${plan.name}-${createdAt.replace(/[:.]/g, '-')}`
+  const safeName = plan.name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^\.+/, '').replace(/^-+|-+$/g, '').slice(0, 64) || 'plan'
+  const planId = `${safeName}-${createdAt.replace(/[:.]/g, '-')}`
   const session = runtime.createSession({ name: `自动化回归 ${plan.name}`, projectPath })
   const sessionId = session.sessionId
   const steps: PlanStepResult[] = []

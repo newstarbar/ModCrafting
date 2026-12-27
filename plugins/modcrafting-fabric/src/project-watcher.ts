@@ -58,7 +58,7 @@ export class ProjectWatcher {
     } catch { return }
 
     const active: FSWatcher[] = []
-    const attach = (target: string, recursive: boolean) => {
+    const attach = (target: string, recursive: boolean): boolean => {
       try {
         const watcher = watch(target, { recursive, persistent: false }, (_eventType, filename) => {
           // Without a filename the event cannot be attributed or filtered (Windows recursive
@@ -68,16 +68,23 @@ export class ProjectWatcher {
           if (shouldIgnore(rel)) return
           this.schedule(key, root, rel.replaceAll('\\', '/'))
         })
-        watcher.on('error', () => { /* directory removed or renamed */ })
+        watcher.on('error', () => {
+          try { watcher.close() } catch { /* ignore */ }
+          const list = this.watchers.get(key)
+          if (!list) return
+          const idx = list.indexOf(watcher)
+          if (idx >= 0) list.splice(idx, 1)
+          if (list.length === 0) this.watchers.delete(key)
+        })
         active.push(watcher)
+        return true
       } catch {
         // Recursive watch can throw ENOSPC or ERR_FEATURE_UNAVAILABLE_ON_PLATFORM on older Linux kernels.
+        return false
       }
     }
 
-    if (process.platform === 'win32' || process.platform === 'darwin') {
-      attach(root, true)
-    } else {
+    if (!attach(root, true)) {
       attach(root, false)
       for (const sub of ['src', 'src/main/java', 'src/client/java', 'src/main/resources', '.modcrafting', 'config']) {
         const candidate = path.join(root, sub)

@@ -14,14 +14,14 @@ export type ToolAnnotations = {
 type Hint = readonly [title: string, readOnly: boolean, destructive: boolean, idempotent: boolean, openWorld: boolean]
 
 const TOOLS: Record<string, Hint> = {
-  // --- Consolidated Core Modding Surface (15 tools) ---
+  // --- Consolidated Core Modding Surface (16 tools) ---
   mod_session: ['Mod session', false, false, false, false],
   mod_workbench: ['Visual workbench', false, false, false, false],
   mod_plan: ['Mod development plan', false, false, false, false],
   mod_environment: ['Environment & toolchain', false, false, false, true],
   mod_project: ['Project scaffold & index', false, false, false, false],
   mod_api_lookup: ['API symbols & docs', true, false, true, false],
-  mod_source: ['Source journey & Agent lens', false, false, false, false],
+  mod_source: ['Source journey & Agent lens', false, false, false, true],
   mod_validate: ['Validate mod project', true, false, true, false],
   mod_build: ['Build & diagnostics', false, false, false, true],
   mod_texture: ['Native texture studio', false, false, false, false],
@@ -29,7 +29,7 @@ const TOOLS: Record<string, Hint> = {
   mod_data: ['Recipes & lang data', false, false, false, false],
   mc_client: ['Minecraft client & hotswap', false, false, false, true],
   mc_control: ['Game control & input', false, true, false, true],
-  mc_observe: ['Observe game state', true, false, true, false],
+  mc_observe: ['Observe game state', true, false, false, false],
   mc_test: ['Deterministic game tests', false, true, false, true],
 
   // --- Opt-in Extension Toolsets (pack: 4, build: 2) ---

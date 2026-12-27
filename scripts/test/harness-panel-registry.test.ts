@@ -182,7 +182,10 @@ test('the transform panel is modpack-only and mounted on both surfaces', () => {
 
   const ext = read('plugins/modcrafting-fabric/src/tools/extension-tools.ts')
   assert.match(ext, /modpack_transform/, 'the MCP surface must expose transforms')
-  const browser = read('plugins/modcrafting-fabric/src/browser-server.ts')
+  const browser = [
+    read('plugins/modcrafting-fabric/src/browser-server.ts'),
+    read('plugins/modcrafting-fabric/src/browser-actions.ts')
+  ].join('\n')
   assert.match(browser, /z\.literal\('transform'\)/, 'the browser must accept a transform operation')
   assert.match(browser, /transformAction\(/, 'the browser operation must call the shared transform action')
 })
@@ -217,7 +220,10 @@ test('the replay panel is mounted in the shell and backed by the saved builds', 
   assert.equal(PANEL_META.replay.requiresProject, true)
   assert.ok(visiblePanels('mod').some((entry) => entry.id === 'replay'), 'a single-mod task can replay its own builds')
 
-  const browser = read('plugins/modcrafting-fabric/src/browser-server.ts')
+  const browser = [
+    read('plugins/modcrafting-fabric/src/browser-server.ts'),
+    read('plugins/modcrafting-fabric/src/browser-actions.ts')
+  ].join('\n')
   assert.match(browser, /z\.literal\('builds'\)/, 'the browser must list saved builds')
   assert.match(browser, /z\.literal\('build_replay'\)/, 'the browser must serve one replay')
   assert.match(browser, /readBuildForReplay/, 'the replay must come from the shared build workspace')

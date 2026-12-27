@@ -46,11 +46,32 @@ try {
   fs.writeFileSync(probe, '', { flag: 'wx' }); fs.unlinkSync(probe)
 } catch { throw new Error('INVALID_DATA_DIRECTORY: plugin data directory is not writable') }
 
+function parseIntArg(flag: string, min: number, max: number): number | undefined {
+  const raw = process.argv.find((value) => value.startsWith(`${flag}=`))?.slice(flag.length + 1)
+  if (raw === undefined) return undefined
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(`INVALID_ARGUMENT: ${flag} must be an integer between ${min} and ${max}`)
+  }
+  return parsed
+}
+
+const SERVER_INSTRUCTIONS = [
+  'ModCrafting Fabric MCP Server (Code-First Minecraft modding + live visual workbench + deterministic verification).',
+  '1. Session isolation: start with `mod_session` (`create` or `resume`) and pass `sessionId` to all `mod_workbench`, `mod_build`, `mc_client`, `mc_control`, `mc_observe`, and `mc_test` calls.',
+  '2. Visual workbench: call `mod_workbench` early (supports empty dirs, mods, modpacks; reuses open tab via SSE). Always act on `_workbench.pendingUserActions` and call `mod_session(action="ack_feedback")` once handled.',
+  '3. Code-First + exact APIs: scaffold with `mod_project(action="scaffold")` (Fabric 1.21.4 Mojmap default; `mappings:"yarn"` or NeoForge optional). Before writing Java/Mixin code, verify real local classpath signatures via `mod_api_lookup(action="search_symbols"|"inspect_class")` and inspect vanilla/mod source via `mod_source`.',
+  '4. Fast iteration & strict 3-state verification: run `mod_validate` then `mod_build(task="compileJava"|"classes", waitMs=30000)`. Wait for `mc_client(action="status", waitMs=25000, brief=true)` until `canRunTests === true` (`bridgeReady` alone is not ready). Report PASS / FAIL / INCONCLUSIVE honestly — never claim PASS from compilation, bridge readiness, or screenshots alone.'
+].join('\n')
+
 // The standby viewer runs without an MCP host and only takes over the workbench
 // port after its parent MCP process exits.
 if (viewerStandbyMode) {
-  const portValue = Number(process.argv.find((value) => value.startsWith('--viewer-port='))?.slice('--viewer-port='.length) ?? '')
-  const parentValue = Number(process.argv.find((value) => value.startsWith('--viewer-parent='))?.slice('--viewer-parent='.length) ?? '')
+  const portValue = parseIntArg('--viewer-port', 1, 65535)
+  const parentValue = parseIntArg('--viewer-parent', 1, 2_147_483_647)
+  if (portValue === undefined || parentValue === undefined) {
+    throw new Error('INVALID_ARGUMENT: --workbench-viewer requires valid --viewer-port and --viewer-parent')
+  }
   await runWorkbenchViewerStandby({
     dataRoot,
     port: portValue,
@@ -63,23 +84,39 @@ if (viewerStandbyMode) {
   process.exit(0)
 }
 
-const runtime = new FabricRuntime({ paths, version: __PLUGIN_VERSION__, observer: __OBSERVER__, builder: __BUILDER__, scaffoldIncludesWrapper: true })
-
 const selfTestMode = process.argv.includes('--self-test')
 const webOnlyMode = process.argv.includes('--web-only')
 const planArgument = process.argv.find((value) => value.startsWith('--plan='))
 const browserEnabled = webOnlyMode || (!process.argv.includes('--no-web') && !planArgument && !selfTestMode)
-const portArgument = process.argv.find((value) => value.startsWith('--web-port='))
-if (portArgument && !browserEnabled) throw Error('Cannot use --web-port when --no-web is active')
+const parsedWebPort = parseIntArg('--web-port', 0, 65535)
+if (parsedWebPort !== undefined && !browserEnabled && !webViewerMode) throw Error('Cannot use --web-port when --no-web is active')
 const workbenchArgument = process.argv.find((value) => value.startsWith('--workbench='))?.split('=')[1]
 if (workbenchArgument && !['system', 'builtin', 'link'].includes(workbenchArgument)) throw Error('Use --workbench=system|builtin|link')
 const defaultWorkbenchMode = (workbenchArgument ?? 'system') as 'system' | 'builtin' | 'link'
 
+const preferredPorts = Array.from({ length: 20 }, (_, index) => 19420 + index)
+// Manual fallback for viewing saved run artifacts without a live host MCP process.
+if (webViewerMode) {
+  const viewerRuntime = new FabricRuntime({ paths, version: __PLUGIN_VERSION__ })
+  const viewer = await startBrowserView(viewerRuntime, __WEB_ASSETS__, parsedWebPort ?? 0, {
+    viewer: true, exactPort: false, preferredPorts: parsedWebPort !== undefined ? undefined : preferredPorts
+  })
+  process.stderr.write(`ModCrafting viewer: ${viewer.url}\n`)
+  let stopped = false
+  const stop = () => { if (stopped) return; stopped = true; void viewer.close().catch(() => {}) }
+  process.once('SIGINT', stop); process.once('SIGTERM', stop)
+  await viewer.closed
+  viewerRuntime.close()
+  process.exit(0)
+}
+
+const runtime = new FabricRuntime({ paths, version: __PLUGIN_VERSION__, observer: __OBSERVER__, builder: __BUILDER__, scaffoldIncludesWrapper: true })
+
 // Toolset selection:
-//  - Default: `mod` (14 clean core mod-development tools, ~70% smaller schema context)
-//  - `--toolsets=pack,build` or `--toolsets=all`: opt-in modpack (3 tools) and/or building (2 tools)
+//  - Default: `mod` (16 clean core mod-development tools, ~70% smaller schema context)
+//  - `--toolsets=pack,build` or `--toolsets=all`: opt-in modpack (4 tools) and/or building (2 tools)
 //  - Auto-activates `pack` if cwd contains `pack.json`
-//  - `--legacy-tools`: optionally registers the 47 legacy tool aliases for older scripts
+//  - `--legacy-tools`: optionally registers legacy tool aliases for older scripts
 const toolsetsArg = process.argv.find((value) => value.startsWith('--toolsets='))?.slice('--toolsets='.length)
 const requestedSets = new Set(
   (toolsetsArg ? toolsetsArg.split(',') : ['mod']).map((s) => s.trim().toLowerCase()).filter(Boolean)
@@ -88,27 +125,12 @@ if (requestedSets.has('all')) { requestedSets.add('mod'); requestedSets.add('pac
 if (!toolsetsArg && fs.existsSync(path.join(process.cwd(), 'pack.json'))) requestedSets.add('pack')
 const legacyToolsEnabled = process.argv.includes('--legacy-tools')
 
-const preferredPorts = Array.from({ length: 20 }, (_, index) => 19420 + index)
-// Manual fallback for viewing saved run artifacts without a live host MCP process.
-if (webViewerMode) {
-  const viewerRuntime = new FabricRuntime({ paths, version: __PLUGIN_VERSION__ })
-  const viewerPort = portArgument ? Number(portArgument.split('=')[1]) : 0
-  const viewer = await startBrowserView(viewerRuntime, __WEB_ASSETS__, viewerPort, {
-    viewer: true, exactPort: false, preferredPorts: portArgument ? undefined : preferredPorts
-  })
-  process.stderr.write(`ModCrafting viewer: ${viewer.url}\n`)
-  const stop = () => { void viewer.close().catch(() => {}) }
-  process.once('SIGINT', stop); process.once('SIGTERM', stop)
-  await viewer.closed
-  viewerRuntime.close()
-  process.exit(0)
-}
 const browser = browserEnabled
   ? await startBrowserView(
       runtime,
       __WEB_ASSETS__,
-      portArgument ? Number(portArgument.split('=')[1]) : 0,
-      { embed: process.argv.includes('--web-embed'), bootstrapSession: webOnlyMode, cwd: process.cwd(), preferredPorts: portArgument ? undefined : preferredPorts, workbenchMode: defaultWorkbenchMode }
+      parsedWebPort ?? 0,
+      { embed: process.argv.includes('--web-embed'), bootstrapSession: webOnlyMode, cwd: process.cwd(), preferredPorts: parsedWebPort !== undefined ? undefined : preferredPorts, workbenchMode: defaultWorkbenchMode }
     )
   : undefined
 if (browser) {
@@ -119,7 +141,7 @@ if (browser) {
 
 function buildServer(): McpServer {
   ensureRuntimePaths(paths)
-  const server = new McpServer({ name: 'modcrafting-fabric', version: __PLUGIN_VERSION__ })
+  const server = new McpServer({ name: 'modcrafting-fabric', version: __PLUGIN_VERSION__ }, { instructions: SERVER_INSTRUCTIONS })
   const register = server.registerTool.bind(server) as unknown as (name: string, meta: unknown, handler: (request: any, extra: any) => Promise<any>) => unknown
 
   const resolveSessionForFeedback = (request: unknown, response: { structuredContent?: unknown }): string | undefined => {
@@ -142,9 +164,16 @@ function buildServer(): McpServer {
 
   const registerTool = (name: string, meta: unknown, handler: (request: any, extra: any) => Promise<any>): void => {
     register(name, meta, async (request, extra) => {
-      const response = await handler(request, extra)
+      let response: any
+      try {
+        response = await handler(request, extra)
+      } catch (cause) {
+        const code = typeof (cause as { code?: unknown } | null | undefined)?.code === 'string' ? String((cause as { code: string }).code) : 'OPERATION_FAILED'
+        return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, code, error: cause instanceof Error ? cause.message : String(cause) }, null, 2) }], isError: true }
+      }
       recordAgentEvent(runtime, name, request, response)
-      if (!response?.isError && response?.structuredContent && typeof response.structuredContent === 'object') {
+      const isEndingSession = (name === 'mod_session' || name === 'modcrafting_session') && request?.action === 'end'
+      if (!isEndingSession && !response?.isError && response?.structuredContent && typeof response.structuredContent === 'object') {
         const sid = resolveSessionForFeedback(request, response)
         if (sid) {
           try {
@@ -199,6 +228,7 @@ function buildServer(): McpServer {
 if (selfTestMode) {
   const server = buildServer()
   console.log(JSON.stringify({ ok: true, name: 'modcrafting-fabric', version: __PLUGIN_VERSION__, registrationOnly: true, server: Boolean(server) }))
+  runtime.close()
   await browser?.close()
 } else if (planArgument) {
   try {
@@ -210,10 +240,12 @@ if (selfTestMode) {
   }
   runtime.close(); await browser?.close()
 } else if (webOnlyMode) {
-  const close = () => { runtime.close(); void browser?.close() }
+  let closed = false
+  const close = () => { if (closed) return; closed = true; runtime.close(); void browser?.close() }
   process.once('SIGINT', close); process.once('SIGTERM', close)
 } else {
   const handle = serveStdio(() => buildServer())
-  const close = () => { runtime.close(); void browser?.close(); void handle.close() }
+  let closed = false
+  const close = () => { if (closed) return; closed = true; runtime.close(); void browser?.close(); void handle.close() }
   process.once('SIGINT', close); process.once('SIGTERM', close); process.stdin.once('end', close)
 }

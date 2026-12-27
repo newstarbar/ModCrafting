@@ -22,10 +22,14 @@ export function registerPackTools(ctx: ToolContext): void {
 
   registerTool('modpack_workspace', {
     ...metaFor('modpack_workspace'),
-    description: 'Author modpacks (`create`, `load`, `save`, `add_entries`, `add_candidate`, `remove_entries`, `set_enabled`, `write_lock`, `solve`, `export`), search Modrinth/CurseForge (`discover` — use English capability terms), or manage shared QoL baselines (`baseline_read`, `baseline_write`, `baseline_resolve`).',
+    description:
+      'Author and manage Minecraft modpacks. Modes: ' +
+      '`workspace` (`request.action`: `create`, `load`, `save`, `add_entries`, `add_candidate`, `remove_entries`, `set_enabled`, `write_lock`, `solve`, `export`), ' +
+      '`discover` (search Modrinth/CurseForge — pass top-level `targetId` and English capability terms in `request`), ' +
+      '`baseline` (manage shared QoL mod baselines — `request.action`: `read`, `write`, `resolve`).',
     inputSchema: z.object({
-      mode: z.enum(['workspace', 'discover', 'baseline']).default('workspace'),
-      request: z.record(z.string(), z.unknown())
+      mode: z.enum(['workspace', 'discover', 'baseline']).default('workspace').describe('Operation domain: `workspace` (pack.json/lock/export), `discover` (mod search), or `baseline` (shared QoL baseline)'),
+      request: z.record(z.string(), z.unknown()).describe('Mode-specific payload object (validated by packActionRequestSchema, packDiscoverRequestSchema, or packBaselineRequestSchema; e.g. { action: "load", packPath } or { targetId: "fabric@1.21.4", query: "minimap" })')
     })
   }, async ({ mode, request }) => {
     try {
@@ -45,7 +49,7 @@ export function registerPackTools(ctx: ToolContext): void {
 
   registerTool('modpack_quest', {
     ...metaFor('modpack_quest'),
-    description: 'List, read, preview, and atomically save FTB Quests chapters and localized SNBT text under config/ftbquests/quests.',
+    description: 'List, read, preview, and atomically save FTB Quests chapters and localized SNBT text under config/ftbquests/quests (revision-checked; always pass `expectedRevision` from `read` on `save`).',
     inputSchema: questRequestSchema
   }, async (request) => {
     try { return result(questWorkspace(request.workspacePath, request)) }
@@ -54,10 +58,10 @@ export function registerPackTools(ctx: ToolContext): void {
 
   registerTool('modpack_transform', {
     ...metaFor('modpack_transform'),
-    description: 'Scaffold a Fabric bridge mod (`mode="bridge"`) or apply/rollback/audit licence-gated L1–L4 modpack entry transforms (`mode="transform"`).',
+    description: 'Scaffold a Fabric bridge mod (`mode="bridge"`) or preview/apply/rollback/audit licence-gated L1–L4 modpack entry transforms (`mode="transform"`, `request.action`: `preview`, `apply`, `rollback`, `audit`).',
     inputSchema: z.object({
-      mode: z.enum(['bridge', 'transform']),
-      request: z.record(z.string(), z.unknown())
+      mode: z.enum(['bridge', 'transform']).describe('`bridge` to scaffold a Fabric bridge member mod; `transform` for L1–L4 licence-gated modpack transforms'),
+      request: z.record(z.string(), z.unknown()).describe('Mode-specific payload object (bridgeScaffoldRequestSchema for `bridge`, transformActionRequestSchema for `transform`)')
     })
   }, async ({ mode, request }) => {
     try {
@@ -73,7 +77,10 @@ export function registerBuildTools(ctx: ToolContext): void {
 
   registerTool('mc_build_workspace', {
     ...metaFor('mc_build_workspace'),
-    description: 'Author Minecraft structures offline using BuildSpec: `generate` architectural presets (cottage/lodge/pagoda/bridge/manor/terrain/tower/cone/wall/arch/roof with 7 material styles, roof ridge/eave/gable bands and aligned windows), `template` (returns the massing-to-detail guide and licence-checked references), `validate` (schema + design lint), `preview` PNG (iso/top/front/side/sheet), `compile`, `save` (.modcrafting/builds/<id>/structure.nbt + reveal.json), or `preview_structure`.',
+    description:
+      'Author Minecraft structures offline using BuildSpec (never hard-code structures with /setblock or /fill): ' +
+      '`template` (design guide + licence-checked references), `generate` (architectural presets: cottage/lodge/pagoda/bridge/manor/terrain/tower/cone/wall/arch/roof with 7 material styles), ' +
+      '`validate` (schema + architectural quality lint), `preview` PNG (iso/top/front/side/sheet), `compile`, `save` (.modcrafting/builds/<id>/structure.nbt + reveal.json), or `preview_structure`.',
     inputSchema: buildRequestSchema
   }, async (request) => {
     try {
@@ -87,24 +94,30 @@ export function registerBuildTools(ctx: ToolContext): void {
 
   registerTool('mc_build_studio', {
     ...metaFor('mc_build_studio'),
-    description: 'Open an existing structure (`structurePath`) or blank plot (`size: { x, y, z }`, object not array) in the in-game void studio, `commit` edits back to structure.nbt, `apply` with optional `reveal: true` progressive placement, `undo`, `exit`, or `clear`.',
+    description:
+      'Operate the in-game void Build Studio (requires a live Fabric 1.21.4 client with builder-mod). ' +
+      'Actions: `status`, `open` (pass `structurePath` OR blank plot `size: { x, y, z }` object — never an array), `commit` (save studio edits back to structure.nbt), `apply` (place into target world at x/y/z with optional `reveal: true` progressive animation), `undo`, `exit`, `clear`.',
     inputSchema: z.object({
-      action: z.enum(['status', 'open', 'commit', 'apply', 'undo', 'exit', 'clear']),
-      sessionId: z.string().uuid(),
-      instanceId: z.string().optional(),
-      projectPath: z.string().optional(),
-      buildId: z.string().regex(/^[a-z0-9_]{1,64}$/).optional(),
-      structurePath: z.string().min(1).optional(),
-      size: z.object({ x: z.number().int().min(1).max(192), y: z.number().int().min(1).max(192), z: z.number().int().min(1).max(192) }).optional(),
-      x: z.number().int().optional(),
-      y: z.number().int().optional(),
-      z: z.number().int().optional(),
-      force: z.boolean().default(false),
-      teleport: z.boolean().default(true),
-      reveal: z.boolean().default(false),
-      revealMs: z.number().int().min(50).max(600_000).optional(),
-      blocksPerTick: z.number().int().min(1).max(4096).optional(),
-      token: z.string().min(1).optional()
+      action: z.enum(['status', 'open', 'commit', 'apply', 'undo', 'exit', 'clear']).describe('In-game Build Studio operation'),
+      sessionId: z.string().uuid().describe('Active task session UUID owning the running Minecraft client'),
+      instanceId: z.string().optional().describe('Target Minecraft instance ID (defaults to session active instance)'),
+      projectPath: z.string().optional().describe('Optional mod project path to bind on this session'),
+      buildId: z.string().regex(/^[a-z0-9_]{1,64}$/).optional().describe('[open/commit/apply/clear] Build identifier (lowercase letters, digits, underscores)'),
+      structurePath: z.string().min(1).optional().describe('[open/apply] Absolute path to a compiled structure.nbt file (mutually exclusive with `size` on `open`)'),
+      size: z.object({
+        x: z.number().int().min(1).max(192).describe('Plot width along X (1–192)'),
+        y: z.number().int().min(1).max(192).describe('Plot height along Y (1–192)'),
+        z: z.number().int().min(1).max(192).describe('Plot depth along Z (1–192)')
+      }).optional().describe('[open] Blank studio plot dimensions as `{ x, y, z }` object (for manual player building only)'),
+      x: z.number().int().optional().describe('[apply] Target world X coordinate'),
+      y: z.number().int().optional().describe('[apply] Target world Y coordinate'),
+      z: z.number().int().optional().describe('[apply] Target world Z coordinate'),
+      force: z.boolean().default(false).describe('[open/apply/clear] Overwrite occupied target blocks after explicit confirmation'),
+      teleport: z.boolean().default(true).describe('[apply] Teleport player to view the applied structure'),
+      reveal: z.boolean().default(false).describe('[apply] Place structure progressively tick-by-tick instead of instantaneously'),
+      revealMs: z.number().int().min(50).max(600_000).optional().describe('[apply, reveal=true] Total progressive reveal duration in milliseconds'),
+      blocksPerTick: z.number().int().min(1).max(4096).optional().describe('[apply, reveal=true] Explicit blocks placed per tick (overrides `revealMs`)'),
+      token: z.string().min(1).optional().describe('[undo] Undo token returned by `apply` (defaults to most recent apply)')
     })
   }, async (request) => {
     try {

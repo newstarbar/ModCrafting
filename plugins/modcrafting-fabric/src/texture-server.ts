@@ -21,7 +21,7 @@ function defaultDataRoot(): string {
   return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'modcrafting', 'texture-plugin')
 }
 
-const configuredData = process.env.MODCRAFTING_TEXTURE_DATA ?? process.env.MODCRAFTING_DATA ?? process.env.PLUGIN_DATA ?? process.env.CODEX_PLUGIN_DATA
+const configuredData = process.env.MODCRAFTING_TEXTURE_DATA ?? process.env.MODCRAFTING_DATA ?? process.env.QODER_PLUGIN_DATA ?? process.env.PLUGIN_DATA ?? process.env.CODEX_PLUGIN_DATA
 if (configuredData !== undefined && (!configuredData.trim() || !path.isAbsolute(configuredData))) {
   throw new Error('INVALID_DATA_DIRECTORY: use an absolute writable MODCRAFTING_TEXTURE_DATA / PLUGIN_DATA directory')
 }
@@ -53,12 +53,23 @@ function imageResult(value: Record<string, unknown>, image?: string) {
 
 function failure(cause: unknown) {
   const code = typeof (cause as { code?: unknown } | null | undefined)?.code === 'string' ? String((cause as { code: string }).code) : 'OPERATION_FAILED'
-  return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, code, error: String(cause) }, null, 2) }], isError: true }
+  const message = cause instanceof Error ? cause.message : String(cause)
+  return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, code, error: message }, null, 2) }], isError: true }
 }
 
 let workbench: Promise<TextureWorkbenchHandle> | undefined
 function ensureWorkbench(): Promise<TextureWorkbenchHandle> {
-  workbench ??= startTextureWorkbench({ paths, version: __TEXTURE_VERSION__, assets: __TEXTURE_ASSETS__, preferredPorts: Array.from({ length: 10 }, (_, index) => 19520 + index) })
+  if (!workbench) {
+    workbench = startTextureWorkbench({
+      paths,
+      version: __TEXTURE_VERSION__,
+      assets: __TEXTURE_ASSETS__,
+      preferredPorts: Array.from({ length: 10 }, (_, index) => 19520 + index)
+    }).catch((cause) => {
+      workbench = undefined
+      throw cause
+    })
+  }
   return workbench
 }
 
@@ -69,8 +80,12 @@ async function closeWorkbench(): Promise<void> {
   try { await (await pending).close() } catch { /* already closed */ }
 }
 
+const TEXTURE_SERVER_INSTRUCTIONS =
+  'ModCrafting Texture Edition MCP Server: reads and writes ONLY PNG textures under assets/<modid>/textures/ via `mod_texture` and `texture_workbench`. ' +
+  'Always pass `expectedRevision` from `read` on `save` (or `null` for new files), and pass `candidateId` + `previewRevision` when committing a `synthesize`/`import`/`preview` candidate.'
+
 function buildServer(): McpServer {
-  const server = new McpServer({ name: 'modcrafting-texture', version: __TEXTURE_VERSION__ })
+  const server = new McpServer({ name: 'modcrafting-texture', version: __TEXTURE_VERSION__ }, { instructions: TEXTURE_SERVER_INSTRUCTIONS })
   const register = server.registerTool.bind(server) as unknown as (name: string, meta: unknown, handler: (request: any) => Promise<any>) => unknown
 
   register('mod_texture', {
@@ -116,7 +131,8 @@ function buildServer(): McpServer {
 }
 
 const handle = serveStdio(() => buildServer())
-const close = () => { void closeWorkbench(); void handle.close() }
+let closed = false
+const close = () => { if (closed) return; closed = true; void closeWorkbench(); void handle.close() }
 process.once('SIGINT', close)
 process.once('SIGTERM', close)
 process.stdin.once('end', close)

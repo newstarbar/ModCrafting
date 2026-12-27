@@ -32,6 +32,7 @@ export function connectWidget(render: (payload: Payload) => void) {
     if (payload) render(payload)
   }
   window.addEventListener('message', (event: MessageEvent) => {
+    if (window.parent && window.parent !== window && event.source !== window.parent) return
     const data = event.data
     if (!isObject(data)) return
     if (data.id === 'modcrafting-init' && !initializedAcked) {

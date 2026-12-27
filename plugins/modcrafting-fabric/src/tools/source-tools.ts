@@ -15,13 +15,8 @@ import {
   type SourceReadResult,
   type SourceSpotRef
 } from '../../../../packages/modcrafting-core/src/index.ts'
-import { error, metaFor, result } from '../output.ts'
-import type { ToolContext } from './core-tools.ts'
-
-function failure(cause: unknown) {
-  const code = cause instanceof CoreError ? cause.code : typeof (cause as { code?: unknown } | null | undefined)?.code === 'string' ? String((cause as { code: string }).code) : 'OPERATION_FAILED'
-  return error(String(cause instanceof Error ? cause.message : cause), { code })
-}
+import { metaFor, result } from '../output.ts'
+import { failure, type ToolContext } from './core-tools.ts'
 
 async function cacheRootFor(ctx: ToolContext, root: string): Promise<string | undefined> {
   try { return (await ctx.runtime.environmentStatus(root)).storage?.gradleUserHome } catch { return undefined }
@@ -110,35 +105,39 @@ async function changeTargetFor(ctx: ToolContext, request: {
 }
 
 const selectorFields = {
-  journeyId: z.string().min(1).max(80).optional(),
-  stationId: z.string().min(1).max(80).optional(),
-  className: z.string().min(1).max(300).optional(),
-  member: z.string().min(1).max(160).optional(),
-  memberKind: z.enum(['method', 'constructor']).optional(),
-  occurrence: z.number().int().min(1).max(50).optional(),
-  path: z.string().min(1).max(400).optional(),
-  lineStart: z.number().int().min(1).optional(),
-  lineEnd: z.number().int().min(1).optional()
+  journeyId: z.string().min(1).max(80).optional().describe('[read/change] Curated source journey ID from `status` or `search`'),
+  stationId: z.string().min(1).max(80).optional().describe('[read/change] Station ID within `journeyId`'),
+  className: z.string().min(1).max(300).optional().describe('[read/change] Vanilla/Fabric class name (simple or fully-qualified)'),
+  member: z.string().min(1).max(160).optional().describe('[read/change] Specific method or constructor name inside `className`'),
+  memberKind: z.enum(['method', 'constructor']).optional().describe('[read/change] Disambiguate method vs constructor when `member` is specified'),
+  occurrence: z.number().int().min(1).max(50).optional().describe('[read/change] 1-based overload index when `member` has multiple overloads'),
+  path: z.string().min(1).max(400).optional().describe('[read/change] Project-relative Java file path (e.g. "src/main/java/...")'),
+  lineStart: z.number().int().min(1).optional().describe('[read/change] 1-based start line for mod Java file snippet'),
+  lineEnd: z.number().int().min(1).optional().describe('[read/change] 1-based end line for mod Java file snippet')
 }
 
 export function registerSourceTools(ctx: ToolContext): void {
   ctx.registerTool('mod_source', {
     ...metaFor('mod_source'),
-    description: 'Read Minecraft/Fabric source in plain language and show the user exactly what you are looking at. Use `read` instead of unzipping/grepping source jars: it returns the real code AND updates the workbench "源码之旅" page with the precise class/method/lines and reason. Before changing behaviour, call `change` with a plain-language title, current behaviour and desired behaviour, then update that card as you edit/verify. `read` and `change` take the task sessionId so the right session sees them. `status` shows source readiness and curated journeys; `search` searches journeys and available classes; `prepare` explicitly runs the local Fabric genSources task (slow, downloads/decompiles) when sources are missing.',
+    description:
+      'Read Minecraft/Fabric/mod Java source in plain language and stream live reading/change cards to the workbench "源码之旅" panel. ' +
+      'Actions: `status` (source readiness + curated journeys), `search` (search journeys & classes), `read` (read vanilla/station/mod source — prefer over unzipping `-sources.jar`), ' +
+      '`change` (declare/update a plain-language behaviour change card before editing), `prepare` (explicitly run Fabric `genSources` after informing user of first-time download/decompile time). ' +
+      'Always pass `sessionId` on `read`, `change`, and `prepare` so the right workbench session tracks your activity.',
     inputSchema: z.object({
-      action: z.enum(['status', 'search', 'read', 'change', 'prepare']).default('status'),
-      sessionId: z.string().uuid().optional(),
-      projectPath: z.string().min(1).optional(),
-      query: z.string().min(1).max(160).optional(),
+      action: z.enum(['status', 'search', 'read', 'change', 'prepare']).default('status').describe('Source journey action to perform'),
+      sessionId: z.string().uuid().optional().describe('Active task session UUID (required for `change` and `prepare`; strongly recommended for `read`)'),
+      projectPath: z.string().min(1).optional().describe('Absolute path to the mod project root (falls back to session projectPath when omitted)'),
+      query: z.string().min(1).max(160).optional().describe('[search] Plain-language concept or class name to search'),
       ...selectorFields,
-      reason: z.string().max(400).optional(),
-      changeId: z.string().min(1).max(80).optional(),
-      title: z.string().min(1).max(160).optional(),
-      current: z.string().min(1).max(600).optional(),
-      desired: z.string().min(1).max(600).optional(),
-      modFiles: z.array(z.string().min(1).max(300)).max(20).optional(),
-      status: z.enum(['planned', 'editing', 'verifying', 'done', 'blocked']).optional(),
-      verificationJobId: z.string().min(1).max(120).nullable().optional()
+      reason: z.string().max(400).optional().describe('[read] Short plain-language explanation shown to the user explaining why you are reading this code'),
+      changeId: z.string().min(1).max(80).optional().describe('[change] Existing change card ID to update; omit to create a new change card'),
+      title: z.string().min(1).max(160).optional().describe('[change] Short user-facing title of the behaviour change'),
+      current: z.string().min(1).max(600).optional().describe('[change] Plain-language summary of current behaviour'),
+      desired: z.string().min(1).max(600).optional().describe('[change] Plain-language summary of desired behaviour'),
+      modFiles: z.array(z.string().min(1).max(300)).max(20).optional().describe('[change] Mod source files touched by this change'),
+      status: z.enum(['planned', 'editing', 'verifying', 'done', 'blocked']).optional().describe('[change] Current lifecycle status of the change card'),
+      verificationJobId: z.string().min(1).max(120).nullable().optional().describe('[change] Real build or test jobId from this session verifying the change')
     })
   }, async (request) => {
     try {

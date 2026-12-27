@@ -219,6 +219,7 @@ export class PluginUpdateService implements PluginUpdateController {
   private checking = false
   private checkPromise: Promise<PluginUpdateStatus> | undefined
   private autoTimer: ReturnType<typeof setTimeout> | undefined
+  private activeChild: ReturnType<typeof spawn> | undefined
   private lockHeld = false
   private disposed = false
 
@@ -350,7 +351,10 @@ export class PluginUpdateService implements PluginUpdateController {
   private hostsAtVersion(target: string): boolean {
     const hosts = this.readInstallerHosts()
     if (!hosts.length) return false
-    return hosts.every((host) => Boolean(host.version) && !isNewerPluginVersion(host.version!, target))
+    return hosts.every((host) => {
+      const parsed = pluginVersionFromTag(host.version)
+      return Boolean(parsed) && !isNewerPluginVersion(parsed!, target)
+    })
   }
 
   private currentPending(latest: string | undefined): PluginPendingRestart | undefined {
@@ -557,6 +561,10 @@ export class PluginUpdateService implements PluginUpdateController {
     } catch (error) {
       throw new CoreError(PLUGIN_UPDATE_ERRORS.failed, `无法创建安装器目录：${errorMessage(error)}`)
     }
+    const ownerAlive = (pid: unknown): boolean => {
+      if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return false
+      try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' }
+    }
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const fd = openSync(this.lockFile, 'wx')
@@ -573,7 +581,11 @@ export class PluginUpdateService implements PluginUpdateController {
         }
         let stale = false
         try {
-          stale = this.now() - statSync(this.lockFile).mtimeMs > LOCK_STALE_MS
+          const st = statSync(this.lockFile)
+          const age = this.now() - st.mtimeMs
+          const record = readJson(this.lockFile) as { pid?: unknown } | undefined
+          if (age > LOCK_STALE_MS) stale = true
+          else if (age > 60_000 && record && typeof record.pid === 'number' && !ownerAlive(record.pid)) stale = true
         } catch {
           stale = true
         }
@@ -595,6 +607,7 @@ export class PluginUpdateService implements PluginUpdateController {
   private async runInstaller(targetVersion: string) {
     let failure: string | undefined
     let success: Record<string, unknown> | undefined
+    let overflowed = false
     try {
       const childEnv: NodeJS.ProcessEnv = { ...this.env, NO_COLOR: '1', MODCRAFTING_HOME: this.installerHome }
       delete childEnv.FORCE_COLOR
@@ -612,9 +625,11 @@ export class PluginUpdateService implements PluginUpdateController {
           windowsHide: true,
           shell: false
         })
+        this.activeChild = child
         const finish = (value: { code: number | null; signal: string | null; timedOut: boolean; spawnError?: Error }) => {
           if (settled) return
           settled = true
+          if (this.activeChild === child) this.activeChild = undefined
           clearTimeout(timer)
           resolve({ ...value, stdout, stderr })
         }
@@ -623,26 +638,33 @@ export class PluginUpdateService implements PluginUpdateController {
           try { child.kill() } catch { /* already gone */ }
         }, this.installTimeoutMs)
         timer.unref?.()
-        const append = (current: string, chunk: Buffer | string, isError: boolean) => {
+        const append = (current: string, chunk: Buffer | string) => {
           const next = current + chunk.toString()
           if (next.length > OUTPUT_LIMIT) {
+            overflowed = true
             if (!timedOut) {
               try { child.kill() } catch { /* already gone */ }
             }
-            if (isError) failure = failure ?? '安装器输出过长，已中止更新。'
             return next.slice(0, OUTPUT_LIMIT)
           }
           return next
         }
-        child.stdout?.on('data', (chunk: Buffer | string) => { stdout = append(stdout, chunk, false) })
-        child.stderr?.on('data', (chunk: Buffer | string) => { stderr = append(stderr, chunk, true) })
+        child.stdout?.on('data', (chunk: Buffer | string) => { stdout = append(stdout, chunk) })
+        child.stderr?.on('data', (chunk: Buffer | string) => { stderr = append(stderr, chunk) })
         child.on('error', (error) => finish({ code: null, signal: null, timedOut, spawnError: error }))
         child.on('close', (code, signal) => finish({ code, signal, timedOut }))
       })
+      if (this.disposed) {
+        this.installing = undefined
+        this.releaseLock()
+        return
+      }
       if (result.spawnError) {
         failure = `无法启动安装器：${result.spawnError.message}`
       } else if (result.timedOut) {
         failure = '更新超时，安装器已中止；已安装的旧版本仍然可用。'
+      } else if (overflowed) {
+        failure = '安装器输出过长，已中止更新。'
       } else if (result.code !== 0) {
         const parsed = parseCliJson(result.stderr) ?? parseCliJson(result.stdout)
         const message = typeof parsed?.message === 'string' ? parsed.message : ''
@@ -658,6 +680,10 @@ export class PluginUpdateService implements PluginUpdateController {
     }
 
     this.installing = undefined
+    if (this.disposed) {
+      this.releaseLock()
+      return
+    }
     if (failure) {
       this.error = {
         code: PLUGIN_UPDATE_ERRORS.failed,
@@ -699,6 +725,11 @@ export class PluginUpdateService implements PluginUpdateController {
       clearTimeout(this.autoTimer)
       this.autoTimer = undefined
     }
+    if (this.activeChild) {
+      try { this.activeChild.kill() } catch { /* already exited */ }
+      this.activeChild = undefined
+    }
+    this.releaseLock()
   }
 }
 

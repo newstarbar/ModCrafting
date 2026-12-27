@@ -16,24 +16,24 @@ const AGENT_WRITES: Record<string, readonly string[] | true> = {
   mod_plan: ['write', 'set_status', 'toggle_milestone', 'add_milestone', 'add_comment', 'resolve_comment'],
   mod_environment: ['toolchain_write', 'toolchain_clear', 'storage_write', 'storage_migrate', 'storage_clean', 'prepare_assets'],
   mod_project: ['scaffold'],
-  mod_validate: true,
+  mod_source: ['change', 'prepare'],
   mod_build: ['start', 'stop'],
-  mod_texture: ['save', 'import'],
+  mod_texture: ['save', 'import', 'synthesize'],
   mod_model: ['save_model'],
   mod_data: ['recipe_save', 'recipe_migrate', 'lang_save'],
   mc_client: ['run', 'stop', 'profile_write', 'reload_assets', 'hotswap'],
   mc_control: ['takeover_take', 'takeover_release', 'command', 'input'],
   mc_test: ['start', 'batch'],
-  modpack_workspace: ['create', 'save', 'add_entries', 'add_candidate', 'remove_entries', 'set_enabled', 'write_lock', 'solve', 'export', 'baseline_write'],
+  mod_enhance: ['save', 'stage', 'feedback'],
+  modpack_workspace: ['create', 'save', 'add_entries', 'add_candidate', 'remove_entries', 'set_enabled', 'write_lock', 'solve', 'export', 'write'],
   modpack_quest: ['save'],
-  modpack_transform: ['bridge_scaffold', 'apply', 'rollback'],
+  modpack_transform: ['bridge', 'apply', 'rollback'],
   mc_build_workspace: ['generate', 'save'],
   mc_build_studio: ['open', 'commit', 'apply', 'undo', 'clear'],
   // Legacy tools
   modcrafting_session: ['create', 'update', 'end', 'ack_feedback'],
   modcrafting_test_profile: ['write'],
   fabric_project_scaffold: true,
-  fabric_validate: true,
   modcrafting_prepare_assets: true,
   modcrafting_toolchain: ['write', 'clear', 'storage-write', 'migrate', 'clean'],
   fabric_gui_workspace: ['save'],
@@ -62,7 +62,7 @@ const AGENT_LABELS: Record<string, string> = {
   mod_plan: 'Agent 更新了开发规划',
   mod_environment: 'Agent 更新了环境/工具链',
   mod_project: 'Agent 创建了 Code-First 模组工程',
-  mod_validate: 'Agent 执行了工程静态体检',
+  mod_source: 'Agent 更新了源码之旅/准备任务',
   mod_build: 'Agent 操作了工程构建',
   mod_texture: 'Agent 更新了原生贴图',
   mod_model: 'Agent 保存了 3D 模型',
@@ -70,6 +70,7 @@ const AGENT_LABELS: Record<string, string> = {
   mc_client: 'Agent 操作了 Minecraft 客户端',
   mc_control: 'Agent 控制了游戏状态',
   mc_test: 'Agent 启动了游戏测试',
+  mod_enhance: 'Agent 更新了模组增强方案',
   modpack_workspace: 'Agent 更新了整合包',
   modpack_quest: 'Agent 更新了任务书',
   modpack_transform: 'Agent 执行了桥接/改造',
@@ -78,7 +79,6 @@ const AGENT_LABELS: Record<string, string> = {
   modcrafting_session: 'Agent 更新了任务会话',
   modcrafting_test_profile: 'Agent 保存了游戏设置',
   fabric_project_scaffold: 'Agent 创建了模组工程脚手架',
-  fabric_validate: 'Agent 执行了工程体检',
   modcrafting_prepare_assets: 'Agent 准备了离线知识资产',
   modcrafting_toolchain: 'Agent 更新了工具链/缓存配置',
   fabric_gui_workspace: 'Agent 应用了界面变更',
@@ -109,6 +109,7 @@ function agentAction(request: unknown): string | undefined {
   if (typeof record.action === 'string') return record.action
   const nested = record.request
   if (nested && typeof nested === 'object' && typeof (nested as { action?: unknown }).action === 'string') return (nested as { action: string }).action
+  if (record.mode === 'bridge') return 'bridge'
   return undefined
 }
 

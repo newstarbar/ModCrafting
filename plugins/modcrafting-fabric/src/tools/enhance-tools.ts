@@ -10,6 +10,7 @@ import {
   createEnhanceModrinthClient,
   createEnhanceDownloader,
   FEEDBACK_OUTCOMES,
+  enhancementDocumentSchema,
   enhancementIdSchema,
   type EnhanceEnvironment
 } from '../../../../packages/modcrafting-core/src/index.ts'
@@ -18,20 +19,23 @@ import { metaFor, result } from '../output.ts'
 import { failure, type ToolContext } from './core-tools.ts'
 
 const enhanceRequestSchema = z.object({
-  action: z.enum(['read', 'save', 'check', 'stage', 'feedback']),
-  projectPath: z.string().min(1),
-  id: enhancementIdSchema,
-  expectedRevision: z.string().min(1).optional(),
-  document: z.unknown().optional(),
-  variantId: z.string().min(1).max(64).optional(),
-  outcome: z.enum(FEEDBACK_OUTCOMES).optional(),
-  note: z.string().min(1).max(4000).optional()
+  action: z.enum(['read', 'save', 'check', 'stage', 'feedback']).describe('Enhancement workflow action'),
+  projectPath: z.string().min(1).describe('Absolute path to the mod project root directory'),
+  id: enhancementIdSchema.describe('Enhancement stack ID (lowercase letters, digits, `_`, `-`; max 64 chars)'),
+  expectedRevision: z.string().min(1).optional().describe('[save] Last read revision hash, or `"none"` when creating a new enhancement record'),
+  document: enhancementDocumentSchema.optional().describe('[save] Complete schemaVersion=1 enhancement document (anchor, components, variants)'),
+  variantId: z.string().min(1).max(64).optional().describe('[check/stage/feedback] Target variant ID defined in the enhancement document'),
+  outcome: z.enum(FEEDBACK_OUTCOMES).optional().describe('[feedback] User playtest outcome (`improved`, `no_effect`, `worse`, `broken`, `note`)'),
+  note: z.string().min(1).max(4000).optional().describe('[feedback] Concrete observations from the user playtest')
 }).strict()
 
 export function registerEnhanceTools(ctx: ToolContext): void {
   ctx.registerTool('mod_enhance', {
     ...metaFor('mod_enhance'),
-    description: '围绕你做出来的模组记录增强变体（光影/资源包/其他模组/粘合与配置），做离线可证检查，并装配成本机测试包与试玩单。动作：`read`、`save`（整份文档，带 expectedRevision；首次写 "none"）、`check`、`stage`、`feedback`（记录用户试玩结果，不是自动验证）。它不启动游戏，不判断画面好坏，也不修改第三方文件。',
+    description:
+      '围绕你做出来的模组记录增强变体（光影/资源包/其他模组/粘合与配置），做离线可证检查，并装配成本机测试包与试玩单。' +
+      '动作：`read`、`save`（整份 `enhancementDocumentSchema` 文档，带 `expectedRevision`；首次写 `"none"`）、`check`、`stage`、`feedback`（记录用户试玩结果，不是自动验证）。' +
+      '它不启动游戏，不判断画面好坏，也不修改第三方文件；遇到 `ENHANCE_REVISION_CONFLICT` 先 `read` 获取最新 revision 再保存。',
     inputSchema: enhanceRequestSchema
   }, async (request) => {
     try {

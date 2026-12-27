@@ -128,31 +128,37 @@ export function registerLegacyTools(ctx: ToolContext): void {
   registerTool('minecraft_input', { ...metaFor('minecraft_input'), description: '[Legacy alias for mc_control input]', inputSchema: z.object({ sessionId: z.string().uuid(), action: z.enum(INPUT_ACTIONS), args: z.record(z.string(), z.unknown()).optional(), instanceId: z.string().optional() }).strict() }, async ({ sessionId, action, args, instanceId }) => { try { return result(await runtime.input(action, args, instanceId, sessionId)) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_reload_assets', { ...metaFor('minecraft_reload_assets'), description: '[Legacy alias for mc_client reload_assets]', inputSchema: z.object({ sessionId: z.string().uuid(), instanceId: z.string().optional() }).strict() }, async ({ sessionId, instanceId }) => { try { return result(await runtime.reloadAssets(instanceId, sessionId)) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_test_start', { ...metaFor('minecraft_test_start'), description: '[Legacy alias for mc_test start]', inputSchema: z.object({ sessionId: z.string().uuid(), spec: gameTestSpecSchema, instanceId: z.string().optional(), mode: z.enum(['auto', 'live', 'headless']).default('auto'), projectPath: z.string().min(1).optional(), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, spec, instanceId, mode, projectPath, waitMs }) => {
-    const headlessLane = mode === 'headless' || (mode === 'auto' && !runtime.hasLiveInstance(instanceId, sessionId))
-    const unsupported = unsupportedGameTestEvidence(spec, { allowServerTags: headlessLane })
-    if (unsupported.length) return error(`断言不可用：${unsupported.join('；')}`, { code: 'CAPABILITY_UNAVAILABLE', verdict: 'INCONCLUSIVE' })
-    if (spec.visualOnly) return error('visualOnly 需人工验收。', { code: 'MANUAL_ACCEPTANCE_REQUIRED', verdict: 'INCONCLUSIVE' })
     try {
-      if (mode !== 'headless') await runtime.assertNoManualTakeover(instanceId, sessionId)
+      const headlessLane = mode === 'headless' || (mode === 'auto' && !runtime.hasLiveInstance(instanceId, sessionId))
+      const unsupported = unsupportedGameTestEvidence(spec, { allowServerTags: true })
+      if (unsupported.length) return error(`断言不可用：${unsupported.join('；')}`, { code: 'CAPABILITY_UNAVAILABLE', verdict: 'INCONCLUSIVE' })
+      if (spec.visualOnly) return error('visualOnly 需人工验收。', { code: 'MANUAL_ACCEPTANCE_REQUIRED', verdict: 'INCONCLUSIVE' })
+      if (!headlessLane) await runtime.assertNoManualTakeover(instanceId, sessionId)
       const started = runtime.startTest(spec, instanceId, sessionId, { mode, projectPath })
       const budget = waitMs ?? (started.mode === 'headless' ? 120_000 : 10_000)
       if (!budget) return result(started)
       const job = await runtime.waitForJob(started.jobId, sessionId, budget)
       const settled = 'result' in job && job.result && typeof job.result === 'object' ? job.result as Record<string, unknown> : undefined
       return result({ ...started, job: compactJob(job), ...(settled ? { verdict: settled.verdict, code: settled.code, reportPath: settled.reportPath, mode: settled.mode ?? started.mode, acceptance: settled.acceptance } : {}) })
-    } catch (cause) { return error(String(cause), { code: cause instanceof CoreError ? cause.code : 'ENVIRONMENT_UNAVAILABLE', verdict: 'INCONCLUSIVE' }) }
+    } catch (cause) { return error(cause instanceof Error ? cause.message : String(cause), { code: cause instanceof CoreError ? cause.code : 'ENVIRONMENT_UNAVAILABLE', verdict: 'INCONCLUSIVE' }) }
   })
   registerTool('minecraft_test_status', { ...metaFor('minecraft_test_status'), description: '[Legacy alias for mc_test status]', inputSchema: z.object({ sessionId: z.string().uuid(), jobId: z.string().min(1), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, jobId, waitMs }) => { try { return result(compactJob(waitMs ? await runtime.waitForJob(jobId, sessionId, waitMs) : runtime.jobStatus(jobId, sessionId)) as Record<string, unknown>) } catch (cause) { return failure(cause) } })
   registerTool('minecraft_test_batch', { ...metaFor('minecraft_test_batch'), description: '[Legacy alias for mc_test batch]', inputSchema: z.object({ sessionId: z.string().uuid(), specs: z.array(gameTestSpecSchema).min(1).max(MAX_BATCH_TESTS), instanceId: z.string().optional(), mode: z.enum(['auto', 'live', 'headless']).default('auto'), projectPath: z.string().min(1).optional(), waitMs: z.number().int().min(0).max(120_000).optional() }) }, async ({ sessionId, specs, instanceId, mode, projectPath, waitMs }) => {
     try {
-      if (mode !== 'headless') await runtime.assertNoManualTakeover(instanceId, sessionId)
+      const headlessLane = mode === 'headless' || (mode === 'auto' && !runtime.hasLiveInstance(instanceId, sessionId))
+      for (const [index, spec] of specs.entries()) {
+        const unsupported = unsupportedGameTestEvidence(spec, { allowServerTags: true })
+        if (unsupported.length) return error(`第 ${index + 1} 个场景（${spec.id}）断言不可用：${unsupported.join('；')}`, { code: 'CAPABILITY_UNAVAILABLE', verdict: 'INCONCLUSIVE' })
+        if (spec.visualOnly) return error(`第 ${index + 1} 个场景（${spec.id}）为 visualOnly，请单独人工验收。`, { code: 'MANUAL_ACCEPTANCE_REQUIRED', verdict: 'INCONCLUSIVE' })
+      }
+      if (!headlessLane) await runtime.assertNoManualTakeover(instanceId, sessionId)
       const started = runtime.startTestBatch(specs, instanceId, sessionId, { mode, projectPath })
       const budget = waitMs ?? (started.mode === 'headless' ? 120_000 : 60_000)
       if (!budget) return result(started)
       const job = await runtime.waitForJob(String(started.jobId), sessionId, budget)
       const settled = 'result' in job && job.result && typeof job.result === 'object' ? job.result as Record<string, unknown> : undefined
       return result({ ...started, job: compactJob(job), ...(settled ? { verdict: settled.verdict, code: settled.code, passed: settled.passed, failed: settled.failed, inconclusive: settled.inconclusive, skipped: settled.skipped, results: settled.results, reportPath: settled.reportPath, mode: settled.mode ?? started.mode } : {}) })
-    } catch (cause) { return error(String(cause), { code: cause instanceof CoreError ? cause.code : 'ENVIRONMENT_UNAVAILABLE', verdict: 'INCONCLUSIVE' }) }
+    } catch (cause) { return error(cause instanceof Error ? cause.message : String(cause), { code: cause instanceof CoreError ? cause.code : 'ENVIRONMENT_UNAVAILABLE', verdict: 'INCONCLUSIVE' }) }
   })
   registerTool('minecraft_build_studio', { ...metaFor('minecraft_build_studio'), description: '[Legacy alias for mc_build_studio]', inputSchema: z.object({ action: z.enum(['status', 'open', 'commit', 'apply', 'undo', 'exit', 'clear']), sessionId: z.string().uuid(), instanceId: z.string().optional(), projectPath: z.string().optional(), buildId: z.string().regex(/^[a-z0-9_]{1,64}$/).optional(), structurePath: z.string().min(1).optional(), size: z.object({ x: z.number().int().min(1).max(192), y: z.number().int().min(1).max(192), z: z.number().int().min(1).max(192) }).optional(), x: z.number().int().optional(), y: z.number().int().optional(), z: z.number().int().optional(), force: z.boolean().default(false), teleport: z.boolean().default(true), reveal: z.boolean().default(false), revealMs: z.number().int().min(50).max(600_000).optional(), blocksPerTick: z.number().int().min(1).max(4096).optional(), token: z.string().min(1).optional() }) }, async (request) => {
     try {
