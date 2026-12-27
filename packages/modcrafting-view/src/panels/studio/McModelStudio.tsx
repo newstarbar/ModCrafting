@@ -4,6 +4,7 @@ import type { ResolvedMcModel } from '../../../../modcrafting-core/src/native-as
 import { action } from '../../client.ts'
 import { ModelEditor } from '../../ModelEditor.tsx'
 import { IconBox, IconCheck, IconCode, IconPlus, IconRefresh, IconSparkles } from '../../Icon.tsx'
+import { formatUiError, isAbortError } from '../../ui-utils.ts'
 
 interface ListedModels {
   models: Array<{ id: string; kind: 'block' | 'item'; name: string; relativePath: string; parent?: string }>
@@ -53,7 +54,7 @@ function createFaceMaterial(
 
 function disposeObjectTree(group: THREE.Object3D) {
   group.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
       obj.geometry.dispose()
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
       for (const m of mats) m.dispose()
@@ -81,6 +82,7 @@ function McThreeViewport({
   const orbit = useRef({ yaw: Math.PI / 4, pitch: 0.45, dist: 2.8, dragging: false, lastX: 0, lastY: 0 })
   const rootGroupRef = useRef<THREE.Group | null>(null)
   const texCacheRef = useRef<Map<string, THREE.Texture>>(new Map())
+  const [webglError, setWebglError] = useState('')
 
   useEffect(() => {
     if (preset === 'orbit') { orbit.current.yaw = Math.PI / 4; orbit.current.pitch = 0.45; orbit.current.dist = 2.8 }
@@ -88,17 +90,24 @@ function McThreeViewport({
     else if (preset === 'hand') { orbit.current.yaw = 0.9; orbit.current.pitch = 0.25; orbit.current.dist = 2.2 }
   }, [preset, presetTick])
 
-  // Single WebGLRenderer lifecycle + ResizeObserver (zero context churn / memory leaks).
+  // Single WebGLRenderer lifecycle + ResizeObserver + WebGL context-loss resilience.
   useEffect(() => {
     const container = hostRef.current
     if (!container) return
+    setWebglError('')
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true })
+    } catch {
+      setWebglError('当前浏览器环境暂不支持 WebGL 3D 渲染；你仍可查看与编辑下方的原生模型 JSON。')
+      return
+    }
     const width = container.clientWidth || 560
     const height = container.clientHeight || 400
     const scene = new THREE.Scene()
     scene.background = new THREE.Color(0x0f151e)
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100)
-    const renderer = new THREE.WebGLRenderer({ antialias: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setSize(width, height)
     container.innerHTML = ''
@@ -128,16 +137,19 @@ function McThreeViewport({
     })
     ro.observe(container)
 
+    let contextLost = false
     let rafId = 0
     const renderLoop = () => {
-      const o = orbit.current
-      camera.position.set(
-        Math.cos(o.pitch) * Math.sin(o.yaw) * o.dist,
-        Math.sin(o.pitch) * o.dist,
-        Math.cos(o.pitch) * Math.cos(o.yaw) * o.dist
-      )
-      camera.lookAt(0, 0, 0)
-      renderer.render(scene, camera)
+      if (!contextLost) {
+        const o = orbit.current
+        camera.position.set(
+          Math.cos(o.pitch) * Math.sin(o.yaw) * o.dist,
+          Math.sin(o.pitch) * o.dist,
+          Math.cos(o.pitch) * Math.cos(o.yaw) * o.dist
+        )
+        camera.lookAt(0, 0, 0)
+        renderer.render(scene, camera)
+      }
       rafId = requestAnimationFrame(renderLoop)
     }
     renderLoop()
@@ -152,10 +164,16 @@ function McThreeViewport({
     }
     const onUp = () => { orbit.current.dragging = false }
     const onWheel = (e: WheelEvent) => { e.preventDefault(); orbit.current.dist = Math.max(1.2, Math.min(8, orbit.current.dist + e.deltaY * 0.002)) }
+    const onContextLost = (e: Event) => { e.preventDefault(); contextLost = true; setWebglError('3D 视图 WebGL 上下文已暂停，等待浏览器恢复…') }
+    const onContextRestored = () => { contextLost = false; setWebglError('') }
     dom.addEventListener('pointerdown', onDown)
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    window.addEventListener('blur', onUp)
     dom.addEventListener('wheel', onWheel, { passive: false })
+    dom.addEventListener('webglcontextlost', onContextLost)
+    dom.addEventListener('webglcontextrestored', onContextRestored)
 
     return () => {
       cancelAnimationFrame(rafId)
@@ -163,25 +181,30 @@ function McThreeViewport({
       dom.removeEventListener('pointerdown', onDown)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('blur', onUp)
       dom.removeEventListener('wheel', onWheel)
+      dom.removeEventListener('webglcontextlost', onContextLost)
+      dom.removeEventListener('webglcontextrestored', onContextRestored)
       disposeObjectTree(rootGroup)
+      grid.geometry.dispose()
+      const gridMats = Array.isArray(grid.material) ? grid.material : [grid.material]
+      for (const m of gridMats) m.dispose()
       for (const tex of texCacheRef.current.values()) tex.dispose()
       texCacheRef.current.clear()
       renderer.dispose()
+      dom.remove()
       rootGroupRef.current = null
     }
   }, [])
 
-  // Rebuild meshes only when model / wireframe / rotation changes.
+  // Rebuild meshes only when model or wireframe changes (NOT on rotation changes).
   useEffect(() => {
     const rootGroup = rootGroupRef.current
     if (!rootGroup) return
     disposeObjectTree(rootGroup)
     for (const tex of texCacheRef.current.values()) tex.dispose()
     texCacheRef.current.clear()
-
-    rootGroup.rotation.y = THREE.MathUtils.degToRad(-rotYDeg)
-    rootGroup.rotation.x = THREE.MathUtils.degToRad(-rotXDeg)
 
     const elements = model?.elements?.length ? model.elements : []
     for (const el of elements) {
@@ -217,9 +240,22 @@ function McThreeViewport({
         rootGroup.add(mesh)
       }
     }
-  }, [model, wireframe, rotYDeg, rotXDeg])
+  }, [model, wireframe])
 
-  return <div ref={hostRef} className="mc-three-viewport" />
+  // Apply blockstate variant rotations without tearing down meshes or textures.
+  useEffect(() => {
+    const rootGroup = rootGroupRef.current
+    if (!rootGroup) return
+    rootGroup.rotation.y = THREE.MathUtils.degToRad(-rotYDeg)
+    rootGroup.rotation.x = THREE.MathUtils.degToRad(-rotXDeg)
+  }, [rotYDeg, rotXDeg, model])
+
+  return (
+    <div className="mc-three-viewport-wrap">
+      {webglError && <div className="callout warn" role="status">{webglError}</div>}
+      <div ref={hostRef} className="mc-three-viewport" aria-label="Minecraft 3D 模型预览视口" />
+    </div>
+  )
 }
 
 export function McModelStudio({
@@ -227,13 +263,15 @@ export function McModelStudio({
   modId,
   disabled,
   projectRevision,
-  initialAssetId
+  initialAssetId,
+  onDirtyChange
 }: {
   projectPath: string
   modId: string
   disabled: boolean
   projectRevision?: string
   initialAssetId?: string
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const [tab, setTab] = useState<'native' | 'voxel'>('native')
   const [listed, setListed] = useState<ListedModels>({ models: [], blockstates: [] })
@@ -254,6 +292,13 @@ export function McModelStudio({
   const [newName, setNewName] = useState('')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const listSeqRef = useRef(0)
+  const loadSeqRef = useRef(0)
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => { onDirtyChange?.(false) }
+  }, [dirty, onDirtyChange])
 
   useEffect(() => {
     if (!dirty) return
@@ -263,35 +308,46 @@ export function McModelStudio({
   }, [dirty])
 
   async function refreshModels(pick?: string) {
+    const seq = ++listSeqRef.current
     setError('')
     try {
       const res = await action<ListedModels>({ operation: 'native_models', projectPath })
+      if (seq !== listSeqRef.current) return
       setListed(res)
       if (dirty) return
       const wanted = pick || initialAssetId || selectedId
       const next = res.models.some((m) => m.id === wanted) ? wanted : res.models[0]?.id || ''
-      if (next) void loadModel(next, true)
-    } catch (e) { setError(String(e)) }
+      if (next) void loadModel(next, true, false)
+    } catch (e) {
+      if (seq === listSeqRef.current && !isAbortError(e)) setError(formatUiError(e))
+    }
   }
 
-  async function loadModel(modelId: string, skipConfirm = false) {
+  async function loadModel(modelId: string, skipConfirm = false, keepStatus = false) {
     if (!skipConfirm && dirty && !window.confirm('当前模型 JSON 有未保存修改，确定放弃并切换吗？')) return
-    setError(''); setStatus('')
+    const seq = ++loadSeqRef.current
+    setError('')
+    if (!keepStatus) setStatus('')
     try {
       const res = await action<ResolvedMcModel>({ operation: 'native_model_read', projectPath, modelId })
+      if (seq !== loadSeqRef.current) return
       setSelectedId(modelId); setSelectedBlockstate('')
       setResolved(res)
       setJsonText(JSON.stringify(res.raw, null, 2))
       setDirty(false)
       setRotX(0); setRotY(0); setActiveVariant(''); setVariants({})
-    } catch (e) { setError(String(e)) }
+    } catch (e) {
+      if (seq === loadSeqRef.current && !isAbortError(e)) setError(formatUiError(e))
+    }
   }
 
   async function loadBlockstate(name: string) {
     if (dirty && !window.confirm('当前模型 JSON 有未保存修改，确定切换吗？')) return
+    const seq = ++loadSeqRef.current
     setError(''); setStatus('')
     try {
       const res = await action<{ data: { variants?: Record<string, unknown> } }>({ operation: 'native_blockstate_read', projectPath, name })
+      if (seq !== loadSeqRef.current) return
       const map: Record<string, { model?: string; x?: number; y?: number }> = {}
       for (const [k, raw] of Object.entries(res.data.variants ?? {})) {
         const entry = (Array.isArray(raw) ? raw[0] : raw) as { model?: string; x?: number; y?: number }
@@ -305,39 +361,49 @@ export function McModelStudio({
         const v = map[firstKey]
         if (v.model) {
           const m = await action<ResolvedMcModel>({ operation: 'native_model_read', projectPath, modelId: v.model })
+          if (seq !== loadSeqRef.current) return
           setSelectedId(m.id); setResolved(m); setJsonText(JSON.stringify(m.raw, null, 2)); setDirty(false)
           setRotX(v.x ?? 0); setRotY(v.y ?? 0)
         }
       }
-    } catch (e) { setError(String(e)) }
+    } catch (e) {
+      if (seq === loadSeqRef.current && !isAbortError(e)) setError(formatUiError(e))
+    }
   }
 
   async function selectVariant(key: string) {
     setActiveVariant(key)
     const v = variants[key]
     if (!v?.model) return
+    const seq = ++loadSeqRef.current
     try {
       const m = await action<ResolvedMcModel>({ operation: 'native_model_read', projectPath, modelId: v.model })
+      if (seq !== loadSeqRef.current) return
       setSelectedId(m.id); setResolved(m); setJsonText(JSON.stringify(m.raw, null, 2)); setDirty(false)
       setRotX(v.x ?? 0); setRotY(v.y ?? 0)
-    } catch (e) { setError(String(e)) }
+    } catch (e) {
+      if (seq === loadSeqRef.current && !isAbortError(e)) setError(formatUiError(e))
+    }
   }
 
   async function saveModelJson() {
-    if (!resolved) return
+    if (!resolved || disabled) return
     setError(''); setStatus('保存中…')
     try {
       const parsed = JSON.parse(jsonText) as Record<string, unknown>
       await action({ operation: 'native_model_save', projectPath, modelId: resolved.id, json: parsed, expectedRevision: resolved.revision })
       setDirty(false)
       setStatus(`已保存 ${resolved.relativePath}`)
-      void loadModel(resolved.id, true)
-    } catch (e) { setError(String(e)); setStatus('') }
+      void loadModel(resolved.id, true, true)
+    } catch (e) {
+      if (!isAbortError(e)) setError(formatUiError(e))
+      setStatus('')
+    }
   }
 
   async function createStarterModel() {
     const clean = newName.trim().toLowerCase().replace(/[^a-z0-9_/-]/g, '')
-    if (!clean) return
+    if (!clean || disabled) return
     const id = `${modId}:${newKind}/${clean}`
     const starter = newKind === 'block'
       ? { parent: 'minecraft:block/cube_all', textures: { all: `${modId}:block/${clean}` } }
@@ -349,7 +415,10 @@ export function McModelStudio({
       setStatus(`已创建原生模型 ${id}`)
       setDirty(false)
       await refreshModels(id)
-    } catch (e) { setError(String(e)); setStatus('') }
+    } catch (e) {
+      if (!isAbortError(e)) setError(formatUiError(e))
+      setStatus('')
+    }
   }
 
   useEffect(() => { void refreshModels(initialAssetId) }, [projectPath, projectRevision, initialAssetId])
@@ -362,23 +431,23 @@ export function McModelStudio({
       </div>
 
       {tab === 'voxel' ? (
-        <ModelEditor projectPath={projectPath} modId={modId} revision={projectRevision} />
+        <ModelEditor projectPath={projectPath} modId={modId} revision={projectRevision} readOnly={disabled} />
       ) : (
         <div className="studio-split">
           <aside className="studio-list-pane">
             <div className="row between">
               <strong>模型 ({listed.models.length})</strong>
-              <button type="button" className="icon-btn" onClick={() => void refreshModels()} title="刷新"><IconRefresh size="sm" /></button>
+              <button type="button" className="icon-btn" aria-label="刷新模型列表" onClick={() => void refreshModels()} title="刷新"><IconRefresh size="sm" /></button>
             </div>
             {!disabled && (
               <details className="create-drawer">
                 <summary>+ 新建原生模型 JSON</summary>
                 <div className="create-form-stack">
                   <div className="row" style={{ gap: 6 }}>
-                    <select value={newKind} onChange={(e) => setNewKind(e.target.value as 'block' | 'item')} style={{ width: 88 }}>
+                    <select aria-label="模型类别" value={newKind} onChange={(e) => setNewKind(e.target.value as 'block' | 'item')} style={{ width: 88 }}>
                       <option value="block">block/</option><option value="item">item/</option>
                     </select>
-                    <input className="grow" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="模型名" style={{ margin: 0, minWidth: 0 }} />
+                    <input className="grow" aria-label="新模型名称" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="模型名" style={{ margin: 0, minWidth: 0 }} />
                   </div>
                   <button type="button" className="primary" disabled={!newName.trim()} onClick={() => void createStarterModel()}><IconPlus size="xs" />创建模型</button>
                 </div>
@@ -414,7 +483,7 @@ export function McModelStudio({
                 <button type="button" className={preset === 'hand' ? 'primary' : ''} onClick={() => { setPreset('hand'); setPresetTick((t) => t + 1) }}>手持视角</button>
                 <button type="button" className={wireframe ? 'primary' : ''} onClick={() => setWireframe((v) => !v)}>线框</button>
                 {Object.keys(variants).length > 0 && (
-                  <select value={activeVariant} onChange={(e) => void selectVariant(e.target.value)} style={{ width: 'auto', margin: 0 }}>
+                  <select aria-label="Blockstate 变体" value={activeVariant} onChange={(e) => void selectVariant(e.target.value)} style={{ width: 'auto', margin: 0 }}>
                     {Object.keys(variants).map((v) => <option key={v} value={v}>变体: {v}</option>)}
                   </select>
                 )}
@@ -422,8 +491,8 @@ export function McModelStudio({
               <button type="button" onClick={() => setShowJson((v) => !v)}><IconCode size="sm" />{showJson ? '隐藏 JSON' : '编辑 JSON'}{dirty ? ' •' : ''}</button>
             </div>
 
-            {error && <div className="callout bad">{error}</div>}
-            {status && <div className="callout ok">{status}</div>}
+            {error && <div className="callout bad" role="alert">{error}</div>}
+            {status && <div className="callout ok" role="status">{status}</div>}
 
             <McThreeViewport model={resolved} preset={preset} presetTick={presetTick} wireframe={wireframe} rotYDeg={rotY} rotXDeg={rotX} />
 
@@ -438,9 +507,17 @@ export function McModelStudio({
 
             {showJson && resolved && (
               <div className="studio-stack" style={{ marginTop: 6 }}>
-                <textarea className="code-editor" rows={12} value={jsonText} onChange={(e) => { setJsonText(e.target.value); setDirty(true) }} />
+                <textarea
+                  className="code-editor"
+                  aria-label="模型 JSON 源码"
+                  rows={12}
+                  value={jsonText}
+                  disabled={disabled}
+                  onChange={(e) => { setJsonText(e.target.value); setDirty(true) }}
+                  onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (dirty && !disabled) void saveModelJson() } }}
+                />
                 <div className="row">
-                  <button type="button" className="primary" disabled={disabled || !dirty} onClick={() => void saveModelJson()}><IconCheck size="sm" />{dirty ? '保存模型 JSON' : '已同步'}</button>
+                  <button type="button" className="primary" disabled={disabled || !dirty} onClick={() => void saveModelJson()}><IconCheck size="sm" />{dirty ? '保存模型 JSON (Ctrl/⌘+S)' : '已同步'}</button>
                 </div>
               </div>
             )}

@@ -4,6 +4,7 @@ import { gameTestTemplate, type GameAction, type GameAssertion, type GameFeature
 import { action } from '../../client.ts'
 import { witnessViewLabel, type WitnessCaptureView } from './captureView.ts'
 import { IconAlert, IconCamera, IconCheck, IconCode, IconFilm, IconFlask, IconPlay, IconPlus, IconRefresh, IconSend, IconTrash } from '../../Icon.tsx'
+import { formatUiError, isAbortError } from '../../ui-utils.ts'
 
 const PRESETS: ReadonlyArray<{ type: GameFeatureType; title: string; desc: string }> = [
   { type: 'new_item', title: '新物品验证', desc: '发放物品并断言背包数量' },
@@ -123,34 +124,45 @@ export function VisualTestsPanel({
   const [pinStatus, setPinStatus] = useState('')
 
   const parsed = useMemo(() => {
-    try { return { ok: true as const, value: JSON.parse(specText) as GameTestSpec } }
-    catch (e) { return { ok: false as const, error: String(e) } }
+    try {
+      const value = JSON.parse(specText)
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return { ok: false as const, error: '测试规格必须是 JSON 对象' }
+      }
+      return { ok: true as const, value: value as GameTestSpec }
+    } catch (e) {
+      return { ok: false as const, error: String(e) }
+    }
   }, [specText])
 
+  const specActions = parsed.ok && Array.isArray(parsed.value.actions) ? parsed.value.actions : []
+  const specAssertions = parsed.ok && Array.isArray(parsed.value.assertions) ? parsed.value.assertions : []
+
   function applyPreset(type: GameFeatureType) {
+    if (disabled) return
     setSelectedPreset(type)
     setSpecText(JSON.stringify(gameTestTemplate(type), null, 2))
   }
 
   function updateSpecField(mutator: (spec: GameTestSpec) => GameTestSpec) {
-    if (!parsed.ok) return
+    if (!parsed.ok || disabled) return
     setSpecText(JSON.stringify(mutator(structuredClone(parsed.value)), null, 2))
   }
 
   function addCommandAction() {
     const cmd = newCmd.trim().replace(/^\//, '')
     if (!cmd) return
-    updateSpecField((s) => ({ ...s, actions: [...s.actions, { type: 'command', command: cmd, label: `命令 /${cmd}` }] }))
+    updateSpecField((s) => ({ ...s, actions: [...(Array.isArray(s.actions) ? s.actions : []), { type: 'command', command: cmd, label: `命令 /${cmd}` }] }))
     setNewCmd('')
   }
 
   function addWaitAction() {
     const ms = Math.max(50, Math.min(10000, Number(newWaitMs) || 300))
-    updateSpecField((s) => ({ ...s, actions: [...s.actions, { type: 'wait', ms, label: `等待 ${ms}ms` }] }))
+    updateSpecField((s) => ({ ...s, actions: [...(Array.isArray(s.actions) ? s.actions : []), { type: 'wait', ms, label: `等待 ${ms}ms` }] }))
   }
 
   function removeAction(idx: number) {
-    updateSpecField((s) => ({ ...s, actions: s.actions.filter((_, i) => i !== idx) }))
+    updateSpecField((s) => ({ ...s, actions: (Array.isArray(s.actions) ? s.actions : []).filter((_, i) => i !== idx) }))
   }
 
   function addAssertion() {
@@ -161,12 +173,12 @@ export function VisualTestsPanel({
     else if (newAssertKind === 'entity_exists') next = { type: 'entity_exists', entityType: val.includes(':') ? val : `minecraft:${val}`, exists: true }
     else if (newAssertKind === 'hud_text') next = { type: 'hud_text', text: val, match: 'contains' }
     else next = { type: 'command_result', command: val.replace(/^\//, ''), minResult: 1 }
-    updateSpecField((s) => ({ ...s, assertions: [...s.assertions, next] }))
+    updateSpecField((s) => ({ ...s, assertions: [...(Array.isArray(s.assertions) ? s.assertions : []), next] }))
     setNewAssertValue('')
   }
 
   function removeAssertion(idx: number) {
-    updateSpecField((s) => ({ ...s, assertions: s.assertions.filter((_, i) => i !== idx) }))
+    updateSpecField((s) => ({ ...s, assertions: (Array.isArray(s.assertions) ? s.assertions : []).filter((_, i) => i !== idx) }))
   }
 
   async function runSequenceCapture() {
@@ -198,11 +210,11 @@ export function VisualTestsPanel({
                 ...(triggerCommands.length > 0 ? { triggerCommands } : {})
               }),
         hideObserverHud: cleanHud,
-        label: parsed.ok ? parsed.value.id.slice(0, 20) : 'capture'
+        label: parsed.ok && typeof parsed.value.id === 'string' ? parsed.value.id.slice(0, 20) : 'capture'
       })
       setSeqResult(res)
     } catch (e) {
-      setSeqResult({ ok: false, error: String(e) })
+      if (!isAbortError(e)) setSeqResult({ ok: false, error: formatUiError(e) })
     } finally {
       setSeqBusy(false)
     }
@@ -216,7 +228,7 @@ export function VisualTestsPanel({
       await action({ operation: 'feedback_add', kind: 'issue_pin', panel: 'tests', ...(targetPath ? { targetPath } : {}), summary, detail: '用户在测试工坊实机画面/帧序列中标记了视觉或玩法问题。' })
       setPinNote('')
       setPinStatus('已将视觉批注发送给 AI！')
-    } catch (e) { setPinStatus(String(e)) }
+    } catch (e) { if (!isAbortError(e)) setPinStatus(formatUiError(e)) }
   }
 
   const canRunNow = lane === 'headless' ? Boolean(projectPath) : lane === 'auto' ? Boolean(game?.canRunTests || projectPath) : Boolean(game?.canRunTests)
@@ -237,7 +249,7 @@ export function VisualTestsPanel({
 
         <div className="preset-grid">
           {PRESETS.map((preset) => (
-            <button key={preset.type} type="button" className={selectedPreset === preset.type ? 'preset-card active' : 'preset-card'} onClick={() => applyPreset(preset.type)}>
+            <button key={preset.type} type="button" disabled={disabled} className={selectedPreset === preset.type ? 'preset-card active' : 'preset-card'} onClick={() => applyPreset(preset.type)}>
               <strong>{preset.title}</strong>
               <small>{preset.desc}</small>
             </button>
@@ -249,74 +261,74 @@ export function VisualTestsPanel({
             <div className="spec-box">
               <label>
                 <span>场景 ID</span>
-                <input value={parsed.value.id} onChange={(e) => updateSpecField((s) => ({ ...s, id: e.target.value }))} />
+                <input value={parsed.value.id ?? ''} disabled={disabled} onChange={(e) => updateSpecField((s) => ({ ...s, id: e.target.value }))} />
               </label>
               <label>
                 <span>执行通道</span>
-                <select value={lane} onChange={(e) => setLane(e.target.value as 'auto' | 'live' | 'headless')}>
+                <select value={lane} disabled={disabled} onChange={(e) => setLane(e.target.value as 'auto' | 'live' | 'headless')}>
                   <option value="auto">自动选择（有客户端走 Live，否则无头）</option>
                   <option value="live">Live · 实机 Observer V2</option>
                   <option value="headless">Headless · 无头服务端 GameTest</option>
                 </select>
               </label>
               <label className="check" style={{ marginTop: 6 }}>
-                <input type="checkbox" checked={Boolean(parsed.value.visualOnly)} onChange={(e) => updateSpecField((s) => ({ ...s, visualOnly: e.target.checked }))} />
+                <input type="checkbox" checked={Boolean(parsed.value.visualOnly)} disabled={disabled} onChange={(e) => updateSpecField((s) => ({ ...s, visualOnly: e.target.checked }))} />
                 <span>纯视觉人工确认 (visualOnly)</span>
               </label>
             </div>
 
             <div className="spec-box">
-              <strong>动作序列 ({parsed.value.actions?.length ?? 0})</strong>
+              <strong>动作序列 ({specActions.length})</strong>
               <ul className="editable-spec-list">
-                {(parsed.value.actions ?? []).map((act: GameAction, i: number) => (
+                {specActions.map((act: GameAction, i: number) => (
                   <li key={i}>
                     <span><code>{act.type}</code> {'command' in act ? `/${act.command}` : 'ms' in act ? `${act.ms}ms` : act.action}</span>
-                    {parsed.value.actions.length > 1 && (
-                      <button type="button" className="icon-btn-tiny" onClick={() => removeAction(i)} title="删除动作"><IconTrash size="xs" /></button>
+                    {!disabled && specActions.length > 1 && (
+                      <button type="button" className="icon-btn-tiny" aria-label="删除动作" onClick={() => removeAction(i)} title="删除动作"><IconTrash size="xs" /></button>
                     )}
                   </li>
                 ))}
               </ul>
               <div className="row" style={{ gap: 4, marginTop: 8 }}>
-                <input value={newCmd} onChange={(e) => setNewCmd(e.target.value)} placeholder="命令（如 epicintro play first_join）" style={{ margin: 0, padding: '5px 7px', fontSize: 12 }} onKeyDown={(e) => { if (e.key === 'Enter') addCommandAction() }} />
-                <button type="button" className="icon-btn-tiny" disabled={!newCmd.trim()} onClick={addCommandAction} title="添加命令"><IconPlus size="xs" /></button>
+                <input aria-label="新增测试命令" value={newCmd} disabled={disabled} onChange={(e) => setNewCmd(e.target.value)} placeholder="命令（如 epicintro play first_join）" style={{ margin: 0, padding: '5px 7px', fontSize: 12 }} onKeyDown={(e) => { if (e.key === 'Enter') addCommandAction() }} />
+                <button type="button" className="icon-btn-tiny" aria-label="添加命令动作" disabled={disabled || !newCmd.trim()} onClick={addCommandAction} title="添加命令"><IconPlus size="xs" /></button>
               </div>
               <div className="row" style={{ gap: 4, marginTop: 6 }}>
-                <input type="number" min={50} max={10000} value={newWaitMs} onChange={(e) => setNewWaitMs(Number(e.target.value))} style={{ width: 90, margin: 0, padding: '5px 7px', fontSize: 12 }} />
-                <button type="button" onClick={addWaitAction} style={{ padding: '4px 8px', fontSize: 12 }}>+ 等待 ms</button>
+                <input type="number" aria-label="等待毫秒数" min={50} max={10000} value={newWaitMs} disabled={disabled} onChange={(e) => setNewWaitMs(Number(e.target.value))} style={{ width: 90, margin: 0, padding: '5px 7px', fontSize: 12 }} />
+                <button type="button" disabled={disabled} onClick={addWaitAction} style={{ padding: '4px 8px', fontSize: 12 }}>+ 等待 ms</button>
               </div>
             </div>
 
             <div className="spec-box">
-              <strong>确定性断言 ({parsed.value.assertions?.length ?? 0})</strong>
+              <strong>确定性断言 ({specAssertions.length})</strong>
               <ul className="editable-spec-list">
-                {(parsed.value.assertions ?? []).map((asrt: GameAssertion, i: number) => (
+                {specAssertions.map((asrt: GameAssertion, i: number) => (
                   <li key={i}>
                     <span><code>{asrt.type}</code> {'itemId' in asrt ? asrt.itemId : 'blockId' in asrt ? asrt.blockId : 'text' in asrt ? `"${asrt.text}"` : 'command' in asrt ? `/${asrt.command}` : 'pointer' in asrt ? asrt.pointer : 'entityType' in asrt ? (asrt.entityType || asrt.tag || '') : ''}</span>
-                    {parsed.value.assertions.length > 1 && (
-                      <button type="button" className="icon-btn-tiny" onClick={() => removeAssertion(i)} title="删除断言"><IconTrash size="xs" /></button>
+                    {!disabled && specAssertions.length > 1 && (
+                      <button type="button" className="icon-btn-tiny" aria-label="删除断言" onClick={() => removeAssertion(i)} title="删除断言"><IconTrash size="xs" /></button>
                     )}
                   </li>
                 ))}
               </ul>
               <div className="row" style={{ gap: 4, marginTop: 8 }}>
-                <select value={newAssertKind} onChange={(e) => setNewAssertKind(e.target.value as typeof newAssertKind)} style={{ width: 112, margin: 0, padding: '5px 6px', fontSize: 11 }}>
+                <select aria-label="断言类型" value={newAssertKind} disabled={disabled} onChange={(e) => setNewAssertKind(e.target.value as typeof newAssertKind)} style={{ width: 112, margin: 0, padding: '5px 6px', fontSize: 11 }}>
                   <option value="hud_text">HUD 文本</option>
                   <option value="inventory_contains">背包物品</option>
                   <option value="entity_exists">实体存在</option>
                   <option value="command_result">命令返回</option>
                 </select>
-                <input className="grow" value={newAssertValue} onChange={(e) => setNewAssertValue(e.target.value)} placeholder="目标 ID / 文本" style={{ margin: 0, padding: '5px 7px', fontSize: 12, minWidth: 0 }} onKeyDown={(e) => { if (e.key === 'Enter') addAssertion() }} />
-                <button type="button" className="icon-btn-tiny" disabled={!newAssertValue.trim()} onClick={addAssertion} title="添加断言"><IconPlus size="xs" /></button>
+                <input className="grow" aria-label="断言目标值" value={newAssertValue} disabled={disabled} onChange={(e) => setNewAssertValue(e.target.value)} placeholder="目标 ID / 文本" style={{ margin: 0, padding: '5px 7px', fontSize: 12, minWidth: 0 }} onKeyDown={(e) => { if (e.key === 'Enter') addAssertion() }} />
+                <button type="button" className="icon-btn-tiny" aria-label="添加断言" disabled={disabled || !newAssertValue.trim()} onClick={addAssertion} title="添加断言"><IconPlus size="xs" /></button>
               </div>
             </div>
           </div>
         ) : (
-          <div className="callout bad"><IconAlert size="sm" /><span>JSON 语法错误：{parsed.error}</span></div>
+          <div className="callout bad" role="alert"><IconAlert size="sm" /><span>JSON 语法错误：{parsed.error}</span></div>
         )}
 
         {showRawJson && (
-          <textarea className="code-editor" rows={13} value={specText} onChange={(e) => setSpecText(e.target.value)} />
+          <textarea className="code-editor" aria-label="GameTest 规格 JSON" rows={13} value={specText} disabled={disabled} onChange={(e) => setSpecText(e.target.value)} />
         )}
 
         <div className="row wrap" style={{ marginTop: 10 }}>
@@ -326,7 +338,7 @@ export function VisualTestsPanel({
           <button type="button" disabled={disabled || !game?.canRunTests} onClick={onSnapshot}><IconRefresh size="sm" />采集世界快照</button>
           <button type="button" disabled={disabled || !game?.canRunTests} onClick={() => onScreenshot(cleanHud)}><IconCamera size="sm" />截取干净画面</button>
           <label className="check" style={{ margin: '0 0 0 6px' }}>
-            <input type="checkbox" checked={cleanHud} onChange={(e) => setCleanHud(e.target.checked)} />
+            <input type="checkbox" checked={cleanHud} disabled={disabled} onChange={(e) => setCleanHud(e.target.checked)} />
             <span>截图隐藏 Observer AI 横幅</span>
           </label>
         </div>
@@ -491,21 +503,25 @@ export function VisualTestsPanel({
         </section>
       )}
 
-      {snapshot && (
-        <section className="studio-card">
-          <h3>最新 Observer V2 快照</h3>
-          <div className="kpi-grid">
-            <div className="kpi-tile"><span>世界</span><strong>{String(snapshot.data.worldName || '—')}</strong></div>
-            <div className="kpi-tile"><span>玩家生命</span><strong>{String((snapshot.data.player as Record<string, unknown> | undefined)?.health ?? '—')}</strong></div>
-            <div className="kpi-tile"><span>附近实体</span><strong>{Array.isArray(snapshot.data.entities) ? snapshot.data.entities.length : 0}</strong></div>
-            <div className="kpi-tile"><span>状态</span><strong>{snapshot.ok ? '已采集' : '失败'}</strong></div>
-          </div>
-          <details style={{ marginTop: 8 }}>
-            <summary>查看完整快照 JSON</summary>
-            <pre className="live-log">{JSON.stringify(snapshot, null, 2)}</pre>
-          </details>
-        </section>
-      )}
+      {snapshot && (() => {
+        const snapData = snapshot.data && typeof snapshot.data === 'object' ? snapshot.data as Record<string, unknown> : {}
+        const player = snapData.player && typeof snapData.player === 'object' ? snapData.player as Record<string, unknown> : undefined
+        return (
+          <section className="studio-card">
+            <h3>最新 Observer V2 快照</h3>
+            <div className="kpi-grid">
+              <div className="kpi-tile"><span>世界</span><strong>{String(snapData.worldName || '—')}</strong></div>
+              <div className="kpi-tile"><span>玩家生命</span><strong>{String(player?.health ?? '—')}</strong></div>
+              <div className="kpi-tile"><span>附近实体</span><strong>{Array.isArray(snapData.entities) ? snapData.entities.length : 0}</strong></div>
+              <div className="kpi-tile"><span>状态</span><strong>{snapshot.ok ? '已采集' : '失败'}</strong></div>
+            </div>
+            <details style={{ marginTop: 8 }}>
+              <summary>查看完整快照 JSON</summary>
+              <pre className="live-log">{JSON.stringify(snapshot, null, 2)}</pre>
+            </details>
+          </section>
+        )
+      })()}
     </div>
   )
 }

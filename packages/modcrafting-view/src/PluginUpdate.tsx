@@ -3,12 +3,12 @@ import { createPortal } from 'react-dom'
 import type { PluginUpdateStatus } from '../../modcrafting-core/src/plugin-update.ts'
 import { action, pluginUpdateStatus } from './client.ts'
 import { IconAlert, IconCheck, IconCopy, IconDownload, IconRefresh, IconX } from './Icon.tsx'
+import { formatUiError, safeLocalGet, safeLocalSet } from './ui-utils.ts'
 
 const DISMISS_KEY = 'modcrafting-update-dismissed'
 
 function friendlyError(cause: unknown): string {
-  const message = cause instanceof Error ? cause.message : String(cause)
-  return message.replace(/^(?:[A-Z][A-Z0-9_]*|CoreError):\s*/, '')
+  return formatUiError(cause)
 }
 
 function formatTime(iso?: string): string {
@@ -31,9 +31,7 @@ export function usePluginUpdate() {
   const [open, setOpen] = useState(false)
   const [pendingOp, setPendingOp] = useState<'' | 'check' | 'prefs' | 'install'>('')
   const [requestError, setRequestError] = useState('')
-  const [dismissed, setDismissed] = useState(() => {
-    try { return localStorage.getItem(DISMISS_KEY) ?? '' } catch { return '' }
-  })
+  const [dismissed, setDismissed] = useState(() => safeLocalGet(DISMISS_KEY))
 
   const refresh = useCallback(async () => {
     try {
@@ -111,7 +109,7 @@ export function usePluginUpdate() {
 
   const dismiss = useCallback((version: string) => {
     setDismissed(version)
-    try { localStorage.setItem(DISMISS_KEY, version) } catch { /* private mode */ }
+    safeLocalSet(DISMISS_KEY, version)
   }, [])
 
   return { status, open, setOpen, pendingOp, requestError, dismissed, applyStatus, refresh, checkNow, setAutoCheck, install, dismiss }
@@ -226,7 +224,22 @@ function PluginUpdateDialog({ update, runningJobs, readOnly, onClose }: { update
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); onClose() }
+      if (event.key === 'Escape') { event.preventDefault(); onClose(); return }
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        ))
+        if (focusable.length === 0) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => {
@@ -264,13 +277,13 @@ function PluginUpdateDialog({ update, runningJobs, readOnly, onClose }: { update
         aria-labelledby="plugin-update-title"
         className="plugin-update-dialog"
       >
-        <header className="plugin-update-head">
+        <div className="plugin-update-head">
           <div>
             <span className="eyebrow">MODCRAFTING PLUGIN</span>
             <h2 id="plugin-update-title">版本与更新</h2>
           </div>
           <button ref={closeRef} type="button" className="icon-btn" aria-label="关闭更新窗口" onClick={onClose}><IconX size="sm" /></button>
-        </header>
+        </div>
 
         {!status && <p className="plugin-update-muted">正在读取版本信息…</p>}
 
@@ -435,10 +448,10 @@ function PluginUpdateDialog({ update, runningJobs, readOnly, onClose }: { update
             )}
 
             {status && (
-              <footer className="plugin-update-foot">
+              <div className="plugin-update-foot">
                 <span>上次检查：{formatTime(status.checkedAt)}</span>
                 {!viewerMode && status.checkedAt && <span>启动时自动检查（结果缓存 6 小时），不会自动安装。</span>}
-              </footer>
+              </div>
             )}
           </>
         )}

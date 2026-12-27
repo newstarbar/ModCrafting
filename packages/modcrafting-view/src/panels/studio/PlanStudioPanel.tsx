@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PlanStatus, PlanWorkspaceState } from '../../../../modcrafting-core/src/plan-workspace.ts'
 import { action } from '../../client.ts'
 import { MarkdownView } from '../../components/MarkdownView.tsx'
 import { IconAlert, IconCheck, IconClipboard, IconCode, IconCopy, IconEdit, IconFileText, IconMessage, IconPlus, IconRefresh, IconSend, IconSparkles, IconTrash } from '../../Icon.tsx'
+import { formatUiError, isAbortError } from '../../ui-utils.ts'
 
 const STATUS_STEPS: ReadonlyArray<{ id: PlanStatus; label: string }> = [
   { id: 'draft', label: '草稿' },
@@ -108,12 +109,14 @@ export function PlanStudioPanel({
   workspacePath,
   disabled,
   planRevision,
-  onPlanSummaryChange
+  onPlanSummaryChange,
+  onDirtyChange
 }: {
   workspacePath: string
   disabled: boolean
   planRevision?: string
   onPlanSummaryChange?: (openComments: number) => void
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const [data, setData] = useState<PlanWorkspaceState>()
   const [subTab, setSubTab] = useState<'user' | 'agent' | 'milestones' | 'editor'>('user')
@@ -129,19 +132,29 @@ export function PlanStudioPanel({
   const [statusMsg, setStatusMsg] = useState('')
   const [error, setError] = useState('')
   const [copiedWakeup, setCopiedWakeup] = useState(false)
+  const refreshSeqRef = useRef(0)
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => { onDirtyChange?.(false) }
+  }, [dirty, onDirtyChange])
 
   async function refresh(keepEditorIfDirty = true) {
     if (!workspacePath.trim()) { setData(undefined); return }
+    const seq = ++refreshSeqRef.current
     setError('')
     try {
       const res = await action<PlanWorkspaceState>({ operation: 'plan_read', projectPath: workspacePath })
+      if (seq !== refreshSeqRef.current) return
       setData(res)
       onPlanSummaryChange?.(res.stats.openComments)
       if (!keepEditorIfDirty || !dirty) {
         setDraftText(editDoc === 'user' ? res.userPlan : res.agentPlan)
         setDirty(false)
       }
-    } catch (e) { setError(String(e)) }
+    } catch (e) {
+      if (seq === refreshSeqRef.current && !isAbortError(e)) setError(formatUiError(e))
+    }
   }
 
   useEffect(() => {
@@ -156,6 +169,7 @@ export function PlanStudioPanel({
   }, [dirty])
 
   function switchEditorDoc(doc: 'user' | 'agent') {
+    if (doc === editDoc) return
     if (dirty && !window.confirm('放弃当前未保存的规划文档修改？')) return
     setEditDoc(doc)
     setDraftText(doc === 'user' ? (data?.userPlan ?? '') : (data?.agentPlan ?? ''))
@@ -171,7 +185,7 @@ export function PlanStudioPanel({
       onPlanSummaryChange?.(res.stats.openComments)
       if (!dirty) setDraftText(editDoc === 'user' ? res.userPlan : res.agentPlan)
       setStatusMsg(successText)
-    } catch (e) { setError(String(e)) }
+    } catch (e) { if (!isAbortError(e)) setError(formatUiError(e)) }
     finally { setBusy('') }
   }
 
@@ -192,7 +206,7 @@ export function PlanStudioPanel({
       setDirty(false)
       onPlanSummaryChange?.(res.stats.openComments)
       setStatusMsg(`已保存 ${editDoc === 'user' ? '.modcrafting/plan.md' : '.modcrafting/plan.agent.md'} 并同步给 AI。`)
-    } catch (e) { setError(String(e)) }
+    } catch (e) { if (!isAbortError(e)) setError(formatUiError(e)) }
     finally { setBusy('') }
   }
 
@@ -208,7 +222,7 @@ export function PlanStudioPanel({
       setDirty(false)
       setSubTab('user')
       setStatusMsg(`已创建 ${tpl.label} 双文件规划模板（.modcrafting/plan.md & plan.agent.md）。`)
-    } catch (e) { setError(String(e)) }
+    } catch (e) { if (!isAbortError(e)) setError(formatUiError(e)) }
     finally { setBusy('') }
   }
 
@@ -279,6 +293,11 @@ export function PlanStudioPanel({
   const currentMarkdown = subTab === 'agent' ? (data?.agentPlan ?? '') : (data?.userPlan ?? '')
   const openComments = (data?.meta.comments ?? []).filter((c) => !c.resolvedAt)
 
+  function scrollToSection(sectionId: string) {
+    const el = document.getElementById(`plan-sec-${sectionId}`)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
   return (
     <div className="studio-stack">
       {/* Plan Lifecycle & Approval Header */}
@@ -346,8 +365,8 @@ export function PlanStudioPanel({
             <span>上次批准时间：{new Date(data.meta.approvedAt).toLocaleString()} {data.stats.approvedCurrent ? '（与当前 plan.md 一致）' : '（plan.md 在批准后有新变动，建议复核）'}</span>
           </div>
         )}
-        {error && <div className="callout bad"><IconAlert size="sm" /><span>{error}</span></div>}
-        {statusMsg && <div className="callout ok"><IconCheck size="sm" /><span>{statusMsg}</span></div>}
+        {error && <div className="callout bad" role="alert"><IconAlert size="sm" /><span>{error}</span></div>}
+        {statusMsg && <div className="callout ok" role="status"><IconCheck size="sm" /><span>{statusMsg}</span></div>}
       </section>
 
       {!hasAnyPlan ? (
@@ -375,7 +394,10 @@ export function PlanStudioPanel({
             <button type="button" className={subTab === 'milestones' ? 'active' : ''} onClick={() => setSubTab('milestones')}>
               <IconCheck size="sm" />里程碑看板 ({data?.stats.completedMilestones}/{data?.stats.totalMilestones})
             </button>
-            <button type="button" className={subTab === 'editor' ? 'active' : ''} onClick={() => { setSubTab('editor'); setDraftText(editDoc === 'user' ? (data?.userPlan ?? '') : (data?.agentPlan ?? '')) }}>
+            <button type="button" className={subTab === 'editor' ? 'active' : ''} onClick={() => {
+              setSubTab('editor')
+              if (!dirty) setDraftText(editDoc === 'user' ? (data?.userPlan ?? '') : (data?.agentPlan ?? ''))
+            }}>
               <IconEdit size="sm" />源码编辑与历史 {dirty ? '•' : ''}
             </button>
           </div>
@@ -388,12 +410,17 @@ export function PlanStudioPanel({
                 {currentSections.length === 0 ? (
                   <p className="muted" style={{ fontSize: 12 }}>未检测到标题章节。</p>
                 ) : (
-                  <nav className="plan-toc-list">
+                  <nav className="plan-toc-list" aria-label="规划章节目录">
                     {currentSections.map((sec) => (
-                      <a key={sec.id} href={`#plan-sec-${sec.id}`} className={`toc-l${sec.level}`}>
+                      <button
+                        key={sec.id}
+                        type="button"
+                        className={`toc-link toc-l${sec.level}`}
+                        onClick={() => scrollToSection(sec.id)}
+                      >
                         <span>{sec.title}</span>
                         {(commentCounts[sec.id] ?? 0) > 0 && <span className="nav-count">{commentCounts[sec.id]}</span>}
-                      </a>
+                      </button>
                     ))}
                   </nav>
                 )}
@@ -444,6 +471,7 @@ export function PlanStudioPanel({
                     <textarea
                       rows={3}
                       value={commentBody}
+                      aria-label="输入规划章节批注"
                       onChange={(e) => setCommentBody(e.target.value)}
                       placeholder="写下你的修改意见、视觉标准或新增需求…"
                     />
@@ -468,6 +496,7 @@ export function PlanStudioPanel({
                               <button
                                 type="button"
                                 className="icon-btn-tiny"
+                                aria-label={c.resolvedAt ? '重新打开批注' : '标记批注已解决'}
                                 title={c.resolvedAt ? '重新打开' : '标记已解决'}
                                 onClick={() => void mutateMeta(c.resolvedAt ? { reopenCommentId: c.id } : { resolveCommentId: c.id }, c.resolvedAt ? '已重新打开批注。' : '已标记批注为已解决。')}
                               >
@@ -475,7 +504,7 @@ export function PlanStudioPanel({
                               </button>
                             )}
                             {!disabled && (
-                              <button type="button" className="icon-btn-tiny" title="删除" onClick={() => void mutateMeta({ deleteCommentId: c.id }, '已删除批注。')}>
+                              <button type="button" className="icon-btn-tiny" aria-label="删除批注" title="删除" onClick={() => void mutateMeta({ deleteCommentId: c.id }, '已删除批注。')}>
                                 <IconTrash size="xs" />
                               </button>
                             )}
@@ -533,7 +562,7 @@ export function PlanStudioPanel({
                       </label>
                       {m.phase && <span className="pill">{m.phase}</span>}
                       {m.source === 'custom' && !disabled && (
-                        <button type="button" className="icon-btn-tiny" title="删除自定义条目" onClick={() => void mutateMeta({ removeMilestoneId: m.id }, '已移除自定义里程碑。')}>
+                        <button type="button" className="icon-btn-tiny" aria-label="删除自定义里程碑" title="删除自定义条目" onClick={() => void mutateMeta({ removeMilestoneId: m.id }, '已移除自定义里程碑。')}>
                           <IconTrash size="xs" />
                         </button>
                       )}
@@ -553,7 +582,7 @@ export function PlanStudioPanel({
                     <button type="button" className={editDoc === 'agent' ? 'primary' : ''} onClick={() => switchEditorDoc('agent')}>.modcrafting/plan.agent.md</button>
                   </div>
                   <button type="button" className="primary" disabled={disabled || !dirty || Boolean(busy)} onClick={() => void saveEditor()}>
-                    <IconCheck size="sm" />{dirty ? '保存规划文档' : '已同步'}
+                    <IconCheck size="sm" />{dirty ? '保存规划文档 (Ctrl/⌘+S)' : '已同步'}
                   </button>
                 </div>
                 <textarea

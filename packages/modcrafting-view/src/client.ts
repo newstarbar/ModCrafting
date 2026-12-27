@@ -4,6 +4,7 @@ import type { PluginUpdateStatus } from '../../modcrafting-core/src/plugin-updat
 import type { WorkspaceRevisions } from '../../modcrafting-core/src/revisions.ts'
 import type { QuestRequest } from '../../modcrafting-core/src/quest-workspace.ts'
 import type { QuestBookResponse } from './panels/quest/types.ts'
+import { safeReadStored, safeWriteStored } from './ui-utils.ts'
 
 const parameters = new URLSearchParams(location.hash.slice(1))
 export const initialProject = parameters.get('project') || ''
@@ -11,28 +12,46 @@ export const initialView = parameters.get('view') || ''
 const hasExplicitInitialView = Boolean(initialView)
 export { hasExplicitInitialView }
 
-function readStored(key: string): string {
-  return sessionStorage.getItem(key) || localStorage.getItem(key) || ''
-}
-function writeStored(key: string, value: string): void {
-  if (!value) return
-  sessionStorage.setItem(key, value)
-  try { localStorage.setItem(key, value) } catch { /* private mode */ }
+function safeReplaceUrlPath(): void {
+  try {
+    history.replaceState(null, '', location.pathname)
+  } catch {
+    /* sandboxed iframe or restricted history API */
+  }
 }
 
-let activeBackendId = parameters.get('backendId') || readStored('modcrafting-view-backend')
+async function parseJsonSafe(response: Response): Promise<Record<string, unknown>> {
+  const text = await response.text()
+  if (!text.trim()) {
+    return response.ok ? { ok: true } : { ok: false, code: `HTTP_${response.status}`, error: `服务端返回空响应（HTTP ${response.status}）` }
+  }
+  try {
+    const parsed = JSON.parse(text)
+    if (parsed && typeof parsed === 'object') return parsed as Record<string, unknown>
+    return { ok: response.ok, value: parsed }
+  } catch {
+    return {
+      ok: false,
+      code: response.ok ? 'INVALID_RESPONSE' : `HTTP_${response.status}`,
+      error: `服务端返回了非 JSON 内容（HTTP ${response.status}）`
+    }
+  }
+}
+
+let activeBackendId = parameters.get('backendId') || safeReadStored('modcrafting-view-backend')
 const fragmentToken = parameters.get('token')
 if (fragmentToken) {
-  writeStored('modcrafting-view-token', fragmentToken)
-  history.replaceState(null, '', location.pathname)
+  safeWriteStored('modcrafting-view-token', fragmentToken)
+  safeReplaceUrlPath()
 }
-if (activeBackendId) writeStored('modcrafting-view-backend', activeBackendId)
-let activeSessionId = parameters.get('sessionId') || readStored('modcrafting-view-session')
-if (activeSessionId) writeStored('modcrafting-view-session', activeSessionId)
-let activeToken = readStored('modcrafting-view-token')
+if (activeBackendId) safeWriteStored('modcrafting-view-backend', activeBackendId)
+let activeSessionId = parameters.get('sessionId') || safeReadStored('modcrafting-view-session')
+if (activeSessionId) safeWriteStored('modcrafting-view-session', activeSessionId)
+let activeToken = fragmentToken || safeReadStored('modcrafting-view-token')
 
 let generation = 0
 const inFlight = new Set<AbortController>()
+let bootstrapInFlight: Promise<BootstrapResult | undefined> | undefined
 export const currentSession = () => activeSessionId
 export const currentBackend = () => activeBackendId
 
@@ -54,10 +73,10 @@ export function subscribeHashChange(handler: (params: { view?: string; project?:
     const tok = p.get('token')
     const bid = p.get('backendId')
     const sid = p.get('sessionId')
-    if (tok) { activeToken = tok; writeStored('modcrafting-view-token', tok) }
-    if (bid) { activeBackendId = bid; writeStored('modcrafting-view-backend', bid) }
-    if (sid) { activeSessionId = sid; writeStored('modcrafting-view-session', sid) }
-    if (tok) history.replaceState(null, '', location.pathname)
+    if (tok) { activeToken = tok; safeWriteStored('modcrafting-view-token', tok) }
+    if (bid) { activeBackendId = bid; safeWriteStored('modcrafting-view-backend', bid) }
+    if (sid) { activeSessionId = sid; safeWriteStored('modcrafting-view-session', sid) }
+    if (tok) safeReplaceUrlPath()
     handler({
       view: p.get('view') || undefined,
       project: p.get('project') || undefined,
@@ -79,65 +98,82 @@ export interface BootstrapResult {
   viewer?: boolean
 }
 
-/** Re-handshake with a restarted MCP backend using the persisted local token. */
+/** Re-handshake with a restarted MCP backend using the persisted local token (single-flight). */
 export async function bootstrapReconnect(): Promise<BootstrapResult | undefined> {
   if (!activeToken) return undefined
-  const query = activeSessionId ? `?sessionId=${encodeURIComponent(activeSessionId)}` : ''
-  const response = await fetch(`/api/bootstrap${query}`, {
-    headers: { authorization: `Bearer ${activeToken}` }
-  })
-  if (!response.ok) return undefined
-  const value = await response.json() as BootstrapResult
-  if (!value.ok || !value.backendId || !value.sessionId) return undefined
-  activeBackendId = value.backendId
-  activeSessionId = value.sessionId
-  writeStored('modcrafting-view-backend', activeBackendId)
-  writeStored('modcrafting-view-session', activeSessionId)
-  return value
+  if (bootstrapInFlight) return bootstrapInFlight
+  bootstrapInFlight = (async () => {
+    try {
+      const query = activeSessionId ? `?sessionId=${encodeURIComponent(activeSessionId)}` : ''
+      const response = await fetch(`/api/bootstrap${query}`, {
+        headers: { authorization: `Bearer ${activeToken}` }
+      })
+      if (!response.ok) return undefined
+      const value = await parseJsonSafe(response) as unknown as BootstrapResult
+      if (!value.ok || !value.backendId || !value.sessionId) return undefined
+      activeBackendId = value.backendId
+      activeSessionId = value.sessionId
+      safeWriteStored('modcrafting-view-backend', activeBackendId)
+      safeWriteStored('modcrafting-view-session', activeSessionId)
+      return value
+    } catch {
+      return undefined
+    } finally {
+      bootstrapInFlight = undefined
+    }
+  })()
+  return bootstrapInFlight
 }
 
-export async function request<T>(route: string, action?: BrowserAction, allowReconnect = true): Promise<T> {
+export async function request<T>(route: string, actionPayload?: BrowserAction, allowReconnect = true): Promise<T> {
   const requestGeneration = generation, controller = new AbortController(); inFlight.add(controller)
   const response = await fetch(route, {
-    method: action ? 'POST' : 'GET',
+    method: actionPayload ? 'POST' : 'GET',
     signal: controller.signal,
     headers: {
       authorization: `Bearer ${activeToken}`,
       'x-modcrafting-backend': activeBackendId,
       'x-modcrafting-session': activeSessionId,
-      ...(action ? { 'content-type': 'application/json' } : {})
+      ...(actionPayload ? { 'content-type': 'application/json' } : {})
     },
-    body: action ? JSON.stringify(action) : undefined
+    body: actionPayload ? JSON.stringify(actionPayload) : undefined
   }).finally(() => inFlight.delete(controller))
-  const value = await response.json()
+  const value = await parseJsonSafe(response)
   if (requestGeneration !== generation) throw new DOMException('已切换任务会话，忽略旧请求结果。', 'AbortError')
   if ((!response.ok || value.ok === false) && allowReconnect && (value.code === 'BACKEND_MISMATCH' || value.code === 'SESSION_REQUIRED' || value.code === 'SESSION_NOT_OWNED')) {
     const recovered = await bootstrapReconnect()
-    if (recovered) return request<T>(route, action, false)
+    if (recovered) return request<T>(route, actionPayload, false)
   }
   if (!response.ok || value.ok === false) {
-    const detail = value.error || value.message || value.data?.error || value.data?.message || JSON.stringify(value)
-    throw Error(`${value.code || value.data?.code || 'OPERATION_FAILED'}: ${detail}`)
+    const nested = (value.data && typeof value.data === 'object') ? value.data as Record<string, unknown> : undefined
+    const detail = value.error || value.message || nested?.error || nested?.message || JSON.stringify(value)
+    throw Error(`${String(value.code || nested?.code || 'OPERATION_FAILED')}: ${String(detail)}`)
   }
-  return value
+  return value as T
 }
 
 export const action = <T,>(value: BrowserAction) => request<T>('/api/action', value)
 
-export async function uploadTextureSource(file: File): Promise<{ sourceToken: string; size: number }> {
+export async function uploadTextureSource(file: File, allowReconnect = true): Promise<{ sourceToken: string; size: number }> {
   const response = await fetch('/api/texture-source', {
     method: 'POST',
     headers: {
       authorization: `Bearer ${activeToken}`,
       'x-modcrafting-backend': activeBackendId,
       'x-modcrafting-session': activeSessionId,
-      'content-type': 'image/png'
+      'content-type': file.type || 'image/png'
     },
     body: file
   })
-  const value = await response.json()
-  if (!response.ok || value.ok === false) throw Error(`${value.code || 'OPERATION_FAILED'}: ${value.error || JSON.stringify(value)}`)
-  return value
+  const value = await parseJsonSafe(response)
+  if ((!response.ok || value.ok === false) && allowReconnect && (value.code === 'BACKEND_MISMATCH' || value.code === 'SESSION_REQUIRED' || value.code === 'SESSION_NOT_OWNED')) {
+    const recovered = await bootstrapReconnect()
+    if (recovered) return uploadTextureSource(file, false)
+  }
+  if (!response.ok || value.ok === false) {
+    throw Error(`${String(value.code || 'OPERATION_FAILED')}: ${String(value.error || JSON.stringify(value))}`)
+  }
+  return value as unknown as { sourceToken: string; size: number }
 }
 
 /** `/api/state` is still the Core snapshot; revisions are a browser-only addition. */
@@ -160,7 +196,7 @@ export async function selectSession(sessionId: string): Promise<boolean> {
   for (const controller of inFlight) controller.abort()
   inFlight.clear()
   activeSessionId = sessionId
-  writeStored('modcrafting-view-session', sessionId)
+  safeWriteStored('modcrafting-view-session', sessionId)
   return selected.readOnly
 }
 
@@ -196,20 +232,49 @@ export function subscribeEvents(sessionId: string, handlers: WorkbenchSseHandler
     }
   }
 
+  const scheduleRetry = () => {
+    if (closed) return
+    if (retryTimer) {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
+    }
+    attempt += 1
+    handlers.onDisconnected?.('正在尝试自动重连…')
+    const waitMs = Math.min(8000, 600 * attempt)
+    retryTimer = setTimeout(async () => {
+      retryTimer = undefined
+      if (closed) return
+      const prevSessionId = activeSessionId || sessionId
+      const boot = await bootstrapReconnect().catch(() => undefined)
+      if (closed) return
+      if (boot && boot.sessionId !== prevSessionId) {
+        handlers.onReconnectedSession?.(boot.sessionId)
+        return
+      }
+      void connect()
+    }, waitMs)
+  }
+
   const connect = async () => {
     if (closed) return
     if (!activeToken) {
       handlers.onDisconnected?.('缺少工作台令牌')
       return
     }
-    if (!activeBackendId || !sessionId) {
+    if (!activeBackendId || !activeSessionId || !sessionId) {
+      const prevSessionId = activeSessionId || sessionId
       const boot = await bootstrapReconnect().catch(() => undefined)
-      if (boot && boot.sessionId !== sessionId) {
+      if (closed) return
+      if (boot && boot.sessionId !== prevSessionId) {
         handlers.onReconnectedSession?.(boot.sessionId)
         return
       }
     }
-    if (closed || !activeBackendId || !activeSessionId) return
+    if (closed) return
+    if (!activeBackendId || !activeSessionId) {
+      scheduleRetry()
+      return
+    }
 
     cleanupSource()
     const query = new URLSearchParams({ token: activeToken, backendId: activeBackendId, sessionId: activeSessionId })
@@ -241,25 +306,17 @@ export function subscribeEvents(sessionId: string, handlers: WorkbenchSseHandler
     es.onerror = () => {
       if (closed) return
       cleanupSource()
-      attempt += 1
-      handlers.onDisconnected?.('正在尝试自动重连…')
-      const waitMs = Math.min(8000, 600 * attempt)
-      retryTimer = setTimeout(async () => {
-        if (closed) return
-        const boot = await bootstrapReconnect().catch(() => undefined)
-        if (boot && boot.sessionId !== activeSessionId) {
-          handlers.onReconnectedSession?.(boot.sessionId)
-          return
-        }
-        void connect()
-      }, waitMs)
+      scheduleRetry()
     }
   }
 
   void connect()
   return () => {
     closed = true
-    if (retryTimer) clearTimeout(retryTimer)
+    if (retryTimer) {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
+    }
     cleanupSource()
   }
 }

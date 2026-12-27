@@ -185,7 +185,13 @@ export function AtlasPanel({ sessionId, projectPath, liveJourney, jobs = [], age
 
   const more = useCallback(async (): Promise<void> => {
     setLoadingMore(true)
-    try { await loadMore(currentRef.current) } finally { setLoadingMore(false) }
+    try {
+      await loadMore(currentRef.current)
+    } catch (cause) {
+      setOpenError(humanError(cause))
+    } finally {
+      setLoadingMore(false)
+    }
   }, [loadMore])
 
   useEffect(() => {

@@ -68,8 +68,13 @@ export function EntityModelPreview({ appearance, image }: { appearance: EntityAp
     if (!canvas || appearance.mode !== 'custom') return
     const width = 300, height = 250
     canvas.width = width; canvas.height = height
-    const context = canvas.getContext('2d')!
+    const context = canvas.getContext('2d')
+    if (!context) return
     context.clearRect(0, 0, width, height)
+    if (!appearance.boxes.length) {
+      setMessage('暂无关节立方体，添加立方体后即可预览。')
+      return
+    }
     try {
       const regions = new Map(layoutEntityBoxes(appearance.boxes, appearance.textureSize).regions.map(region => [region.boxId, region]))
       // Never mutate the authored boxes. Both corners and joint pivots use the same core hierarchy transform.
@@ -94,6 +99,7 @@ export function EntityModelPreview({ appearance, image }: { appearance: EntityAp
       // Include rest geometry so folded poses do not suddenly zoom in; include joints even outside a box.
       const rest = appearance.boxes.flatMap(box => corners(box).map(corner => transformEntityPoint(appearance.boxes, box.id, corner)))
       const all = [...projected.flat(), ...rest, ...pivots.values()].map(camera)
+      if (!all.length) { setMessage(''); return }
       const minX = Math.min(...all.map(point => point.x)), maxX = Math.max(...all.map(point => point.x))
       const minY = Math.min(...all.map(point => point.y)), maxY = Math.max(...all.map(point => point.y))
       const scale = Math.min((width - 36) / Math.max(1, maxX - minX), (height - 36) / Math.max(1, maxY - minY))
@@ -121,12 +127,17 @@ export function EntityModelPreview({ appearance, image }: { appearance: EntityAp
         context.setLineDash([4, 3])
         for (const box of boxes) {
           if (!box.parent) continue
-          const from = screen(pivots.get(box.parent)!), to = screen(pivots.get(box.id)!)
+          const parentPivot = pivots.get(box.parent)
+          const childPivot = pivots.get(box.id)
+          if (!parentPivot || !childPivot) continue
+          const from = screen(parentPivot), to = screen(childPivot)
           context.beginPath(); context.moveTo(from.x, from.y); context.lineTo(to.x, to.y); context.stroke()
         }
         context.setLineDash([])
         for (const box of boxes) {
-          const at = screen(pivots.get(box.id)!)
+          const pivot = pivots.get(box.id)
+          if (!pivot) continue
+          const at = screen(pivot)
           context.beginPath(); context.arc(at.x, at.y, 3.5, 0, Math.PI * 2)
           context.fillStyle = box.parent ? '#ffda79' : '#7be3e0'; context.fill()
           context.strokeStyle = '#111'; context.lineWidth = 1; context.stroke()
@@ -143,12 +154,12 @@ export function EntityModelPreview({ appearance, image }: { appearance: EntityAp
     <div className="appearance-view-controls">
       <label>姿势<select aria-label="预览姿势" value={pose} onChange={event => { setPose(event.target.value as Pose); setPlaying(false) }}><option value="rest">静态 / 编辑姿势</option><option value="walk">走路</option><option value="death">死亡</option></select></label>
       {clips.length > 0 && <>
-        <button aria-label="播放或暂停动作预览" aria-pressed={playing} onClick={() => setPlaying(value => !value)}>{playing ? '暂停动作' : '播放动作'}</button>
+        <button type="button" aria-label="播放或暂停动作预览" aria-pressed={playing} onClick={() => setPlaying(value => !value)}>{playing ? '暂停动作' : '播放动作'}</button>
         <label>动作<select aria-label="预览动作" value={activeClip} onChange={event => { setActiveClip(event.target.value); setClock(0) }}><option value="auto">自动（待机 / 走路）</option>{actionClips.map(clip => <option key={clip.name} value={clip.name}>{clip.name} · {clip.duration.toFixed(2)}s</option>)}</select></label>
         <small>时间 {(clock % 10).toFixed(2)} s · {clips.length} 段动作</small>
       </>}
       {pose === 'walk' && <>
-        {clips.length === 0 && <button aria-label="播放或暂停走路预览" aria-pressed={playing} onClick={() => setPlaying(value => !value)}>{playing ? '暂停走路' : '播放走路'}</button>}
+        {clips.length === 0 && <button type="button" aria-label="播放或暂停走路预览" aria-pressed={playing} onClick={() => setPlaying(value => !value)}>{playing ? '暂停走路' : '播放走路'}</button>}
         <label>相位<input aria-label="走路相位" type="range" min={0} max={Math.PI * 2} step={0.01} value={frequency} onChange={event => { setPlaying(false); setFrequency(Number(event.target.value)) }} /></label>
         <label>幅度<input aria-label="走路幅度" type="range" min={0} max={1} step={0.01} value={amplitude} onChange={event => setAmplitude(Number(event.target.value))} /></label>
         <small>相位 {frequency.toFixed(2)} rad · 幅度 {Math.round(amplitude * 100)}%</small>

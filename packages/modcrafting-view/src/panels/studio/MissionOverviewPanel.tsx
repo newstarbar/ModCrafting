@@ -6,6 +6,7 @@ import type { BuildDiagnostic } from '../../../../modcrafting-core/src/api-intel
 import type { PanelId } from '../../../../modcrafting-core/src/panels.ts'
 import { action, mediaUrl } from '../../client.ts'
 import { IconAlert, IconBox, IconCamera, IconCheck, IconClipboard, IconCode, IconFolder, IconGrid, IconLayers, IconPalette, IconRefresh, IconShieldCheck, IconVolume, IconWrench } from '../../Icon.tsx'
+import { formatUiError, isAbortError } from '../../ui-utils.ts'
 
 interface ValidationResult {
   ok: boolean
@@ -56,12 +57,13 @@ export function MissionOverviewPanel({
   const [scan, setScan] = useState<ModProjectIndex>()
   const [planState, setPlanState] = useState<PlanWorkspaceState>()
   const [validation, setValidation] = useState<ValidationResult>()
+  const [validateError, setValidateError] = useState('')
   const [busy, setBusy] = useState('')
 
   const activeDir = project?.path || path.trim()
 
   useEffect(() => {
-    if (!activeDir) { setScan(undefined); setPlanState(undefined); setValidation(undefined); return }
+    if (!activeDir) { setScan(undefined); setPlanState(undefined); setValidation(undefined); setValidateError(''); return }
     let active = true
     void (async () => {
       try {
@@ -82,10 +84,12 @@ export function MissionOverviewPanel({
 
   async function runValidate() {
     if (!project?.path) return
-    setBusy('体检中…')
+    setBusy('体检中…'); setValidateError('')
     try {
       const res = await action<ValidationResult>({ operation: 'validate', projectPath: project.path })
       setValidation(res)
+    } catch (cause) {
+      if (!isAbortError(cause)) setValidateError(formatUiError(cause))
     } finally { setBusy('') }
   }
 
@@ -117,17 +121,27 @@ export function MissionOverviewPanel({
           </div>
           {project?.valid && (
             <div className="row wrap">
-              <button type="button" disabled={disabled || Boolean(busy)} onClick={() => void runValidate()}><IconShieldCheck size="sm" />一键体检</button>
+              <button type="button" disabled={disabled || Boolean(busy)} onClick={() => void runValidate()}><IconShieldCheck size="sm" />{busy || '一键体检'}</button>
               <button type="button" className="primary" disabled={disabled} onClick={() => onQuickBuild('compileJava')}><IconWrench size="sm" />快速编译</button>
             </div>
           )}
         </div>
 
         <div className="row wrap">
-          <input className="grow" value={path} onChange={(e) => setPath(e.target.value)} placeholder="工程、整合包或规划目录绝对路径（例如 F:\GameProject\MC\Fabric\epic-intro）" />
+          <input
+            className="grow"
+            aria-label="工程或规划目录路径"
+            value={path}
+            disabled={disabled}
+            onChange={(e) => setPath(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !disabled && path.trim()) onOpen() }}
+            placeholder="工程、整合包或规划目录绝对路径（例如 /workspace/my-mod）"
+          />
           <button type="button" className="primary" disabled={disabled || !path.trim()} onClick={onOpen}><IconFolder size="sm" />打开目录</button>
           <button type="button" disabled={disabled} onClick={onPrepare}><IconRefresh size="sm" />离线知识库</button>
         </div>
+
+        {validateError && <div className="callout bad" role="alert"><IconAlert size="sm" /><span>{validateError}</span></div>}
 
         <div className="kpi-grid">
           <div className="kpi-tile">

@@ -24,6 +24,6 @@ export function useRevisionReload(
     if (seen.current === revision) return
     if (!enabled) return
     seen.current = revision
-    void reloadRef.current()
+    void Promise.resolve(reloadRef.current()).catch(() => { /* panels surface their own load error */ })
   }, [revision, enabled])
 }

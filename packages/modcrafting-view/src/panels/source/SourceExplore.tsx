@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { action } from '../../client.ts'
 import type { SourceReadResult, SourceStatus } from '../../../../modcrafting-core/src/source/read.ts'
+import { safeLocalGet, safeLocalSet } from '../../ui-utils.ts'
 import { SourceReader } from './SourceReader.tsx'
 import { MiniLab, StationArt } from './StationArt.tsx'
 import {
@@ -23,13 +24,13 @@ const CATEGORY_LABEL: Record<string, string> = {
 
 function readVisited(): Set<string> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(VISITED_KEY) || '[]') as unknown
+    const parsed = JSON.parse(safeLocalGet(VISITED_KEY) || '[]') as unknown
     return new Set(Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string').slice(0, 200) : [])
   } catch { return new Set() }
 }
 
 function saveVisited(visited: Set<string>) {
-  try { localStorage.setItem(VISITED_KEY, JSON.stringify([...visited].slice(-200))) } catch { /* private mode */ }
+  safeLocalSet(VISITED_KEY, JSON.stringify([...visited].slice(-200)))
 }
 
 interface StationLoad {
@@ -112,6 +113,8 @@ function JourneyShelf({ journeys, status, projectPath, readOnly, preparing, onPr
 
       <div className="source-story-grid">
         {journeys.map((journey, index) => {
+          const firstStation = journey.stations[0]
+          if (!firstStation) return null
           const total = journey.stations.length
           const seen = journey.stations.filter((station) => visited.has(`${journey.id}:${station.id}`)).length
           const percent = total ? Math.round((seen / total) * 100) : 0
@@ -120,9 +123,9 @@ function JourneyShelf({ journeys, status, projectPath, readOnly, preparing, onPr
               key={journey.id}
               type="button"
               className={`source-story-card accent-${journey.accent}`}
-              onClick={() => onOpen(journey.id, journey.stations[0].id)}
+              onClick={() => onOpen(journey.id, firstStation.id)}
             >
-              <div className="source-story-art"><StationArt visual={journey.stations[0].visual} accent={journey.accent} compact /></div>
+              <div className="source-story-art"><StationArt visual={firstStation.visual} accent={journey.accent} compact /></div>
               <div className="source-story-copy">
                 <span className="source-story-number">故事 {String(index + 1).padStart(2, '0')} · 约 {journey.minutes} 分钟</span>
                 <h3>{journey.title}</h3>
@@ -154,6 +157,7 @@ export function SourceExplore(props: SourceExploreProps) {
   const [searchError, setSearchError] = useState('')
   const [visited, setVisited] = useState<Set<string>>(readVisited)
   const stationRequest = useRef(0)
+  const classRequest = useRef(0)
   const trimmedQuery = query.trim()
 
   const currentJourney = useMemo(() => journeys.find((journey) => journey.id === journeyId), [journeys, journeyId])
@@ -219,6 +223,7 @@ export function SourceExplore(props: SourceExploreProps) {
   }
 
   async function loadClass(className: string, member?: { name: string; kind: 'method' | 'constructor'; occurrence: number }) {
+    const seq = ++classRequest.current
     setJourneyId(''); setStationId('')
     setQuery('')
     setClassLoad((previous) => ({ className, loading: true, ...(previous?.className === className && previous.source ? { source: previous.source } : {}) }))
@@ -230,8 +235,10 @@ export function SourceExplore(props: SourceExploreProps) {
         ...(projectPath ? { projectPath } : {}),
         ...(member ? { member: member.name, memberKind: member.kind, occurrence: member.occurrence } : {})
       })
+      if (seq !== classRequest.current) return
       setClassLoad({ className, loading: false, source: result.source })
     } catch (cause) {
+      if (seq !== classRequest.current) return
       setClassLoad((previous) => ({ className: previous?.className || className, loading: false, ...(previous?.className === className && previous.source ? { source: previous.source } : {}), error: humanError(cause) }))
     }
   }
@@ -359,6 +366,7 @@ export function SourceExplore(props: SourceExploreProps) {
   }
   const stationIndex = guide?.stationIndex ?? journey.stations.findIndex((row) => row.id === station.id)
   const stationKey = `${journey.id}:${station.id}`
+  const stationTitleId = `station-title-${stationKey.replace(/[^a-zA-Z0-9_-]/g, '-')}`
   const sourceData = stationLoad.data
   const isLoading = stationLoad.loading && !sourceData
   const sourceUnavailable = stationLoad.error || sourceData?.sourceUnavailable
@@ -393,11 +401,11 @@ export function SourceExplore(props: SourceExploreProps) {
         ))}
       </ol>
 
-      <article className="station-card" aria-labelledby={`station-title-${stationKey}`}>
+      <article className="station-card" aria-labelledby={stationTitleId}>
         <div className="station-top">
           <div className="station-copy">
             <span className="source-mini-eyebrow">第 {stationIndex + 1} 站 · 先用白话</span>
-            <h3 id={`station-title-${stationKey.replace(':', '-')}`}>{station.title}</h3>
+            <h3 id={stationTitleId}>{station.title}</h3>
             <p className="station-summary">{station.summary}</p>
             <p className="station-detail">{station.detail}</p>
             {station.terms.length > 0 && (

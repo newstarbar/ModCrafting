@@ -51,7 +51,7 @@ export function NodeGraph({
   edges: GraphEdge[]
   selectedId?: string
   onSelect: (id: string) => void
-  onMove: (id: string, x: number, y: number) => void
+  onMove?: (id: string, x: number, y: number) => void
   onAdd?: (x: number, y: number) => void
   emptyHint?: string
 }) {
@@ -62,6 +62,12 @@ export function NodeGraph({
 
   const [dragging, setDragging] = useState<{ id: string; x: number; y: number } | null>(null)
   const [panning, setPanning] = useState(false)
+  const gestureCleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => {
+    gestureCleanupRef.current?.()
+    gestureCleanupRef.current = null
+  }, [])
 
   useEffect(() => {
     const element = viewport.current
@@ -122,6 +128,7 @@ export function NodeGraph({
     const target = event.target as HTMLElement
     // Only the background pans; a node handles its own gesture.
     if (target.closest('.graph-node') || target.closest('.graph-controls')) return
+    gestureCleanupRef.current?.()
     const origin = { clientX: event.clientX, clientY: event.clientY, ox: view.ox, oy: view.oy }
     setPanning(true)
     const move = (moveEvent: PointerEvent) => {
@@ -131,19 +138,30 @@ export function NodeGraph({
         oy: origin.oy + moveEvent.clientY - origin.clientY
       })
     }
-    const up = () => {
-      setPanning(false)
+    const cleanup = () => {
       window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      window.removeEventListener('blur', finish)
+      if (gestureCleanupRef.current === cleanup) gestureCleanupRef.current = null
     }
+    const finish = () => {
+      cleanup()
+      setPanning(false)
+    }
+    gestureCleanupRef.current = cleanup
     window.addEventListener('pointermove', move)
-    window.addEventListener('pointerup', up)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+    window.addEventListener('blur', finish)
   }
 
   function startDrag(event: React.PointerEvent<HTMLButtonElement>, node: GraphNode) {
     if (event.button !== 0) return
     event.stopPropagation()
     onSelect(node.id)
+    if (!onMove) return
+    gestureCleanupRef.current?.()
     const origin = { clientX: event.clientX, clientY: event.clientY, x: node.x, y: node.y }
     const scale = viewRef.current.scale
     setDragging({ id: node.id, x: node.x, y: node.y })
@@ -153,17 +171,30 @@ export function NodeGraph({
       const dy = (moveEvent.clientY - origin.clientY) / scale
       setDragging({ id: node.id, ...toGrid(origin.x * PX_PER_UNIT + dx, origin.y * PX_PER_UNIT + dy) })
     }
-    const up = (upEvent: PointerEvent) => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('blur', cancel)
+      if (gestureCleanupRef.current === cleanup) gestureCleanupRef.current = null
+    }
+    const cancel = () => {
+      cleanup()
+      setDragging(null)
+    }
+    const up = (upEvent: PointerEvent) => {
+      cleanup()
       const dx = (upEvent.clientX - origin.clientX) / scale
       const dy = (upEvent.clientY - origin.clientY) / scale
       const snapped = toGrid(origin.x * PX_PER_UNIT + dx, origin.y * PX_PER_UNIT + dy)
       setDragging(null)
       if (snapped.x !== origin.x || snapped.y !== origin.y) onMove(node.id, snapped.x, snapped.y)
     }
+    gestureCleanupRef.current = cleanup
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('blur', cancel)
   }
 
   function addAt(event: React.MouseEvent<HTMLDivElement>) {

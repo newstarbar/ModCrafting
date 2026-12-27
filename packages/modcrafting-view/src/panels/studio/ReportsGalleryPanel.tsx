@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { JobSnapshot } from '../../../../modcrafting-core/src/contracts.ts'
 import type { BuildDiagnostic } from '../../../../modcrafting-core/src/api-intel/diagnostics-parser.ts'
 import { action, mediaUrl, request } from '../../client.ts'
 import { witnessViewLabel, witnessViewTag } from './captureView.ts'
 import { IconAlert, IconCamera, IconCheck, IconCode, IconDownload, IconFileText, IconFilm, IconPlay, IconRefresh, IconSend, IconSquare, IconWrench } from '../../Icon.tsx'
+import { formatUiError, isAbortError } from '../../ui-utils.ts'
 
 interface ShotItem {
   id: string
@@ -107,21 +108,27 @@ export function ReportsGalleryPanel({
   const [note, setNote] = useState('')
   const [sent, setSent] = useState('')
   const [error, setError] = useState('')
+  const catalogSeqRef = useRef(0)
+  const pickSeqRef = useRef(0)
 
   const testJobs = useMemo(() => jobs.filter((j) => j.kind === 'game_test').toReversed(), [jobs])
   const buildJobs = useMemo(() => jobs.filter((j) => j.kind === 'build').toReversed(), [jobs])
   const prepareJobs = useMemo(() => jobs.filter((j) => j.kind === 'minecraft_prepare').toReversed(), [jobs])
 
   async function refreshCatalog() {
+    const seq = ++catalogSeqRef.current
     setError('')
     try {
       const res = await action<ReportsCatalog>({ operation: 'reports_catalog', ...(projectPath ? { projectPath } : {}) })
+      if (seq !== catalogSeqRef.current) return
       setCatalog({
         screenshots: res.screenshots ?? [],
         crashReports: res.crashReports ?? [],
         planReports: res.planReports ?? []
       })
-    } catch (e) { setError(String(e)) }
+    } catch (e) {
+      if (seq === catalogSeqRef.current && !isAbortError(e)) setError(formatUiError(e))
+    }
   }
 
   useEffect(() => { void refreshCatalog() }, [projectPath, jobs.length, revision])
@@ -169,14 +176,15 @@ export function ReportsGalleryPanel({
   }, [testJobs.length, buildJobs.length, catalog.screenshots.length, catalog.planReports.length, catalog.crashReports.length])
 
   async function pickItem(next: SelectedItem) {
+    const seq = ++pickSeqRef.current
     setSelected(next); setError(''); setSent(''); setShowRaw(false); setActiveFrameIdx(-1); setExpandedBatchIdx(null); setLoadedText(''); setPlaying(false); setFrameMetrics(undefined)
     if (next.kind === 'test') {
       if (typeof next.job.result?.reportPath === 'string') {
         try {
           const data = await request<Record<string, unknown>>(`/api/report/${encodeURIComponent(next.job.id)}`)
-          setLoadedReport(data)
+          if (seq === pickSeqRef.current) setLoadedReport(data)
         } catch {
-          setLoadedReport(next.job.result)
+          if (seq === pickSeqRef.current) setLoadedReport(next.job.result)
         }
       } else {
         setLoadedReport(next.job.result)
@@ -184,13 +192,13 @@ export function ReportsGalleryPanel({
     } else if (next.kind === 'plan_report') {
       try {
         const res = await action<{ data?: Record<string, unknown> }>({ operation: 'report_file', filePath: next.item.path })
-        setLoadedReport(res.data)
-      } catch (e) { setError(String(e)) }
+        if (seq === pickSeqRef.current) setLoadedReport(res.data)
+      } catch (e) { if (seq === pickSeqRef.current && !isAbortError(e)) setError(formatUiError(e)) }
     } else if (next.kind === 'crash') {
       try {
         const res = await action<{ text?: string }>({ operation: 'report_file', filePath: next.item.path })
-        setLoadedText(res.text ?? '')
-      } catch (e) { setError(String(e)) }
+        if (seq === pickSeqRef.current) setLoadedText(res.text ?? '')
+      } catch (e) { if (seq === pickSeqRef.current && !isAbortError(e)) setError(formatUiError(e)) }
     } else {
       setLoadedReport(undefined)
     }
@@ -203,7 +211,7 @@ export function ReportsGalleryPanel({
       await action({ operation: 'feedback_add', kind: 'issue_pin', panel: 'reports', ...(targetPath ? { targetPath } : {}), summary })
       setNote('')
       setSent('已将报告问题与证据路径推送给 AI！')
-    } catch (e) { setError(String(e)) }
+    } catch (e) { if (!isAbortError(e)) setError(formatUiError(e)) }
   }
 
   // Group repeated prepare failures concisely so 14 historical BackupPromptScreen errors don't spam the list.
@@ -215,6 +223,15 @@ export function ReportsGalleryPanel({
   }, [prepareJobs])
 
   const totalItems = catalog.screenshots.length + testJobs.length + catalog.planReports.length + buildJobs.length + catalog.crashReports.length
+  const visibleCategoryCount = category === 'all'
+    ? totalItems
+    : category === 'shots'
+      ? catalog.screenshots.length
+      : category === 'tests'
+        ? testJobs.length + catalog.planReports.length
+        : category === 'builds'
+          ? buildJobs.length
+          : catalog.crashReports.length
 
   function renderTestReport(rec: Record<string, unknown>) {
     const verdict = typeof rec.verdict === 'string' ? rec.verdict : 'INCONCLUSIVE'
@@ -420,7 +437,13 @@ export function ReportsGalleryPanel({
             </>
           )}
 
-          {totalItems === 0 && <p className="muted" style={{ fontSize: 12 }}>当前会话暂无测试报告、构建或截图证据；运行一次构建、测试或实机截图后会自动归档于此。</p>}
+          {visibleCategoryCount === 0 && (
+            <p className="muted" style={{ fontSize: 12 }}>
+              {totalItems === 0
+                ? '当前会话暂无测试报告、构建或截图证据；运行一次构建、测试或实机截图后会自动归档于此。'
+                : '当前筛选分类下暂无记录，可切换到「全部」查看其他证据。'}
+            </p>
+          )}
         </aside>
 
         <section className="studio-canvas-pane">
@@ -479,12 +502,12 @@ export function ReportsGalleryPanel({
                     <div className="row between">
                       <strong>帧序列逐帧检视 ({frames.length} 帧{modeLabel ? ` · ${modeLabel}` : ''}{viewLabel ? ` · ${viewLabel}` : ''})</strong>
                       <div className="row wrap">
-                        <button type="button" onClick={() => { setPlaying(true); setActiveFrameIdx((current) => (current < 0 ? 0 : current)) }} disabled={playing}><IconPlay size="sm" />播放</button>
-                        <button type="button" onClick={() => setPlaying(false)} disabled={!playing}><IconSquare size="sm" />暂停</button>
-                        <button type="button" onClick={() => { setPlaying(false); setActiveFrameIdx((current) => (current < 0 ? 0 : Math.max(0, current - 1))) }}>上一帧</button>
-                        <button type="button" onClick={() => { setPlaying(false); setActiveFrameIdx((current) => Math.min(frames.length - 1, current < 0 ? 0 : current + 1)) }}>下一帧</button>
+                        <button type="button" aria-label="播放帧序列" onClick={() => { setPlaying(true); setActiveFrameIdx((current) => (current < 0 ? 0 : current)) }} disabled={playing}><IconPlay size="sm" />播放</button>
+                        <button type="button" aria-label="暂停帧序列" onClick={() => setPlaying(false)} disabled={!playing}><IconSquare size="sm" />暂停</button>
+                        <button type="button" aria-label="查看上一帧" onClick={() => { setPlaying(false); setActiveFrameIdx((current) => (current < 0 ? 0 : Math.max(0, current - 1))) }}>上一帧</button>
+                        <button type="button" aria-label="查看下一帧" onClick={() => { setPlaying(false); setActiveFrameIdx((current) => Math.min(frames.length - 1, current < 0 ? 0 : current + 1)) }}>下一帧</button>
                         <label className="inline-select"><span>速度</span>
-                          <select value={playbackSpeed} onChange={(e) => setPlaybackSpeed(e.target.value === '0.25' ? '0.25' : '1')} style={{ width: 76, margin: 0, padding: '5px 7px' }}>
+                          <select aria-label="播放速度" value={playbackSpeed} onChange={(e) => setPlaybackSpeed(e.target.value === '0.25' ? '0.25' : '1')} style={{ width: 76, margin: 0, padding: '5px 7px' }}>
                             <option value="1">1×</option>
                             <option value="0.25">0.25×</option>
                           </select>

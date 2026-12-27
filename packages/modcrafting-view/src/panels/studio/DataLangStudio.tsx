@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { action } from '../../client.ts'
 import { RecipeEditor } from '../../RecipeEditor.tsx'
 import { IconCheck, IconGrid, IconLanguages, IconRefresh, IconTrash } from '../../Icon.tsx'
+import { formatUiError, isAbortError } from '../../ui-utils.ts'
 
 interface LangRow {
   key: string
@@ -16,13 +17,15 @@ export function DataLangStudio({
   modId,
   disabled,
   projectRevision,
-  initialSubTab
+  initialSubTab,
+  onDirtyChange
 }: {
   projectPath: string
   modId: string
   disabled: boolean
   projectRevision?: string
   initialSubTab?: string
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const [tab, setTab] = useState<'recipe' | 'lang'>(() => initialSubTab === 'lang' ? 'lang' : 'recipe')
   const [autoPicked, setAutoPicked] = useState(Boolean(initialSubTab))
@@ -34,6 +37,13 @@ export function DataLangStudio({
   const [dirty, setDirty] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const loadSeqRef = useRef(0)
+  const saveRef = useRef<() => void>(() => {})
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => { onDirtyChange?.(false) }
+  }, [dirty, onDirtyChange])
 
   useEffect(() => {
     if (initialSubTab === 'lang' || initialSubTab === 'recipe') {
@@ -49,25 +59,41 @@ export function DataLangStudio({
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
+  useEffect(() => {
+    if (tab !== 'lang') return
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        saveRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tab])
+
   async function loadLang(force = false) {
     if (!force && dirty) return
+    const seq = ++loadSeqRef.current
     setError(''); setStatus('')
     try {
       const res = await action<{ keys: LangRow[]; revisions: { zh_cn: string | null; en_us: string | null } }>({
         operation: 'native_lang_read',
         projectPath
       })
+      if (seq !== loadSeqRef.current) return
       setRows(res.keys)
       setRevisions(res.revisions)
       setDirty(false)
       if (!autoPicked && res.keys.length > 0) {
         try {
           const recipeList = await action<{ recipes?: unknown[] }>({ operation: 'recipe', request: { action: 'list', projectPath } })
-          if (!recipeList.recipes?.length) setTab('lang')
+          if (seq === loadSeqRef.current && !recipeList.recipes?.length) setTab('lang')
         } catch { /* keep current */ }
-        setAutoPicked(true)
+        if (seq === loadSeqRef.current) setAutoPicked(true)
       }
-    } catch (e) { setError(String(e)) }
+    } catch (e) {
+      if (seq === loadSeqRef.current && !isAbortError(e)) setError(formatUiError(e))
+    }
   }
 
   useEffect(() => { void loadLang(false) }, [projectPath, projectRevision])
@@ -78,6 +104,7 @@ export function DataLangStudio({
   }
 
   function addKey() {
+    if (disabled) return
     const clean = newKey.trim()
     if (!clean || rows.some((r) => r.key === clean)) return
     setRows((prev) => [{ key: clean, zh_cn: '', en_us: '', missingZhCn: true, missingEnUs: true }, ...prev])
@@ -86,11 +113,13 @@ export function DataLangStudio({
   }
 
   function removeKey(key: string) {
+    if (disabled) return
     setRows((prev) => prev.filter((r) => r.key !== key))
     setDirty(true)
   }
 
   async function saveLang() {
+    if (disabled || !dirty) return
     setError(''); setStatus('保存中…')
     try {
       const zh_cn: Record<string, string> = {}
@@ -109,8 +138,12 @@ export function DataLangStudio({
       setRevisions(res.revisions)
       setDirty(false)
       setStatus('已保存 zh_cn.json 与 en_us.json（已自动同步到 AI 协作队列）')
-    } catch (e) { setError(String(e)); setStatus('') }
+    } catch (e) {
+      if (!isAbortError(e)) setError(formatUiError(e))
+      setStatus('')
+    }
   }
+  saveRef.current = () => { void saveLang() }
 
   const missingCount = rows.filter((r) => r.missingZhCn || r.missingEnUs).length
   const visible = rows.filter((r) => {
@@ -131,7 +164,7 @@ export function DataLangStudio({
       </div>
 
       {tab === 'recipe' ? (
-        <RecipeEditor projectPath={projectPath} modId={modId} revision={projectRevision} />
+        <RecipeEditor projectPath={projectPath} modId={modId} revision={projectRevision} readOnly={disabled} />
       ) : (
         <section className="studio-card">
           <div className="studio-card-head">
@@ -142,18 +175,18 @@ export function DataLangStudio({
             <div className="row wrap">
               <button type="button" className={onlyMissing ? 'primary' : ''} onClick={() => setOnlyMissing((v) => !v)}>仅看缺失 ({missingCount})</button>
               <button type="button" onClick={() => { if (!dirty || window.confirm('放弃未保存翻译并重新读取？')) void loadLang(true) }}><IconRefresh size="sm" />刷新</button>
-              <button type="button" className="primary" disabled={disabled || !dirty} onClick={() => void saveLang()}><IconCheck size="sm" />{dirty ? '保存双语文件' : '已同步'}</button>
+              <button type="button" className="primary" disabled={disabled || !dirty} onClick={() => void saveLang()}><IconCheck size="sm" />{dirty ? '保存双语文件 (Ctrl/⌘+S)' : '已同步'}</button>
             </div>
           </div>
 
           <div className="row wrap">
-            <input className="grow" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="筛选翻译键或译文…" />
-            <input value={newKey} onChange={(e) => setNewKey(e.target.value)} placeholder="新增键（如 key.mod.action）" style={{ maxWidth: 260 }} onKeyDown={(e) => { if (e.key === 'Enter') addKey() }} />
+            <input className="grow" aria-label="筛选翻译键或译文" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="筛选翻译键或译文…" />
+            <input aria-label="新增翻译键" value={newKey} disabled={disabled} onChange={(e) => setNewKey(e.target.value)} placeholder="新增键（如 key.mod.action）" style={{ maxWidth: 260 }} onKeyDown={(e) => { if (e.key === 'Enter') addKey() }} />
             <button type="button" disabled={disabled || !newKey.trim()} onClick={addKey}>添加键</button>
           </div>
 
-          {error && <div className="callout bad">{error}</div>}
-          {status && <div className="callout ok">{status}</div>}
+          {error && <div className="callout bad" role="alert">{error}</div>}
+          {status && <div className="callout ok" role="status">{status}</div>}
 
           <div className="lang-table-wrap">
             <table className="studio-table">
@@ -164,11 +197,11 @@ export function DataLangStudio({
                 {visible.map((row) => (
                   <tr key={row.key} className={row.missingZhCn || row.missingEnUs ? 'row-warn' : ''}>
                     <td><code>{row.key}</code></td>
-                    <td><input value={row.zh_cn} disabled={disabled} placeholder={row.missingZhCn ? '⚠ 缺少中文译名' : ''} onChange={(e) => updateCell(row.key, 'zh_cn', e.target.value)} /></td>
-                    <td><input value={row.en_us} disabled={disabled} placeholder={row.missingEnUs ? '⚠ Missing English' : ''} onChange={(e) => updateCell(row.key, 'en_us', e.target.value)} /></td>
+                    <td><input aria-label={`${row.key} 简体中文`} value={row.zh_cn} disabled={disabled} placeholder={row.missingZhCn ? '⚠ 缺少中文译名' : ''} onChange={(e) => updateCell(row.key, 'zh_cn', e.target.value)} /></td>
+                    <td><input aria-label={`${row.key} English`} value={row.en_us} disabled={disabled} placeholder={row.missingEnUs ? '⚠ Missing English' : ''} onChange={(e) => updateCell(row.key, 'en_us', e.target.value)} /></td>
                     <td>
                       {!disabled && (
-                        <button type="button" className="icon-btn-tiny" title="移除此翻译键" onClick={() => removeKey(row.key)}><IconTrash size="xs" /></button>
+                        <button type="button" className="icon-btn-tiny" aria-label={`移除翻译键 ${row.key}`} title="移除此翻译键" onClick={() => removeKey(row.key)}><IconTrash size="xs" /></button>
                       )}
                     </td>
                   </tr>

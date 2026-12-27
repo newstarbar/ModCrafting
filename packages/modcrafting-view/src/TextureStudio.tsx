@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { action, currentSession, uploadTextureSource } from './client.ts'
+import { formatUiError, isAbortError, isEditableTarget, safeSessionGet, safeSessionSet } from './ui-utils.ts'
 import { useRevisionReload } from './useRevisionReload.ts'
 import { analyzeTexture, defaultTextureOptions, normalizeTextureOptions, type TextureAnalysis, type TextureMetrics, type TextureOptions, type TextureSize, type TextureWarning } from '../../modcrafting-core/src/texture-core.ts'
 import type { TextureRequest } from '../../modcrafting-core/src/texture-workspace.ts'
@@ -37,11 +38,25 @@ function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file) })
 }
 function readDraft(scope: string, textureId: string): Draft | undefined {
-  try { const value = JSON.parse(sessionStorage.getItem(draftKey(scope, textureId)) || 'null') as Draft | null; return value?.textureId === textureId && value.base64 ? value : undefined } catch { return undefined }
+  try {
+    const raw = safeSessionGet(draftKey(scope, textureId))
+    if (!raw) return undefined
+    const value = JSON.parse(raw) as Draft | null
+    return value?.textureId === textureId && value.base64 ? value : undefined
+  } catch { return undefined }
 }
 function removeDraft(scope: string, textureId: string) { try { sessionStorage.removeItem(draftKey(scope, textureId)) } catch { /* storage can be unavailable */ } }
+function safeDecodeImage(base64: string, width: number, height: number): PixelImage | undefined {
+  try {
+    const image = fromBase64(base64, width, height)
+    if (image.data.length !== image.width * image.height * 4) return undefined
+    return image
+  } catch {
+    return undefined
+  }
+}
 
-export function TextureStudio({ projectPath, modId, revision: workspaceRevision, allowBinding = true, disabled = false }: { projectPath: string; modId: string; revision?: string; allowBinding?: boolean; disabled?: boolean }) {
+export function TextureStudio({ projectPath, modId, revision: workspaceRevision, allowBinding = true, disabled = false, onDirtyChange }: { projectPath: string; modId: string; revision?: string; allowBinding?: boolean; disabled?: boolean; onDirtyChange?: (dirty: boolean) => void }) {
   const [textures, setTextures] = useState<TextureSummary[]>([])
   const [candidates, setCandidates] = useState<Candidate[]>([])
   const [selected, setSelected] = useState('')
@@ -75,6 +90,9 @@ export function TextureStudio({ projectPath, modId, revision: workspaceRevision,
   const pixelsRef = useRef<PixelImage | undefined>(undefined)
   const dragRef = useRef<{ startX: number; startY: number; lastX: number; lastY: number; base: PixelImage } | undefined>(undefined)
   const fileRef = useRef<HTMLInputElement>(null)
+  const undoRef = useRef<() => void>(() => {})
+  const redoRef = useRef<() => void>(() => {})
+  const saveRef = useRef<() => void>(() => {})
 
   const currentId = selected || textureIdInput
   const textRequest = <T,>(value: TextureRequest) => action<T>({ operation: 'texture', request: value })
@@ -82,10 +100,17 @@ export function TextureStudio({ projectPath, modId, revision: workspaceRevision,
   const analysis = useMemo(() => pixels ? analyzeTexture(pixels, { ...options, pixelize: false, trim: false, background: 'keep', outlineExpansion: false }) : undefined, [pixels, options])
   const filtered = textures.filter(value => `${value.textureId} ${value.name}`.toLowerCase().includes(query.toLowerCase()))
 
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => { onDirtyChange?.(false) }
+  }, [dirty, onDirtyChange])
+
   useEffect(() => { pixelsRef.current = pixels }, [pixels])
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !pixels) return
+    const expected = pixels.width * pixels.height * 4
+    if (pixels.width <= 0 || pixels.height <= 0 || pixels.data.length !== expected) return
     canvas.width = pixels.width; canvas.height = pixels.height
     const context = canvas.getContext('2d')
     if (!context) return
@@ -100,10 +125,8 @@ export function TextureStudio({ projectPath, modId, revision: workspaceRevision,
   }, [pixels])
   useEffect(() => {
     if (!pixels) return
-    try {
-      if (dirty) sessionStorage.setItem(draftKey(projectPath, currentId), JSON.stringify({ textureId: currentId, revision, base64: toBase64(pixels), width: pixels.width, height: pixels.height, options, candidateId } satisfies Draft))
-      else removeDraft(projectPath, currentId)
-    } catch { /* session storage is best-effort */ }
+    if (dirty) safeSessionSet(draftKey(projectPath, currentId), JSON.stringify({ textureId: currentId, revision, base64: toBase64(pixels), width: pixels.width, height: pixels.height, options, candidateId } satisfies Draft))
+    else removeDraft(projectPath, currentId)
   }, [dirty, pixels, options, revision, candidateId, currentId, projectPath])
   useEffect(() => {
     if (!dirty) return
@@ -112,16 +135,17 @@ export function TextureStudio({ projectPath, modId, revision: workspaceRevision,
   }, [dirty])
   useEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return }
+      if (isEditableTarget(event.target)) return
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); if (event.shiftKey) redoRef.current(); else undoRef.current(); return }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveRef.current(); return }
+      if (event.ctrlKey || event.metaKey || event.altKey) return
       const found = tools.find(value => value.key.toLowerCase() === event.key.toLowerCase())
       if (found) { setTool(found.id); return }
       if (event.key === '+' || event.key === '=') setZoom(value => Math.min(48, value + 4))
       if (event.key === '-') setZoom(value => Math.max(4, value - 4))
     }
     window.addEventListener('keydown', shortcuts); return () => window.removeEventListener('keydown', shortcuts)
-  })
+  }, [])
   useEffect(() => {
     let active = true
     void run(async () => {
@@ -135,23 +159,26 @@ export function TextureStudio({ projectPath, modId, revision: workspaceRevision,
     return () => { active = false }
   }, [projectPath, allowBinding])
 
-  async function run(work: () => Promise<unknown>) { setBusy(true); setError(''); try { await work() } catch (cause) { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(String(cause)) } finally { setBusy(false) } }
+  async function run(work: () => Promise<unknown>) { setBusy(true); setError(''); try { await work() } catch (cause) { if (!isAbortError(cause)) setError(formatUiError(cause)) } finally { setBusy(false) } }
   function pushUndo() { const image = pixelsRef.current; if (!image) return; setUndoStack(stack => [...stack.slice(-63), new Uint8ClampedArray(image.data)]); setRedoStack([]) }
   function commit(next: PixelImage, record = false) { if (record) pushUndo(); pixelsRef.current = next; setPixels(next); setDirty(true) }
   function undo() {
-    if (!pixels || !undoStack.length) return
+    if (!pixels || !undoStack.length || disabled) return
     const previous = undoStack.at(-1)!
     setRedoStack(stack => [...stack, new Uint8ClampedArray(pixels.data)])
     const restored = { width: pixels.width, height: pixels.height, data: new Uint8ClampedArray(previous) }
     setUndoStack(stack => stack.slice(0, -1)); pixelsRef.current = restored; setPixels(restored); setDirty(true)
   }
   function redo() {
-    if (!pixels || !redoStack.length) return
+    if (!pixels || !redoStack.length || disabled) return
     const next = redoStack.at(-1)!
     setUndoStack(stack => [...stack, new Uint8ClampedArray(pixels.data)])
     const restored = { width: pixels.width, height: pixels.height, data: new Uint8ClampedArray(next) }
     setRedoStack(stack => stack.slice(0, -1)); pixelsRef.current = restored; setPixels(restored); setDirty(true)
   }
+  undoRef.current = undo
+  redoRef.current = redo
+  saveRef.current = () => { if (!disabled && !busy && pixelsRef.current && dirty) void run(save) }
   function patch(next: Partial<TextureOptions>) { setOptions(old => normalizeTextureOptions({ ...old, ...next })); setDirty(true) }
   function colorFor(): RGBA { return tool === 'eraser' ? [0, 0, 0, 0] : hexToRgba(color) }
 
@@ -168,10 +195,11 @@ export function TextureStudio({ projectPath, modId, revision: workspaceRevision,
     const value = await textRequest<TextureReply>({ action: 'read', projectPath, textureId })
     setSelected(textureId); setTextureIdInput(textureId); setRevision(value.revision); setCandidateId(undefined); setSourceImage('')
     const draft = readDraft(projectPath, textureId)
-    let image = value.pixels ? fromBase64(value.pixels.base64, value.pixels.width, value.pixels.height) : undefined
+    let image = value.pixels ? safeDecodeImage(value.pixels.base64, value.pixels.width, value.pixels.height) : undefined
     if (draft) {
-      if (draft.revision === value.revision) {
-        image = fromBase64(draft.base64, draft.width, draft.height)
+      const draftImage = draft.revision === value.revision ? safeDecodeImage(draft.base64, draft.width, draft.height) : undefined
+      if (draftImage) {
+        image = draftImage
         setOptions(normalizeTextureOptions(draft.options)); setCandidateId(draft.candidateId); setDirty(true); setMessage('已恢复未保存草稿')
       } else { removeDraft(projectPath, textureId); setMessage('草稿已过期，已读取工程贴图') }
     } else { setDirty(false); setMessage(value.exists ? '已读取工程贴图' : '这个贴图还不存在；导入 PNG 或直接绘制后保存') }
@@ -180,13 +208,15 @@ export function TextureStudio({ projectPath, modId, revision: workspaceRevision,
     await refreshList(textureId)
   }
   function openNew() {
+    if (disabled) return
     const image = blankImage(options.size, options.size)
     setSelected(''); setTextureIdInput(`${modId}:item/new_texture`); setRevision(null); setCandidateId(undefined); setSourceImage('')
     setPixels(image); pixelsRef.current = image; setDirty(true); setUndoStack([]); setRedoStack([]); setCandidates([]); setMessage('已创建空白画布；绘制或导入 PNG 后保存')
   }
   function applyReply(value: TextureReply) {
     if (!value.pixels) return
-    const image = fromBase64(value.pixels.base64, value.pixels.width, value.pixels.height)
+    const image = safeDecodeImage(value.pixels.base64, value.pixels.width, value.pixels.height)
+    if (!image) return
     setPixels(image); pixelsRef.current = image; setRevision(value.revision); setCandidateId(value.candidateId ?? candidateId)
     setOptions(old => ({ ...old, size: standardSize(image.width) })); setDirty(true); setUndoStack([]); setRedoStack([])
   }
@@ -219,10 +249,10 @@ export function TextureStudio({ projectPath, modId, revision: workspaceRevision,
   }
   function pointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
     const image = pixelsRef.current
-    if (!image || busy) return
+    if (!image || busy || disabled) return
     const position = point(event)
     if (!position) return
-    event.currentTarget.setPointerCapture(event.pointerId)
+    try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* synthetic pointers */ }
     if (tool === 'eyedropper') {
       const picked = rgbaAt(image, position.x, position.y)
       if (picked[3] === 0) { setColor('#000000'); setMessage('取到透明像素；使用橡皮或继续取色') }
@@ -321,44 +351,44 @@ export function TextureStudio({ projectPath, modId, revision: workspaceRevision,
     <div className="row"><div className="grow"><p className="eyebrow">TEXTURE / FABRIC</p><h2>AI 物品贴图</h2><p className="muted">常规流程在聊天里由 Agent 自动完成生成、导入与保存{allowBinding ? '与绑定' : ''}；本页用于逐像素手工润色和参数化二次优化。</p></div><span className={`badge badge-${dirty ? 'INCONCLUSIVE' : 'PASS'}`}>{dirty ? '未保存草稿' : '已同步工程'}</span></div>
     <div className="texture-layout">
       <aside className="texture-list">
-        <div className="row"><strong>工程贴图 · {textures.length}</strong><button disabled={busy} onClick={() => void run(() => refreshList(selected || undefined))}>刷新</button></div>
+        <div className="row"><strong>工程贴图 · {textures.length}</strong><button type="button" disabled={busy} onClick={() => void run(() => refreshList(selected || undefined))}>刷新</button></div>
         <input aria-label="搜索贴图" placeholder="搜索贴图" value={query} onChange={event => setQuery(event.target.value)} />
-        <button className="texture-new" disabled={busy} onClick={openNew}>＋ 新建空白</button>
-        {filtered.map(value => <button key={value.textureId} className={selected === value.textureId ? 'selected' : ''} disabled={busy} onClick={() => void run(() => loadTexture(value.textureId))}><span className="texture-thumb"><img src={value.image} alt="" /></span><span><strong>{value.name}</strong><small>{value.textureId}</small></span></button>)}
+        <button type="button" className="texture-new" disabled={busy || disabled} onClick={openNew}>＋ 新建空白</button>
+        {filtered.map(value => <button key={value.textureId} type="button" className={selected === value.textureId ? 'selected' : ''} disabled={busy} onClick={() => void run(() => loadTexture(value.textureId))}><span className="texture-thumb"><img src={value.image} alt="" /></span><span><strong>{value.name}</strong><small>{value.textureId}</small></span></button>)}
         {!filtered.length && <p className="muted">工程里还没有物品贴图。让 Agent 生成，或拖入一张 PNG。</p>}
         <div className="texture-candidates"><strong>AI 候选 · {candidates.length}</strong>
-          {candidates.map(value => <button key={value.candidateId} disabled={busy} onClick={() => void run(() => loadCandidate(value.candidateId))}><span className="texture-thumb">{value.image && <img src={value.image} alt="" />}</span><span><small>{new Date(value.createdAt).toLocaleString()}</small><small>{value.metrics ? `${value.metrics.width}×${value.metrics.height} · ${value.metrics.uniqueColors} 色` : '候选'}</small></span></button>)}
+          {candidates.map(value => <button key={value.candidateId} type="button" disabled={busy} onClick={() => void run(() => loadCandidate(value.candidateId))}><span className="texture-thumb">{value.image && <img src={value.image} alt="" />}</span><span><small>{new Date(value.createdAt).toLocaleString()}</small><small>{value.metrics ? `${value.metrics.width}×${value.metrics.height} · ${value.metrics.uniqueColors} 色` : '候选'}</small></span></button>)}
           {!candidates.length && <p className="muted">导入 AI 源图后会在这里保留候选。</p>}
         </div>
       </aside>
       <div className="texture-editor">
         <div className="texture-toolbar" role="toolbar" aria-label="像素工具">
-          {tools.map(value => <button key={value.id} disabled={!pixels || busy} aria-pressed={tool === value.id} title={`${value.label} (${value.key})`} onClick={() => setTool(value.id)}>{value.label}</button>)}
+          {tools.map(value => <button key={value.id} type="button" disabled={!pixels || busy || disabled} aria-pressed={tool === value.id} title={`${value.label} (${value.key})`} onClick={() => setTool(value.id)}>{value.label}</button>)}
           <span className="texture-toolbar-separator" />
-          <button disabled={!undoStack.length} onClick={undo}>撤销</button><button disabled={!redoStack.length} onClick={redo}>重做</button>
-          <label className="texture-inline"><input type="checkbox" checked={mirror} onChange={event => setMirror(event.target.checked)} />镜像</label>
+          <button type="button" disabled={!undoStack.length || disabled} onClick={undo}>撤销</button><button type="button" disabled={!redoStack.length || disabled} onClick={redo}>重做</button>
+          <label className="texture-inline"><input type="checkbox" checked={mirror} disabled={disabled} onChange={event => setMirror(event.target.checked)} />镜像</label>
           <label className="texture-inline"><input type="checkbox" checked={grid} onChange={event => setGrid(event.target.checked)} />网格</label>
           <label className="texture-inline">缩放<select value={zoom} onChange={event => setZoom(Number(event.target.value))}>{[8, 12, 16, 24, 32, 48].map(value => <option key={value} value={value}>{value}px</option>)}</select></label>
         </div>
         {pixels ? <div className="texture-canvas-shell pixel-checker" style={{ width: pixels.width * zoom, height: pixels.height * zoom }}>
-          <canvas ref={canvasRef} className="texture-canvas" style={{ width: pixels.width * zoom, height: pixels.height * zoom }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} />
+          <canvas ref={canvasRef} className="texture-canvas" aria-label={`AI 贴图画布 ${currentId}`} style={{ width: pixels.width * zoom, height: pixels.height * zoom }} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} />
           {grid && <div className="texture-grid" style={{ backgroundSize: `${zoom}px ${zoom}px` }} />}
         </div> : <div className="texture-empty"><strong>没有打开的贴图</strong><p>从左侧选择、新建空白，或在右侧导入 AI 生成的 PNG。</p></div>}
-        <div className="row texture-id-row"><label className="grow">贴图 ID<input value={textureIdInput} disabled={busy} onChange={event => setTextureIdInput(event.target.value)} placeholder={`${modId}:item/name`} /></label><label>当前颜色<input type="color" value={color} disabled={busy} onChange={event => setColor(event.target.value)} /></label><label>替换为<input type="color" value={replaceWith} onChange={event => setReplaceWith(event.target.value)} /></label><button disabled={!pixels || busy} onClick={() => { if (!pixels) return; const next = cloneImage(pixels); replaceColor(next, color, replaceWith); commit(next, true) }}>替换当前色</button></div>
-        <div className="texture-palette" aria-label="调色板">{palette.map(value => <button key={value} title={value} aria-pressed={color.toLowerCase() === value} className={color.toLowerCase() === value ? 'selected' : ''} style={{ background: value }} onClick={() => setColor(value)} />)}{!palette.length && <span className="muted">画布还没有不透明颜色。</span>}</div>
+        <div className="row texture-id-row"><label className="grow">贴图 ID<input value={textureIdInput} disabled={busy || disabled} onChange={event => setTextureIdInput(event.target.value)} placeholder={`${modId}:item/name`} /></label><label>当前颜色<input type="color" value={color} disabled={busy || disabled} onChange={event => setColor(event.target.value)} /></label><label>替换为<input type="color" value={replaceWith} disabled={busy || disabled} onChange={event => setReplaceWith(event.target.value)} /></label><button type="button" disabled={!pixels || busy || disabled} onClick={() => { if (!pixels) return; const next = cloneImage(pixels); replaceColor(next, color, replaceWith); commit(next, true) }}>替换当前色</button></div>
+        <div className="texture-palette" aria-label="调色板">{palette.map(value => <button key={value} type="button" aria-label={`颜色 ${value}`} title={value} disabled={disabled} aria-pressed={color.toLowerCase() === value} className={color.toLowerCase() === value ? 'selected' : ''} style={{ background: value }} onClick={() => setColor(value)} />)}{!palette.length && <span className="muted">画布还没有不透明颜色。</span>}</div>
         {analysis && <Quality analysis={analysis} />}
-        <div className="row texture-save"><button className="primary" disabled={!pixels || busy || disabled} onClick={() => void run(save)}>保存到工程</button><button disabled={!candidateId || busy} onClick={() => void run(previewSource)}>重新像素化</button><button disabled={!pixels || busy} onClick={() => void run(previewRefine)}>应用二次优化</button><span className="muted">{revision ? `revision ${revision.slice(0, 8)}` : '尚未写入工程'}</span></div>
+        <div className="row texture-save"><button type="button" className="primary" disabled={!pixels || busy || disabled} onClick={() => void run(save)}>保存到工程</button><button type="button" disabled={!candidateId || busy || disabled} onClick={() => void run(previewSource)}>重新像素化</button><button type="button" disabled={!pixels || busy || disabled} onClick={() => void run(previewRefine)}>应用二次优化</button><span className="muted">{revision ? `revision ${revision.slice(0, 8)}` : '尚未写入工程'}</span></div>
       </div>
       <aside className="texture-side">
-        <section className="texture-card"><h3>1 · 物品图标生成</h3><p className="muted">“合成像素图标”会用内置 14 种武器/工具原型和材质色阶直接画 16/32/64 原生像素图（左下→右上对角线、描边与明暗），不依赖外部图像模型；也可生成提示词包交给聊天 Agent 生图后导入。</p><label>物品描述<textarea rows={2} value={description} onChange={event => setDescription(event.target.value)} placeholder="例如：紫水晶法杖、翡翠战锤或 diamond pickaxe" /></label><label>物品 ID（可选）<input value={itemId} onChange={event => setItemId(event.target.value)} placeholder={`${modId}:amethyst_staff`} /></label><div className="row"><label>背景<select value={briefBackground} onChange={event => setBriefBackground(event.target.value as typeof briefBackground)}><option value="magenta">品红背景（推荐）</option><option value="white">白色背景</option><option value="transparent">透明背景</option></select></label><label>目标尺寸<select value={options.size} onChange={event => patch({ size: Number(event.target.value) as TextureSize })}><option value={16}>16×16</option><option value={32}>32×32</option><option value={64}>64×64</option></select></label></div><div className="row"><button disabled={busy || disabled} onClick={() => void run(synthesizeIcon)}>合成像素图标</button><button disabled={busy} onClick={() => void run(generateBrief)}>生成提示词包</button></div>
-          {brief && <div className="texture-brief"><p><strong>目标</strong> <code>{brief.target.textureId}</code> · {brief.standard}</p><label>Prompt<textarea readOnly rows={5} value={brief.prompt} /></label><button onClick={() => void copy(brief.prompt)}>复制 Prompt</button><label>Negative<textarea readOnly rows={2} value={brief.negativePrompt} /></label><button onClick={() => void copy(brief.negativePrompt)}>复制负向词</button><ol>{brief.checklist.map(value => <li key={value}>{value}</li>)}</ol></div>}
+        <section className="texture-card"><h3>1 · 物品图标生成</h3><p className="muted">“合成像素图标”会用内置 14 种武器/工具原型和材质色阶直接画 16/32/64 原生像素图（左下→右上对角线、描边与明暗），不依赖外部图像模型；也可生成提示词包交给聊天 Agent 生图后导入。</p><label>物品描述<textarea rows={2} value={description} onChange={event => setDescription(event.target.value)} placeholder="例如：紫水晶法杖、翡翠战锤或 diamond pickaxe" /></label><label>物品 ID（可选）<input value={itemId} onChange={event => setItemId(event.target.value)} placeholder={`${modId}:amethyst_staff`} /></label><div className="row"><label>背景<select value={briefBackground} onChange={event => setBriefBackground(event.target.value as typeof briefBackground)}><option value="magenta">品红背景（推荐）</option><option value="white">白色背景</option><option value="transparent">透明背景</option></select></label><label>目标尺寸<select value={options.size} onChange={event => patch({ size: Number(event.target.value) as TextureSize })}><option value={16}>16×16</option><option value={32}>32×32</option><option value={64}>64×64</option></select></label></div><div className="row"><button type="button" disabled={busy || disabled} onClick={() => void run(synthesizeIcon)}>合成像素图标</button><button type="button" disabled={busy} onClick={() => void run(generateBrief)}>生成提示词包</button></div>
+          {brief && <div className="texture-brief"><p><strong>目标</strong> <code>{brief.target.textureId}</code> · {brief.standard}</p><label>Prompt<textarea readOnly rows={5} value={brief.prompt} /></label><button type="button" onClick={() => void copy(brief.prompt)}>复制 Prompt</button><label>Negative<textarea readOnly rows={2} value={brief.negativePrompt} /></label><button type="button" onClick={() => void copy(brief.negativePrompt)}>复制负向词</button><ol>{brief.checklist.map(value => <li key={value}>{value}</li>)}</ol></div>}
         </section>
-        <section className="texture-card"><h3>2 · 导入与候选</h3><p className="muted">把 Agent 生成的 PNG 拖入或选择。导入会自动抠背景、像素化并质检。</p><input ref={fileRef} type="file" accept="image/png,.png" disabled={busy || disabled} onChange={event => void run(() => importFile(event))} /><div className="row"><button disabled={busy} onClick={() => fileRef.current?.click()}>选择 PNG</button><button disabled={!candidateId || busy} onClick={() => void run(previewSource)}>按参数重新像素化</button></div>{sourceImage && <figure className="texture-source"><img src={sourceImage} alt="AI 源图" /><figcaption>AI 源图；画布为处理结果</figcaption></figure>}<div className="texture-preview"><div className="pixel-checker"><canvas ref={previewRef} /></div><figcaption>64px 物品预览</figcaption></div></section>
-        <section className="texture-card"><h3>3 · 二次优化</h3><div className="texture-options"><label>调色板<select value={options.paletteSize} onChange={event => patch({ paletteSize: Number(event.target.value) })}>{[8, 12, 16, 20, 24, 32].map(value => <option key={value} value={value}>{value} 色</option>)}</select></label><label>抖动<select value={options.dither} onChange={event => patch({ dither: event.target.value as TextureOptions['dither'] })}><option value="none">关闭</option><option value="bayer2">Bayer 2×2</option><option value="bayer4">Bayer 4×4</option><option value="floyd">Floyd–Steinberg</option></select></label><label>描边<select value={options.outline} onChange={event => patch({ outline: Number(event.target.value) as TextureOptions['outline'] })}><option value={0}>无</option><option value={1}>轻</option><option value={2}>中</option><option value={3}>重</option></select></label><label>背景<select value={options.background} onChange={event => patch({ background: event.target.value as TextureOptions['background'] })}><option value="auto">自动抠除</option><option value="keep">保留</option><option value="chroma">色度键</option><option value="color">指定色</option></select></label><label>Alpha 阈值<input type="number" min={1} max={254} value={options.alphaThreshold} onChange={event => patch({ alphaThreshold: Number(event.target.value) })} /></label><label>容差<input type="number" min={0} max={255} value={options.backgroundTolerance} onChange={event => patch({ backgroundTolerance: Number(event.target.value) })} /></label><label>对比度<input type="number" min={-50} max={50} value={options.contrast} onChange={event => patch({ contrast: Number(event.target.value) })} /></label><label>饱和度<input type="number" min={-50} max={50} value={options.saturation} onChange={event => patch({ saturation: Number(event.target.value) })} /></label><label>材质换色<select value={options.recolor?.preset || ''} onChange={event => patch({ recolor: event.target.value ? { preset: event.target.value as NonNullable<TextureOptions['recolor']>['preset'] } : undefined })}><option value="">不换色</option><option value="wood">木</option><option value="stone">石</option><option value="iron">铁</option><option value="gold">金</option><option value="diamond">钻石</option><option value="netherite">下界合金</option><option value="amethyst">紫水晶</option></select></label></div><button disabled={!pixels || busy} onClick={() => void run(previewRefine)}>应用到画布</button><p className="muted">参数会作用到当前画布；“重新像素化”从 AI 源图重新生成。</p></section>
-        {allowBinding && (<section className="texture-card"><h3>4 · 绑定到物品</h3><select value={bindId} onChange={event => setBindId(event.target.value)} disabled={!contentDocs.length}>{contentDocs.map(value => <option key={value.id} value={value.id}>{value.value?.displayName || value.id} · {value.value?.texture || '默认纹理'}</option>)}</select><button disabled={!bindId || !pixels || busy} onClick={() => void run(bind)}>绑定当前贴图</button>{!contentDocs.length && <p className="muted">工程还没有可编辑的物品/工具/食物/护甲对象；先在“内容”工作区创建。</p>}</section>)}
+        <section className="texture-card"><h3>2 · 导入与候选</h3><p className="muted">把 Agent 生成的 PNG 拖入或选择。导入会自动抠背景、像素化并质检。</p><input ref={fileRef} type="file" accept="image/png,.png" disabled={busy || disabled} onChange={event => void run(() => importFile(event))} /><div className="row"><button type="button" disabled={busy || disabled} onClick={() => fileRef.current?.click()}>选择 PNG</button><button type="button" disabled={!candidateId || busy || disabled} onClick={() => void run(previewSource)}>按参数重新像素化</button></div>{sourceImage && <figure className="texture-source"><img src={sourceImage} alt="AI 源图" /><figcaption>AI 源图；画布为处理结果</figcaption></figure>}<div className="texture-preview"><div className="pixel-checker"><canvas ref={previewRef} aria-label="64px 物品预览" /></div><figcaption>64px 物品预览</figcaption></div></section>
+        <section className="texture-card"><h3>3 · 二次优化</h3><div className="texture-options"><label>调色板<select value={options.paletteSize} disabled={disabled} onChange={event => patch({ paletteSize: Number(event.target.value) })}>{[8, 12, 16, 20, 24, 32].map(value => <option key={value} value={value}>{value} 色</option>)}</select></label><label>抖动<select value={options.dither} disabled={disabled} onChange={event => patch({ dither: event.target.value as TextureOptions['dither'] })}><option value="none">关闭</option><option value="bayer2">Bayer 2×2</option><option value="bayer4">Bayer 4×4</option><option value="floyd">Floyd–Steinberg</option></select></label><label>描边<select value={options.outline} disabled={disabled} onChange={event => patch({ outline: Number(event.target.value) as TextureOptions['outline'] })}><option value={0}>无</option><option value={1}>轻</option><option value={2}>中</option><option value={3}>重</option></select></label><label>背景<select value={options.background} disabled={disabled} onChange={event => patch({ background: event.target.value as TextureOptions['background'] })}><option value="auto">自动抠除</option><option value="keep">保留</option><option value="chroma">色度键</option><option value="color">指定色</option></select></label><label>Alpha 阈值<input type="number" min={1} max={254} value={options.alphaThreshold} disabled={disabled} onChange={event => patch({ alphaThreshold: Number(event.target.value) })} /></label><label>容差<input type="number" min={0} max={255} value={options.backgroundTolerance} disabled={disabled} onChange={event => patch({ backgroundTolerance: Number(event.target.value) })} /></label><label>对比度<input type="number" min={-50} max={50} value={options.contrast} disabled={disabled} onChange={event => patch({ contrast: Number(event.target.value) })} /></label><label>饱和度<input type="number" min={-50} max={50} value={options.saturation} disabled={disabled} onChange={event => patch({ saturation: Number(event.target.value) })} /></label><label>材质换色<select value={options.recolor?.preset || ''} disabled={disabled} onChange={event => patch({ recolor: event.target.value ? { preset: event.target.value as NonNullable<TextureOptions['recolor']>['preset'] } : undefined })}><option value="">不换色</option><option value="wood">木</option><option value="stone">石</option><option value="iron">铁</option><option value="gold">金</option><option value="diamond">钻石</option><option value="netherite">下界合金</option><option value="amethyst">紫水晶</option></select></label></div><button type="button" disabled={!pixels || busy || disabled} onClick={() => void run(previewRefine)}>应用到画布</button><p className="muted">参数会作用到当前画布；“重新像素化”从 AI 源图重新生成。</p></section>
+        {allowBinding && (<section className="texture-card"><h3>4 · 绑定到物品</h3><select value={bindId} onChange={event => setBindId(event.target.value)} disabled={!contentDocs.length || disabled}>{contentDocs.map(value => <option key={value.id} value={value.id}>{value.value?.displayName || value.id} · {value.value?.texture || '默认纹理'}</option>)}</select><button type="button" disabled={!bindId || !pixels || busy || disabled} onClick={() => void run(bind)}>绑定当前贴图</button>{!contentDocs.length && <p className="muted">工程还没有可编辑的物品/工具/食物/护甲对象；先在“内容”工作区创建。</p>}</section>)}
       </aside>
     </div>
-    {error && <p role="alert" className="message error top-message">{error}<button onClick={() => setError('')}>收起</button></p>}
+    {error && <p role="alert" className="message error top-message">{error}<button type="button" onClick={() => setError('')}>收起</button></p>}
     {message && <p role="status" className="message top-message">{message}</p>}
   </section>
 }

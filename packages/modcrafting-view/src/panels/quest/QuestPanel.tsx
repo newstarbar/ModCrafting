@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { questAction, questBook } from '../../client.ts'
 import { useRevisionReload } from '../../useRevisionReload.ts'
 import { NodeGraph, type GraphEdge, type GraphNode } from '../../graph/NodeGraph.tsx'
 import { freeSlot } from '../../graph/layout.ts'
 import { SplitPane } from '../../shell/SplitPane.tsx'
 import { TreeView, type TreeNode } from '../../shell/TreeView.tsx'
+import { formatUiError, isAbortError, safeSessionGet, safeSessionSet } from '../../ui-utils.ts'
 import {
   QUEST_SHAPES,
   QUEST_SHAPE_LABELS,
@@ -25,13 +26,14 @@ const STORAGE_KEY = 'modcrafting-quest-workspace'
  * preview → save so the revision check happens against the exact state the user
  * saw.
  */
-export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
+export function QuestPanel({ workspacePath, memberId, readOnly, revision, onDirtyChange }: {
   workspacePath: string
   memberId?: string
   readOnly: boolean
   revision?: string
+  onDirtyChange?: (dirty: boolean) => void
 }) {
-  const [input, setInput] = useState(workspacePath || sessionStorage.getItem(STORAGE_KEY) || '')
+  const [input, setInput] = useState(() => workspacePath || safeSessionGet(STORAGE_KEY))
   const [path, setPath] = useState(workspacePath)
   const [book, setBook] = useState<QuestBookDetail>()
   const [chapterFile, setChapterFile] = useState('')
@@ -43,6 +45,12 @@ export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const loadSeqRef = useRef(0)
+
+  useEffect(() => {
+    onDirtyChange?.(ops.length > 0)
+    return () => { onDirtyChange?.(false) }
+  }, [ops.length, onDirtyChange])
 
   useEffect(() => {
     if (workspacePath && workspacePath !== path) void load(workspacePath)
@@ -50,22 +58,26 @@ export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspacePath])
 
-  async function load(target = path) {
+  async function load(target = path, keepNotice = false) {
     const trimmed = target.trim()
     if (!trimmed) { setError('先填入整合包目录。'); return }
-    setBusy(true); setError(''); setNotice('')
+    const seq = ++loadSeqRef.current
+    setBusy(true); setError('')
+    if (!keepNotice) setNotice('')
     try {
       const value = await questBook(trimmed, memberId)
+      if (seq !== loadSeqRef.current) return
       setBook(value.book)
       setPath(trimmed)
-      sessionStorage.setItem(STORAGE_KEY, trimmed)
+      safeSessionSet(STORAGE_KEY, trimmed)
       setChapterFile((current) => value.book.chapters.some((chapter) => chapter.file === current) ? current : value.book.chapters[0]?.file ?? '')
       setQuestId('')
       setOps([]); setMoved({})
     } catch (cause) {
+      if (seq !== loadSeqRef.current || isAbortError(cause)) return
       setBook(undefined)
-      setError(String(cause))
-    } finally { setBusy(false) }
+      setError(formatUiError(cause))
+    } finally { if (seq === loadSeqRef.current) setBusy(false) }
   }
 
   const chapter: ChapterSummary | undefined = book?.chapters.find((value) => value.file === chapterFile)
@@ -125,7 +137,7 @@ export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
   const pending = ops.length
 
   function pushMove(id: string, x: number, y: number) {
-    if (!chapter) return
+    if (!chapter || readOnly) return
     setMoved((current) => ({ ...current, [id]: { x, y } }))
     setOps((current) => [
       ...current.filter((operation) => !(operation.op === 'move' && operation.questId === id)),
@@ -134,7 +146,7 @@ export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
   }
 
   function applyText() {
-    if (!chapter || !quest || !book) return
+    if (!chapter || !quest || !book || readOnly) return
     const lines = description.split('\n')
     while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop()
     setOps((current) => [
@@ -156,7 +168,8 @@ export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
   }
 
   async function save() {
-    if (!book || ops.length === 0) return
+    if (!book || ops.length === 0 || readOnly) return
+    const savedCount = ops.length
     setBusy(true); setError(''); setNotice('')
     try {
       const previewed = await questAction<{ previewRevision: string }>({
@@ -174,11 +187,11 @@ export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
         previewRevision: previewed.previewRevision,
         ops
       })
-      setNotice(`已保存 ${ops.length} 项修改。`)
       setOps([]); setMoved({})
-      await load(path)
+      setNotice(`已保存 ${savedCount} 项修改。`)
+      await load(path, true)
     } catch (cause) {
-      setError(String(cause))
+      if (!isAbortError(cause)) setError(formatUiError(cause))
     } finally { setBusy(false) }
   }
 
@@ -309,7 +322,7 @@ export function QuestPanel({ workspacePath, memberId, readOnly, revision }: {
               edges={edges}
               selectedId={questId}
               onSelect={setQuestId}
-              onMove={pushMove}
+              onMove={readOnly ? undefined : pushMove}
               onAdd={readOnly ? undefined : addQuest}
               emptyHint={readOnly ? '这个章节还没有任务。' : '双击空白处新建任务；拖动节点调整位置。'}
             />

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { UserFeedbackItem, WorkspaceMemberState } from '../../../modcrafting-core/src/contracts.ts'
 import { isPanelId, type PanelId } from '../../../modcrafting-core/src/panels.ts'
 import { IconCheck, IconCopy, IconSend, IconTrash, IconX, PanelIcon } from '../Icon.tsx'
+import { formatUiError } from '../ui-utils.ts'
 import { legacyPanels, PANEL_META, panelGroups, panelLabel } from './registry.ts'
 
 export interface WorkbenchContext {
@@ -14,6 +15,7 @@ export interface WorkbenchContext {
   failedJobs: number
   readOnly: boolean
   recommended: readonly string[]
+  dirtyPanels?: ReadonlySet<string>
   members?: readonly WorkspaceMemberState[]
   activeMemberId?: string
   onSelectMember?: (memberId: string) => void
@@ -71,6 +73,7 @@ export function WorkbenchShell({
   const [note, setNote] = useState('')
   const [sending, setSending] = useState(false)
   const [sentHint, setSentHint] = useState('')
+  const [sentError, setSentError] = useState('')
   const [copiedPrompt, setCopiedPrompt] = useState(false)
   const unreadFeedback = (context.pendingFeedback ?? []).filter((item) => !item.acknowledgedAt)
   const isAuxActive = auxPanels.some((p) => p.id === active)
@@ -78,13 +81,13 @@ export function WorkbenchShell({
   async function sendQuickNote() {
     const text = note.trim()
     if (!text || !context.onQuickFeedback) return
-    setSending(true); setSentHint('')
+    setSending(true); setSentHint(''); setSentError('')
     try {
       await context.onQuickFeedback(text, active)
       setNote('')
       setSentHint('已加入待处理队列，AI 下一轮 MCP 调用会自动读取。')
     } catch (cause) {
-      setSentHint(String(cause))
+      setSentError(formatUiError(cause))
     } finally {
       setSending(false)
     }
@@ -137,16 +140,20 @@ export function WorkbenchShell({
                 : id === 'build' && context.runningJobs > 0
                   ? context.runningJobs
                   : 0
+            const isDirty = Boolean(context.dirtyPanels?.has(id))
             return (
               <button
                 key={id}
+                type="button"
+                title={entryMeta.hint}
                 aria-current={active === id ? 'page' : undefined}
                 onClick={() => onNavigate(id)}
               >
                 <span className="nav-icon" aria-hidden><PanelIcon id={id} size="sm" /></span>
                 <span className="nav-label">{entryMeta.label}</span>
+                {isDirty && <span className="nav-dirty-dot" title="有未保存草稿" aria-label="有未保存草稿" />}
                 {badgeCount > 0 && <span className="nav-count">{badgeCount}</span>}
-                {badgeCount === 0 && context.recommended.includes(id) && <i title="Agent 当前推荐" />}
+                {badgeCount === 0 && !isDirty && context.recommended.includes(id) && <i title="Agent 当前推荐" />}
               </button>
             )
           })}
@@ -156,16 +163,22 @@ export function WorkbenchShell({
           <details className="nav-aux" open={isAuxActive}>
             <summary>扩展与模板工具</summary>
             <div className="nav-group">
-              {auxPanels.map(({ id, meta: entryMeta }) => (
-                <button
-                  key={id}
-                  aria-current={active === id ? 'page' : undefined}
-                  onClick={() => onNavigate(id)}
-                >
-                  <span className="nav-icon" aria-hidden><PanelIcon id={id} size="sm" /></span>
-                  <span className="nav-label">{entryMeta.label}</span>
-                </button>
-              ))}
+              {auxPanels.map(({ id, meta: entryMeta }) => {
+                const isDirty = Boolean(context.dirtyPanels?.has(id))
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    title={entryMeta.hint}
+                    aria-current={active === id ? 'page' : undefined}
+                    onClick={() => onNavigate(id)}
+                  >
+                    <span className="nav-icon" aria-hidden><PanelIcon id={id} size="sm" /></span>
+                    <span className="nav-label">{entryMeta.label}</span>
+                    {isDirty && <span className="nav-dirty-dot" title="有未保存草稿" aria-label="有未保存草稿" />}
+                  </button>
+                )
+              })}
             </div>
           </details>
         )}
@@ -195,7 +208,7 @@ export function WorkbenchShell({
               <p className="eyebrow">AI COLLABORATION</p>
               <strong>协作与反馈队列</strong>
             </div>
-            <button type="button" className="icon-btn" title="关闭抽屉" onClick={onCloseDrawer}><IconX size="sm" /></button>
+            <button type="button" className="icon-btn" aria-label="关闭抽屉" title="关闭抽屉 (Esc)" onClick={onCloseDrawer}><IconX size="sm" /></button>
           </div>
 
           <section className="context-card">
@@ -217,7 +230,7 @@ export function WorkbenchShell({
             <section className="context-card">
               <p className="eyebrow">Agent 推荐跳转</p>
               <div className="context-recommended">
-                {recommendations.map((id) => <button key={id} onClick={() => onNavigate(id)}>
+                {recommendations.map((id) => <button key={id} type="button" onClick={() => onNavigate(id)}>
                   <span aria-hidden><PanelIcon id={id} size="xs" /></span>{panelLabel(id)}
                 </button>)}
               </div>
@@ -234,15 +247,17 @@ export function WorkbenchShell({
                 <textarea
                   rows={3}
                   value={note}
+                  aria-label="给 AI 发送协作批注"
                   onChange={(event) => setNote(event.target.value)}
                   placeholder={`针对“${meta.label}”提出修改意见、视觉瑕疵或下一步要求…`}
                 />
                 <div className="row">
-                  <button className="primary grow" disabled={sending || !note.trim()} onClick={() => void sendQuickNote()}>
+                  <button type="button" className="primary grow" disabled={sending || !note.trim()} onClick={() => void sendQuickNote()}>
                     <IconSend size="xs" />{sending ? '发送中…' : '加入 AI 队列'}
                   </button>
                 </div>
                 {sentHint && <small className="tone-ok">{sentHint}</small>}
+                {sentError && <small className="tone-bad" role="alert">{sentError}</small>}
               </div>
             )}
 
@@ -260,7 +275,7 @@ export function WorkbenchShell({
                     <div className="row between">
                       <span className="pill">{FEEDBACK_KIND_LABELS[item.kind] ?? item.kind} · {panelLabel(item.panel)}</span>
                       {!context.readOnly && context.onDeleteFeedback && (
-                        <button type="button" className="icon-btn-tiny" title="撤回此条反馈" onClick={() => void context.onDeleteFeedback?.(item.id)}>
+                        <button type="button" className="icon-btn-tiny" aria-label="撤回此条反馈" title="撤回此条反馈" onClick={() => void context.onDeleteFeedback?.(item.id)}>
                           <IconTrash size="xs" />
                         </button>
                       )}
@@ -289,6 +304,6 @@ export function WorkbenchShell({
         </optgroup>)}
       </select></label>
     </nav>
-    <footer>ModCrafting Studio · SSE 实时同步 · 规划/资产/报告按会话隔离</footer>
+    <footer className="workbench-footer">ModCrafting Studio · SSE 实时同步 · 规划/资产/报告按会话隔离 · Ctrl/⌘+K 快速跳转</footer>
   </>
 }

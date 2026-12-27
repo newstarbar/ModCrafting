@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { safeLocalGet, safeLocalSet } from '../ui-utils.ts'
 
 /**
  * Draggable two-column split.
@@ -24,13 +25,14 @@ export function SplitPane({
 }) {
   const [width, setWidth] = useState(() => {
     if (!storageKey) return initialWidth
-    const stored = Number(localStorage.getItem(`modcrafting-split:${storageKey}`))
+    const raw = safeLocalGet(`modcrafting-split:${storageKey}`)
+    const stored = raw ? Number(raw) : NaN
     return Number.isFinite(stored) && stored >= min && stored <= max ? stored : initialWidth
   })
   const dragging = useRef<{ startX: number; startWidth: number } | null>(null)
 
   useEffect(() => {
-    if (storageKey) localStorage.setItem(`modcrafting-split:${storageKey}`, String(width))
+    if (storageKey) safeLocalSet(`modcrafting-split:${storageKey}`, String(width))
   }, [storageKey, width])
 
   return <div className="split-pane" style={{ gridTemplateColumns: `${width}px 6px minmax(0, 1fr)` }}>
@@ -42,7 +44,7 @@ export function SplitPane({
       aria-label="调整分栏宽度"
       tabIndex={0}
       onPointerDown={(event) => {
-        event.currentTarget.setPointerCapture(event.pointerId)
+        try { event.currentTarget.setPointerCapture(event.pointerId) } catch { /* synthetic pointers */ }
         dragging.current = { startX: event.clientX, startWidth: width }
       }}
       onPointerMove={(event) => {

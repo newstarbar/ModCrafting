@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { action } from '../../client.ts'
 import { PanelEmptyState } from '../../shell/PanelState.tsx'
+import { formatUiError, isAbortError } from '../../ui-utils.ts'
 import { ReplayCanvas } from './ReplayCanvas.tsx'
 
 type BuildRow = { buildId: string; name?: string; revision?: string; blockCount?: number; size?: [number, number, number] }
@@ -33,7 +34,7 @@ const OP_LABELS: Record<string, string> = {
  * door last. That is the difference between "watch the AI build" and a decorative
  * fade-in — the sequence is the actual sequence of ops the Agent wrote.
  */
-export function BuildReplayPanel({ projectPath, readOnly, revision }: { projectPath: string; readOnly: boolean; revision?: string }) {
+export function BuildReplayPanel({ projectPath, revision }: { projectPath: string; readOnly: boolean; revision?: string }) {
   const [builds, setBuilds] = useState<BuildRow[]>([])
   const [selected, setSelected] = useState('')
   const [replay, setReplay] = useState<Replay>()
@@ -44,18 +45,21 @@ export function BuildReplayPanel({ projectPath, readOnly, revision }: { projectP
   const [speed, setSpeed] = useState(40)
   const [stepMode, setStepMode] = useState(false)
   const last = useRef(0)
+  const loadSeqRef = useRef(0)
 
   const load = useCallback(async (buildId: string) => {
+    const seq = ++loadSeqRef.current
     setLoading('读取建筑')
     setError('')
     try {
       const value = await action<Replay & { ok: true }>({ operation: 'build_replay', projectPath, buildId })
+      if (seq !== loadSeqRef.current) return
       setReplay(value)
       setSelected(buildId)
       setCursor(0)
       setPlaying(false)
-    } catch (cause) { setError(String(cause)) }
-    finally { setLoading('') }
+    } catch (cause) { if (seq === loadSeqRef.current && !isAbortError(cause)) setError(formatUiError(cause)) }
+    finally { if (seq === loadSeqRef.current) setLoading('') }
   }, [projectPath])
 
   useEffect(() => {
@@ -69,7 +73,7 @@ export function BuildReplayPanel({ projectPath, readOnly, revision }: { projectP
         if (next && next !== selected) void load(next)
         else if (!next) setReplay(undefined)
       })
-      .catch((cause) => { if (active) setError(String(cause)) })
+      .catch((cause) => { if (active && !isAbortError(cause)) setError(formatUiError(cause)) })
       .finally(() => { if (active) setLoading('') })
     return () => { active = false }
     // The revision is the project fingerprint the shell polls; a new saved build
@@ -137,20 +141,20 @@ export function BuildReplayPanel({ projectPath, readOnly, revision }: { projectP
   return <section className="panel replay-workspace" aria-label="搭建回放">
     <div className="row replay-toolbar">
       <label className="grow">建筑
-        <select value={selected} disabled={readOnly || Boolean(loading)} onChange={(event) => void load(event.target.value)}>
+        <select value={selected} disabled={Boolean(loading)} onChange={(event) => void load(event.target.value)}>
           {builds.map(build => <option key={build.buildId} value={build.buildId}>{build.name ? `${build.name} · ${build.buildId}` : build.buildId}{build.blockCount !== undefined ? ` · ${build.blockCount} 块` : ''}</option>)}
         </select>
       </label>
-      <button disabled={Boolean(loading)} onClick={() => selected && void load(selected)}>重新读取</button>
+      <button type="button" disabled={Boolean(loading)} onClick={() => selected && void load(selected)}>重新读取</button>
     </div>
     {replay && <>
       <div className="replay-stage">
         <ReplayCanvas replay={replay} placed={Math.floor(cursor)} />
       </div>
       <div className="row replay-controls">
-        <button className="primary" onClick={() => playing ? setPlaying(false) : play()}>{playing ? '暂停' : cursor >= total ? '重播' : '播放'}</button>
-        <button disabled={!replay.steps.length || cursor >= total} onClick={nextStep}>下一步</button>
-        <button onClick={() => { setCursor(0); setPlaying(false) }}>回到开始</button>
+        <button type="button" className="primary" onClick={() => playing ? setPlaying(false) : play()}>{playing ? '暂停' : cursor >= total ? '重播' : '播放'}</button>
+        <button type="button" disabled={!replay.steps.length || cursor >= total} onClick={nextStep}>下一步</button>
+        <button type="button" onClick={() => { setCursor(0); setPlaying(false) }}>回到开始</button>
         <label className="replay-range">进度
           <input type="range" min={0} max={total} step={1} value={Math.floor(cursor)} onChange={(event) => { setPlaying(false); setCursor(Number(event.target.value)) }} />
         </label>
@@ -174,7 +178,7 @@ export function BuildReplayPanel({ projectPath, readOnly, revision }: { projectP
           const done = step.first + step.count - 1 <= Math.floor(cursor)
           const current = stepAt?.index === step.index
           return <li key={step.index} className={`replay-step${done ? ' done' : ''}${current ? ' current' : ''}`}>
-            <button onClick={() => { setPlaying(false); setCursor(Math.min(total, step.first + step.count - 1)) }} title={`跳到第 ${step.index + 1} 个操作之后`}>
+            <button type="button" onClick={() => { setPlaying(false); setCursor(Math.min(total, step.first + step.count - 1)) }} title={`跳到第 ${step.index + 1} 个操作之后`}>
               <strong>{OP_LABELS[step.op] ?? step.op}</strong><small>{step.count} 块</small>
             </button>
           </li>

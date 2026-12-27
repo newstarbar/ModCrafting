@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PackLock, PackManifest, ResolveFinding, ResolveVerdict } from '../../../../modcrafting-core/src/pack-model.ts'
 import type { PackEntry } from '../../../../modcrafting-core/src/workspace-model.ts'
 import { PanelEmptyState, PanelErrorState } from '../../shell/PanelState.tsx'
 import { action } from '../../client.ts'
+import { formatUiError, isAbortError } from '../../ui-utils.ts'
 import { useRevisionReload } from '../../useRevisionReload.ts'
 
 interface PackWorkspaceView {
@@ -73,20 +74,24 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly, revision }
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const reloadSeqRef = useRef(0)
 
   async function reload(showLoading = false): Promise<void> {
-    if (!workspacePath) { setPhase('idle'); return }
+    if (!workspacePath) { setPhase('idle'); setWorkspace(undefined); return }
+    const seq = ++reloadSeqRef.current
     if (showLoading) setPhase('loading')
     setLoadError('')
     try {
       const value = await action<PackWorkspaceView>({ operation: 'pack_workspace', request: { action: 'load', workspacePath } })
+      if (seq !== reloadSeqRef.current) return
       setWorkspace(value)
       setPhase('ready')
     } catch (cause) {
+      if (seq !== reloadSeqRef.current || isAbortError(cause)) return
       const text = String(cause)
       setWorkspace(undefined)
       if (text.includes('PACK_NOT_FOUND')) setPhase('missing')
-      else { setPhase('error'); setLoadError(text) }
+      else { setPhase('error'); setLoadError(formatUiError(cause)) }
     }
   }
 
@@ -105,10 +110,11 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly, revision }
     try {
       return await work()
     } catch (cause) {
+      if (isAbortError(cause)) return undefined
       const text = String(cause)
       setError(text.includes('PACK_REVISION_CONFLICT')
-        ? `${text}（清单已被其他面板或编辑器修改，请先点“重新读取”。）`
-        : text)
+        ? '清单已被其他面板或编辑器修改（版本冲突），请先点击「重新读取」后再操作。'
+        : formatUiError(cause))
       return undefined
     } finally {
       setBusy('')
@@ -175,8 +181,9 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly, revision }
       setOverwriteKind(undefined)
       setNotice(`已导出到 ${value.file}`)
     } catch (cause) {
+      if (isAbortError(cause)) return
       const text = String(cause)
-      setError(text)
+      setError(formatUiError(cause))
       if (text.includes('EXPORT_EXISTS')) {
         setOverwriteKind(kind)
         setNotice('导出目标已存在。确认要覆盖时点“覆盖导出”。')
@@ -195,7 +202,7 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly, revision }
     />
   }
 
-  if (phase === 'loading') return <PanelEmptyState icon="◫" title="整合包" description="读取清单中…" />
+  if (phase === 'idle' || phase === 'loading') return <PanelEmptyState icon="◫" title="整合包" description="读取清单中…" />
   if (phase === 'error') return <PanelErrorState title="无法读取整合包" message={loadError} retry={() => void reload(true)} hint="确认目录存在且 pack.json 是合法 JSON，然后重新读取。" />
 
   if (phase === 'missing') {
@@ -204,34 +211,38 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly, revision }
       <h2>建立整合包清单</h2>
       <p className="muted">这个目录还没有 <code>pack.json</code>。清单是人工审阅的唯一入口：它记录“要什么”，锁文件记录“解析成了什么版本”。</p>
       <div className="pack-create">
-        <label>名称<input value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：空岛任务之旅" /></label>
-        <label>版本<input value={version} onChange={(event) => setVersion(event.target.value)} placeholder="0.1.0" /></label>
-        <label>目标<input value={targetId} onChange={(event) => setTargetId(event.target.value)} placeholder="fabric@1.21.4" /></label>
-        <button className="primary" disabled={readOnly || Boolean(busy) || !targetId.trim() || !/^\d+\.\d+\.\d+/.test(version.trim())} onClick={() => void create()}>{busy || '创建清单'}</button>
+        <label>名称<input value={name} disabled={readOnly || Boolean(busy)} onChange={(event) => setName(event.target.value)} placeholder="例如：空岛任务之旅" /></label>
+        <label>版本<input value={version} disabled={readOnly || Boolean(busy)} onChange={(event) => setVersion(event.target.value)} placeholder="0.1.0" /></label>
+        <label>目标<input value={targetId} disabled={readOnly || Boolean(busy)} onChange={(event) => setTargetId(event.target.value)} placeholder="fabric@1.21.4" /></label>
+        <button type="button" className="primary" disabled={readOnly || Boolean(busy) || !targetId.trim() || !/^\d+\.\d+\.\d+/.test(version.trim())} onClick={() => void create()}>{busy || '创建清单'}</button>
       </div>
       {error && <p className="error">{error}</p>}
     </section>
   }
 
-  const entries = workspace?.manifest.entries ?? []
-  const lockEntries = workspace?.lock?.entries ?? []
+  if (!workspace) {
+    return <PanelEmptyState icon="◫" title="整合包" description="读取清单中…" />
+  }
+
+  const entries = workspace.manifest.entries ?? []
+  const lockEntries = workspace.lock?.entries ?? []
   const dependencyEntries = lockEntries.filter((entry) => entry.origin === 'dependency')
-  const drift = workspace?.drift
+  const drift = workspace.drift
   const drifted = Boolean(drift && (drift.missingInLock.length > 0 || drift.extraInLock.length > 0))
 
   return <section className="panel pack-workspace">
-    <p className="eyebrow">PACK MANIFEST · {workspace!.revision.slice(0, 12)}</p>
+    <p className="eyebrow">PACK MANIFEST · {workspace.revision.slice(0, 12)}</p>
     <div className="row pack-heading">
-      <div className="grow"><h2>{workspace!.manifest.name}</h2><p className="muted">{workspace!.path}</p></div>
-      <button onClick={() => void reload()} disabled={Boolean(busy)}>重新读取</button>
+      <div className="grow"><h2>{workspace.manifest.name}</h2><p className="muted">{workspace.path}</p></div>
+      <button type="button" onClick={() => void reload()} disabled={Boolean(busy)}>重新读取</button>
     </div>
 
     <div className="pack-summary">
-      <div><span>版本</span><strong>{workspace!.manifest.version}</strong></div>
-      <div><span>目标</span><strong>{workspace!.manifest.targetId}</strong></div>
+      <div><span>版本</span><strong>{workspace.manifest.version}</strong></div>
+      <div><span>目标</span><strong>{workspace.manifest.targetId}</strong></div>
       <div><span>条目</span><strong>{entries.length}</strong></div>
       <div><span>已锁定</span><strong>{lockEntries.length}</strong></div>
-      <div><span>锁文件</span><strong>{workspace!.lock ? workspace!.lock.generatedAt.slice(0, 10) : '未生成'}</strong></div>
+      <div><span>锁文件</span><strong>{workspace.lock ? workspace.lock.generatedAt.slice(0, 10) : '未生成'}</strong></div>
     </div>
 
     {error && <p className="error">{error}</p>}
@@ -239,11 +250,11 @@ export function PackPanel({ workspacePath, initialTargetId, readOnly, revision }
     {drifted && <p className="pack-warning">清单与锁文件不一致：{drift!.missingInLock.length > 0 ? `缺少 ${drift!.missingInLock.join('、')}` : ''}{drift!.missingInLock.length > 0 && drift!.extraInLock.length > 0 ? '；' : ''}{drift!.extraInLock.length > 0 ? `多出 ${drift!.extraInLock.join('、')}` : ''}。导出前必须重新求解。</p>}
 
     <div className="row pack-actions">
-      <button className="primary" disabled={readOnly || Boolean(busy)} onClick={() => void solve()}>{busy === '求解依赖' ? '求解中…' : '求解并写锁'}</button>
-      <button disabled={readOnly || Boolean(busy) || !workspace!.lock || drifted} onClick={() => void exportAs('mrpack')}>导出 .mrpack</button>
-      <button disabled={readOnly || Boolean(busy) || !workspace!.lock || drifted} onClick={() => void exportAs('prism')}>导出 Prism 实例</button>
-      {overwriteKind && <button disabled={readOnly || Boolean(busy)} onClick={() => void exportAs(overwriteKind, true)}>覆盖导出</button>}
-      {(workspace!.lock && !drifted) && <span className="muted">导出读取锁文件；清单改动后需要重新求解。</span>}
+      <button type="button" className="primary" disabled={readOnly || Boolean(busy)} onClick={() => void solve()}>{busy === '求解依赖' ? '求解中…' : '求解并写锁'}</button>
+      <button type="button" disabled={readOnly || Boolean(busy) || !workspace.lock || drifted} onClick={() => void exportAs('mrpack')}>导出 .mrpack</button>
+      <button type="button" disabled={readOnly || Boolean(busy) || !workspace.lock || drifted} onClick={() => void exportAs('prism')}>导出 Prism 实例</button>
+      {overwriteKind && <button type="button" disabled={readOnly || Boolean(busy)} onClick={() => void exportAs(overwriteKind, true)}>覆盖导出</button>}
+      {(workspace.lock && !drifted) && <span className="muted">导出读取锁文件；清单改动后需要重新求解。</span>}
     </div>
 
     <table className="pack-table">

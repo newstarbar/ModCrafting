@@ -3,6 +3,7 @@ import { action, mediaUrl } from '../../client.ts'
 import { TextureStudio } from '../../TextureStudio.tsx'
 import type { NativeSoundEntry, NativeTextureEntry } from '../../../../modcrafting-core/src/native-assets.ts'
 import { IconCheck, IconDownload, IconPalette, IconRefresh, IconSend, IconSparkles, IconVolume } from '../../Icon.tsx'
+import { formatUiError, isAbortError, isEditableTarget } from '../../ui-utils.ts'
 
 type Tool = 'pencil' | 'eraser' | 'eyedropper' | 'fill' | 'line' | 'rect'
 
@@ -27,11 +28,24 @@ function rgbaToHex(r: number, g: number, b: number): string {
   return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')
 }
 
-function decodeBase64(b64: string): Uint8ClampedArray {
-  const bin = atob(b64)
-  const out = new Uint8ClampedArray(bin.length)
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i)
+function decodeBase64Pixels(b64: string, width: number, height: number): Uint8ClampedArray {
+  const expected = Math.max(1, width) * Math.max(1, height) * 4
+  const out = new Uint8ClampedArray(expected)
+  try {
+    const bin = atob(b64)
+    const len = Math.min(bin.length, expected)
+    for (let i = 0; i < len; i += 1) out[i] = bin.charCodeAt(i)
+  } catch {
+    /* corrupt base64 falls back to blank canvas rather than crashing the panel */
+  }
   return out
+}
+
+function normalizedPixels(pixels: Uint8ClampedArray, width: number, height: number): Uint8ClampedArray<ArrayBuffer> {
+  const expected = Math.max(1, width) * Math.max(1, height) * 4
+  const copy = new Uint8ClampedArray(expected)
+  copy.set(pixels.subarray(0, expected))
+  return copy
 }
 
 function computeFitZoom(w: number, h: number): number {
@@ -47,8 +61,9 @@ function computeFitZoom(w: number, h: number): number {
 function pixelsToPngDataUrl(pixels: Uint8ClampedArray, width: number, height: number): string {
   const off = document.createElement('canvas')
   off.width = width; off.height = height
-  const ctx = off.getContext('2d')!
-  ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
+  const ctx = off.getContext('2d')
+  if (!ctx) return ''
+  ctx.putImageData(new ImageData(normalizedPixels(pixels, width, height), width, height), 0, 0)
   return off.toDataURL('image/png')
 }
 
@@ -60,7 +75,8 @@ export function NativeTextureStudio({
   initialSubTab,
   initialAssetId,
   audio = true,
-  contentBinding = true
+  contentBinding = true,
+  onDirtyChange
 }: {
   projectPath: string
   modId: string
@@ -72,6 +88,7 @@ export function NativeTextureStudio({
   audio?: boolean
   /** Binding to item definitions requires the content module. */
   contentBinding?: boolean
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const [mode, setMode] = useState<'native' | 'audio' | 'ai'>(() =>
     initialSubTab === 'audio' && audio ? 'audio' : initialSubTab === 'ai' ? 'ai' : 'native'
@@ -97,6 +114,7 @@ export function NativeTextureStudio({
   const [newName, setNewName] = useState('')
   const [newSize, setNewSize] = useState<16 | 32 | 64 | 128>(16)
   const [dirty, setDirty] = useState(false)
+  const [aiDirty, setAiDirty] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [audioNote, setAudioNote] = useState('')
@@ -107,6 +125,15 @@ export function NativeTextureStudio({
   const lastPt = useRef<{ x: number; y: number } | null>(null)
   const startPt = useRef<{ x: number; y: number } | null>(null)
   const snapshotBeforeStroke = useRef<Uint8ClampedArray | null>(null)
+  const listSeqRef = useRef(0)
+  const loadSeqRef = useRef(0)
+
+  const anyDirty = dirty || aiDirty
+
+  useEffect(() => {
+    onDirtyChange?.(anyDirty)
+    return () => { onDirtyChange?.(false) }
+  }, [anyDirty, onDirtyChange])
 
   useEffect(() => {
     const next = initialSubTab === 'audio' && !audio ? 'native' : initialSubTab
@@ -121,6 +148,7 @@ export function NativeTextureStudio({
   }, [dirty])
 
   async function refreshList(pick?: string, forceReloadCurrent = false) {
+    const seq = ++listSeqRef.current
     setError('')
     try {
       const [texRes, soundRes] = await Promise.all([
@@ -129,6 +157,7 @@ export function NativeTextureStudio({
           ? action<{ sounds: NativeSoundEntry[] }>({ operation: 'native_sounds', projectPath }).catch(() => ({ sounds: [] }))
           : Promise.resolve({ sounds: [] })
       ])
+      if (seq !== listSeqRef.current) return
       setTextures(texRes.textures)
       setSounds(audio ? (soundRes.sounds ?? []) : [])
       const wanted = pick || initialAssetId || selected
@@ -137,25 +166,31 @@ export function NativeTextureStudio({
       if (next && (next !== selected || forceReloadCurrent || (match && match.revision !== revision && !dirty))) {
         void loadTexture(next, true)
       }
-    } catch (e) { setError(String(e)) }
+    } catch (e) {
+      if (seq === listSeqRef.current && !isAbortError(e)) setError(formatUiError(e))
+    }
   }
 
   async function loadTexture(name: string, skipConfirm = false) {
     if (!skipConfirm && dirty && name !== selected && !window.confirm('当前贴图有未保存改动，确定切换并放弃草稿吗？')) return
+    const seq = ++loadSeqRef.current
     setError(''); setStatus('')
     try {
       const res = await action<{ exists: boolean; width?: number; height?: number; pixelsBase64?: string; revision: string | null }>({
         operation: 'native_texture_read', projectPath, texturePath: name
       })
+      if (seq !== loadSeqRef.current) return
       setSelected(name)
-      const w = res.width ?? 16, h = res.height ?? 16
+      const w = Math.max(1, res.width ?? 16), h = Math.max(1, res.height ?? 16)
       setWidth(w); setHeight(h)
-      setPixels(res.pixelsBase64 ? decodeBase64(res.pixelsBase64) : new Uint8ClampedArray(w * h * 4))
+      setPixels(res.pixelsBase64 ? decodeBase64Pixels(res.pixelsBase64, w, h) : new Uint8ClampedArray(w * h * 4))
       setRevision(res.revision)
       setHistory([]); setRedoStack([]); setDirty(false)
       setZoom(computeFitZoom(w, h))
       setShowGrid(Math.max(w, h) <= 64)
-    } catch (e) { setError(String(e)) }
+    } catch (e) {
+      if (seq === loadSeqRef.current && !isAbortError(e)) setError(formatUiError(e))
+    }
   }
 
   useEffect(() => { void refreshList(initialAssetId) }, [projectPath, projectRevision, initialAssetId, audio])
@@ -164,11 +199,13 @@ export function NativeTextureStudio({
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const cw = Math.max(1, Math.round(width * zoom))
-    const ch = Math.max(1, Math.round(height * zoom))
+    const safeW = Math.max(1, width), safeH = Math.max(1, height)
+    const cw = Math.max(1, Math.round(safeW * zoom))
+    const ch = Math.max(1, Math.round(safeH * zoom))
     canvas.width = cw
     canvas.height = ch
-    const ctx = canvas.getContext('2d')!
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
     ctx.imageSmoothingEnabled = false
 
     // Checkerboard background scaled comfortably
@@ -182,24 +219,31 @@ export function NativeTextureStudio({
 
     let off = offscreenRef.current
     if (!off) { off = document.createElement('canvas'); offscreenRef.current = off }
-    if (off.width !== width || off.height !== height) { off.width = width; off.height = height }
-    const octx = off.getContext('2d')!
-    octx.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
-    ctx.drawImage(off, 0, 0, cw, ch)
+    if (off.width !== safeW || off.height !== safeH) { off.width = safeW; off.height = safeH }
+    const octx = off.getContext('2d')
+    if (!octx) return
+    try {
+      octx.putImageData(new ImageData(normalizedPixels(pixels, safeW, safeH), safeW, safeH), 0, 0)
+      ctx.drawImage(off, 0, 0, cw, ch)
+    } catch {
+      /* ignore transient dimension change */
+    }
 
-    if (showGrid && zoom >= 6 && Math.max(width, height) <= 128) {
+    if (showGrid && zoom >= 6 && Math.max(safeW, safeH) <= 128) {
       ctx.strokeStyle = 'rgba(255,255,255,0.1)'
       ctx.lineWidth = 1
-      for (let x = 0; x <= width; x += 1) { ctx.beginPath(); ctx.moveTo(x * zoom + 0.5, 0); ctx.lineTo(x * zoom + 0.5, ch); ctx.stroke() }
-      for (let y = 0; y <= height; y += 1) { ctx.beginPath(); ctx.moveTo(0, y * zoom + 0.5); ctx.lineTo(cw, y * zoom + 0.5); ctx.stroke() }
+      for (let x = 0; x <= safeW; x += 1) { ctx.beginPath(); ctx.moveTo(x * zoom + 0.5, 0); ctx.lineTo(x * zoom + 0.5, ch); ctx.stroke() }
+      for (let y = 0; y <= safeH; y += 1) { ctx.beginPath(); ctx.moveTo(0, y * zoom + 0.5); ctx.lineTo(cw, y * zoom + 0.5); ctx.stroke() }
     }
 
     const prev = previewRef.current
     if (prev) {
-      prev.width = width; prev.height = height
-      const pctx = prev.getContext('2d')!
-      pctx.clearRect(0, 0, width, height)
-      pctx.drawImage(off, 0, 0)
+      prev.width = safeW; prev.height = safeH
+      const pctx = prev.getContext('2d')
+      if (pctx) {
+        pctx.clearRect(0, 0, safeW, safeH)
+        pctx.drawImage(off, 0, 0)
+      }
     }
   }, [mode, pixels, width, height, zoom, showGrid])
 
@@ -207,10 +251,11 @@ export function NativeTextureStudio({
   useEffect(() => {
     if (mode !== 'native') return
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return }
+      if (isEditableTarget(e.target)) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!disabled) { if (e.shiftKey) redo(); else undo() } return }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); if (!disabled) redo(); return }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (dirty && !disabled && selected) void saveTexture(); return }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 'b') setTool('pencil')
       else if (k === 'e') setTool('eraser')
@@ -279,7 +324,7 @@ export function NativeTextureStudio({
 
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
     if (disabled || !selected) return
-    e.currentTarget.setPointerCapture(e.pointerId)
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* synthetic pointers */ }
     const pt = cellFromEvent(e)
     if (tool === 'eyedropper') {
       const idx = (pt.y * width + pt.x) * 4
@@ -341,7 +386,7 @@ export function NativeTextureStudio({
   }
 
   function undo() {
-    if (!history.length) return
+    if (!history.length || disabled) return
     const prev = history[history.length - 1]
     setRedoStack((r) => [...r, new Uint8ClampedArray(pixels)])
     setHistory((h) => h.slice(0, -1))
@@ -349,7 +394,7 @@ export function NativeTextureStudio({
   }
 
   function redo() {
-    if (!redoStack.length) return
+    if (!redoStack.length || disabled) return
     const next = redoStack[redoStack.length - 1]
     setHistory((h) => [...h, new Uint8ClampedArray(pixels)])
     setRedoStack((r) => r.slice(0, -1))
@@ -357,7 +402,7 @@ export function NativeTextureStudio({
   }
 
   async function saveTexture() {
-    if (!selected) return
+    if (!selected || disabled) return
     setError(''); setStatus('正在压缩并保存 PNG…')
     try {
       // Send compressed PNG instead of raw uncompressed RGBA so 256×256/512×512 never hit payload limits.
@@ -375,20 +420,24 @@ export function NativeTextureStudio({
       setDirty(false)
       setStatus(`已保存至 ${res.relativePath}（已自动同步到 AI 协作队列）`)
       void refreshList(selected, false)
-    } catch (e) { setError(String(e)); setStatus('') }
+    } catch (e) {
+      if (!isAbortError(e)) setError(formatUiError(e))
+      setStatus('')
+    }
   }
 
   function importPngFile(file: File | undefined) {
-    if (!file || !selected) return
+    if (!file || !selected || disabled) return
     const img = new Image()
     const url = URL.createObjectURL(file)
     img.onload = () => {
       URL.revokeObjectURL(url)
-      const w = Math.min(512, img.naturalWidth || width)
-      const h = Math.min(512, img.naturalHeight || height)
+      const w = Math.max(1, Math.min(512, img.naturalWidth || width))
+      const h = Math.max(1, Math.min(512, img.naturalHeight || height))
       const off = document.createElement('canvas')
       off.width = w; off.height = h
-      const ctx = off.getContext('2d')!
+      const ctx = off.getContext('2d')
+      if (!ctx) return
       ctx.drawImage(img, 0, 0, w, h)
       const data = ctx.getImageData(0, 0, w, h).data
       setHistory((prev) => [...prev.slice(-24), new Uint8ClampedArray(pixels)])
@@ -396,18 +445,25 @@ export function NativeTextureStudio({
       setZoom(computeFitZoom(w, h)); setDirty(true)
       setStatus(`已导入 ${file.name} (${w}×${h})，点击「保存贴图」落盘。`)
     }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      setError(`无法解码图片「${file.name}」，请确认文件为未损坏的 PNG 格式。`)
+    }
     img.src = url
   }
 
   function downloadCurrentPng() {
     if (!selected) return
+    const url = pixelsToPngDataUrl(pixels, width, height)
+    if (!url) return
     const link = document.createElement('a')
-    link.href = pixelsToPngDataUrl(pixels, width, height)
+    link.href = url
     link.download = `${selected.split('/').at(-1) || 'texture'}.png`
     link.click()
   }
 
   function createNewBlank() {
+    if (disabled) return
     const clean = newName.trim().toLowerCase().replace(/[^a-z0-9_/-]/g, '')
     if (!clean) return
     const full = `${newCategory}/${clean}`
@@ -427,7 +483,7 @@ export function NativeTextureStudio({
       await action({ operation: 'feedback_add', kind: 'issue_pin', panel: 'textures', targetPath: sound.relativePath, summary: `音频反馈 (${sound.id})：${text}` })
       setAudioNote('')
       setStatus(`已发送音频 ${sound.id} 的反馈给 AI。`)
-    } catch (e) { setError(String(e)) }
+    } catch (e) { if (!isAbortError(e)) setError(formatUiError(e)) }
   }
 
   return (
@@ -447,7 +503,7 @@ export function NativeTextureStudio({
       </div>
 
       {mode === 'ai' ? (
-        <TextureStudio projectPath={projectPath} modId={modId} revision={projectRevision} allowBinding={contentBinding} disabled={disabled} />
+        <TextureStudio projectPath={projectPath} modId={modId} revision={projectRevision} allowBinding={contentBinding} disabled={disabled} onDirtyChange={setAiDirty} />
       ) : mode === 'audio' && audio ? (
         <section className="studio-card">
           <div className="studio-card-head">
@@ -457,15 +513,15 @@ export function NativeTextureStudio({
             </div>
             <button type="button" onClick={() => void refreshList(selected, false)}><IconRefresh size="sm" />刷新音频</button>
           </div>
-          {error && <div className="callout bad">{error}</div>}
-          {status && <div className="callout ok">{status}</div>}
+          {error && <div className="callout bad" role="alert">{error}</div>}
+          {status && <div className="callout ok" role="status">{status}</div>}
           {sounds.length === 0 ? (
             <p className="muted">工程中暂无自定义 <code>assets/{modId}/sounds/*.ogg</code> 音频文件。</p>
           ) : (
             <>
               {!disabled && (
                 <div className="row wrap" style={{ marginBottom: 14 }}>
-                  <input className="grow" value={audioNote} onChange={(e) => setAudioNote(e.target.value)} placeholder="试听后想调整哪条音效的混响/低频/响度？先填意见再点对应音频的“反馈给 AI”…" />
+                  <input className="grow" aria-label="音频反馈说明" value={audioNote} onChange={(e) => setAudioNote(e.target.value)} placeholder="试听后想调整哪条音效的混响/低频/响度？先填意见再点对应音频的“反馈给 AI”…" />
                 </div>
               )}
               <div className="audio-grid">
@@ -496,9 +552,9 @@ export function NativeTextureStudio({
           <aside className="studio-list-pane">
             <div className="row between">
               <strong>全部贴图 ({filtered.length})</strong>
-              <button type="button" className="icon-btn" title="刷新并重新读取" onClick={() => void refreshList(selected, true)}><IconRefresh size="sm" /></button>
+              <button type="button" className="icon-btn" aria-label="刷新并重新读取贴图列表" title="刷新并重新读取" onClick={() => void refreshList(selected, true)}><IconRefresh size="sm" /></button>
             </div>
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索贴图名…" style={{ margin: 0, padding: '6px 9px' }} />
+            <input aria-label="搜索贴图" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索贴图名…" style={{ margin: 0, padding: '6px 9px' }} />
             <div className="pill-filter">
               {(['all', 'item', 'block', 'entity', 'gui', 'particle', 'other'] as const).map((cat) => (
                 <button key={cat} type="button" className={categoryFilter === cat ? 'active' : ''} onClick={() => setCategoryFilter(cat)}>
@@ -506,23 +562,25 @@ export function NativeTextureStudio({
                 </button>
               ))}
             </div>
-            <details className="create-drawer">
-              <summary>+ 新建空白 PNG 画布</summary>
-              <div className="create-form-stack">
-                <div className="row" style={{ gap: 6 }}>
-                  <select value={newCategory} onChange={(e) => setNewCategory(e.target.value as typeof newCategory)} style={{ flex: 1 }}>
-                    <option value="item">item/</option><option value="block">block/</option><option value="entity">entity/</option><option value="gui">gui/</option><option value="particle">particle/</option>
-                  </select>
-                  <select value={newSize} onChange={(e) => setNewSize(Number(e.target.value) as 16 | 32 | 64 | 128)} style={{ width: 84 }}>
-                    <option value={16}>16px</option><option value={32}>32px</option><option value={64}>64px</option><option value={128}>128px</option>
-                  </select>
+            {!disabled && (
+              <details className="create-drawer">
+                <summary>+ 新建空白 PNG 画布</summary>
+                <div className="create-form-stack">
+                  <div className="row" style={{ gap: 6 }}>
+                    <select aria-label="新贴图分类" value={newCategory} onChange={(e) => setNewCategory(e.target.value as typeof newCategory)} style={{ flex: 1 }}>
+                      <option value="item">item/</option><option value="block">block/</option><option value="entity">entity/</option><option value="gui">gui/</option><option value="particle">particle/</option>
+                    </select>
+                    <select aria-label="新贴图尺寸" value={newSize} onChange={(e) => setNewSize(Number(e.target.value) as 16 | 32 | 64 | 128)} style={{ width: 84 }}>
+                      <option value={16}>16px</option><option value={32}>32px</option><option value={64}>64px</option><option value={128}>128px</option>
+                    </select>
+                  </div>
+                  <div className="row" style={{ gap: 6 }}>
+                    <input className="grow" aria-label="新贴图名称" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="新贴图名称（小写英文）" style={{ margin: 0, minWidth: 0 }} />
+                    <button type="button" disabled={!newName.trim()} onClick={createNewBlank}>创建</button>
+                  </div>
                 </div>
-                <div className="row" style={{ gap: 6 }}>
-                  <input className="grow" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="新贴图名称（小写英文）" style={{ margin: 0, minWidth: 0 }} />
-                  <button type="button" disabled={!newName.trim()} onClick={createNewBlank}>创建</button>
-                </div>
-              </div>
-            </details>
+              </details>
+            )}
             <div className="asset-list">
               {filtered.map((item) => (
                 <button key={item.name} type="button" className={selected === item.name ? 'active' : ''} onClick={() => void loadTexture(item.name)}>
@@ -539,29 +597,29 @@ export function NativeTextureStudio({
             <div className="studio-toolbar">
               <div className="row wrap" style={{ gap: 6 }}>
                 {(['pencil', 'eraser', 'fill', 'line', 'rect', 'eyedropper'] as const).map((t) => (
-                  <button key={t} type="button" className={tool === t ? 'primary' : ''} onClick={() => setTool(t)} title={t}>
+                  <button key={t} type="button" disabled={disabled} className={tool === t ? 'primary' : ''} onClick={() => setTool(t)} title={t}>
                     {t === 'pencil' ? '画笔 (B)' : t === 'eraser' ? '橡皮 (E)' : t === 'fill' ? '填充 (G)' : t === 'line' ? '直线 (L)' : t === 'rect' ? '矩形 (R)' : '吸管 (I)'}
                   </button>
                 ))}
-                <button type="button" className={mirrorX ? 'primary' : ''} onClick={() => setMirrorX((v) => !v)}>镜像</button>
+                <button type="button" disabled={disabled} className={mirrorX ? 'primary' : ''} onClick={() => setMirrorX((v) => !v)}>镜像</button>
                 <button type="button" className={showGrid ? 'primary' : ''} onClick={() => setShowGrid((v) => !v)}>网格</button>
-                <button type="button" disabled={!history.length} onClick={undo} title="Ctrl+Z">撤销</button>
-                <button type="button" disabled={!redoStack.length} onClick={redo} title="Ctrl+Y">重做</button>
+                <button type="button" disabled={disabled || !history.length} onClick={undo} title="Ctrl+Z">撤销</button>
+                <button type="button" disabled={disabled || !redoStack.length} onClick={redo} title="Ctrl+Y">重做</button>
               </div>
               <div className="row" style={{ gap: 6 }}>
                 <button type="button" disabled={!selected} onClick={downloadCurrentPng} title="下载 PNG"><IconDownload size="xs" />导出</button>
-                <label className="button-like" style={{ padding: '7px 10px', fontSize: 12, margin: 0 }}>
+                <label className={`button-like${disabled || !selected ? ' is-disabled' : ''}`} style={{ padding: '7px 10px', fontSize: 12, margin: 0 }}>
                   导入 PNG
                   <input type="file" accept="image/png" hidden disabled={disabled || !selected} onChange={(e) => { importPngFile(e.target.files?.[0]); e.target.value = '' }} />
                 </label>
                 <button type="button" className="primary" disabled={disabled || !selected || !dirty} onClick={() => void saveTexture()}>
-                  <IconCheck size="sm" />{dirty ? '保存贴图' : '已同步'}
+                  <IconCheck size="sm" />{dirty ? '保存贴图 (Ctrl/⌘+S)' : '已同步'}
                 </button>
               </div>
             </div>
 
-            {error && <div className="callout bad">{error}</div>}
-            {status && <div className="callout ok">{status}</div>}
+            {error && <div className="callout bad" role="alert">{error}</div>}
+            {status && <div className="callout ok" role="status">{status}</div>}
 
             <div className="pixel-stage-wrap">
               <div className="pixel-stage">
@@ -569,9 +627,11 @@ export function NativeTextureStudio({
                   <canvas
                     ref={canvasRef}
                     className="pixel-canvas"
+                    aria-label={`原生贴图画布 ${selected}`}
                     onPointerDown={onPointerDown}
                     onPointerMove={onPointerMove}
                     onPointerUp={onPointerUp}
+                    onPointerCancel={onPointerUp}
                   />
                 ) : (
                   <p className="muted">选择左侧任意原生 PNG 贴图，或新建空白画布开始绘制。</p>
@@ -580,15 +640,15 @@ export function NativeTextureStudio({
 
               <div className="pixel-inspector">
                 <div className="swatch-preview">
-                  <div className="mc-slot-preview"><canvas ref={previewRef} style={{ width: 64, height: 64, objectFit: 'contain', imageRendering: width <= 64 ? 'pixelated' : 'auto' }} /></div>
+                  <div className="mc-slot-preview"><canvas ref={previewRef} aria-label="1:1 物品槽预览" style={{ width: 64, height: 64, objectFit: 'contain', imageRendering: width <= 64 ? 'pixelated' : 'auto' }} /></div>
                   <div style={{ minWidth: 0 }}>
                     <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={selected}>{selected || '未选择'}</strong>
                     <p className="muted" style={{ margin: '2px 0 6px', fontSize: 12 }}>{width}×{height} px · 缩放 {zoom}×</p>
                     <div className="row" style={{ gap: 4 }}>
                       <button type="button" className="icon-btn-tiny" onClick={() => setZoom(computeFitZoom(width, height))}>适应</button>
                       <button type="button" className="icon-btn-tiny" onClick={() => setZoom(1)}>1:1</button>
-                      <button type="button" className="icon-btn-tiny" onClick={() => setZoom((z) => Math.max(0.5, z >= 2 ? z - 1 : z / 2))}>-</button>
-                      <button type="button" className="icon-btn-tiny" onClick={() => setZoom((z) => Math.min(32, z < 1 ? 1 : z + 1))}>+</button>
+                      <button type="button" className="icon-btn-tiny" aria-label="缩小画布" onClick={() => setZoom((z) => Math.max(0.5, z >= 2 ? z - 1 : z / 2))}>-</button>
+                      <button type="button" className="icon-btn-tiny" aria-label="放大画布" onClick={() => setZoom((z) => Math.min(32, z < 1 ? 1 : z + 1))}>+</button>
                     </div>
                   </div>
                 </div>
@@ -597,15 +657,15 @@ export function NativeTextureStudio({
                   <input type="range" min={width >= 128 ? 0.5 : 2} max={width >= 128 ? 6 : 28} step={width >= 128 ? 0.5 : 1} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
                 </label>
                 <div className="row between">
-                  <label className="row" style={{ margin: 0, gap: 6 }}><span>颜色</span><input type="color" value={color} onChange={(e) => setColor(e.target.value)} style={{ width: 34, height: 28, padding: 2, margin: 0 }} /><code>{color}</code></label>
+                  <label className="row" style={{ margin: 0, gap: 6 }}><span>颜色</span><input type="color" aria-label="画笔颜色" value={color} disabled={disabled} onChange={(e) => setColor(e.target.value)} style={{ width: 34, height: 28, padding: 2, margin: 0 }} /><code>{color}</code></label>
                 </div>
                 <label style={{ margin: 0 }}>
                   <span>不透明度 ({Math.round((alpha / 255) * 100)}%)</span>
-                  <input type="range" min={10} max={255} value={alpha} onChange={(e) => setAlpha(Number(e.target.value))} />
+                  <input type="range" min={10} max={255} value={alpha} disabled={disabled} onChange={(e) => setAlpha(Number(e.target.value))} />
                 </label>
                 <div className="palette-grid">
                   {MC_PALETTE.map((hex) => (
-                    <button key={hex} type="button" className={color.toLowerCase() === hex ? 'swatch active' : 'swatch'} style={{ background: hex }} onClick={() => { setColor(hex); if (tool === 'eraser') setTool('pencil') }} title={hex} />
+                    <button key={hex} type="button" aria-label={`选择颜色 ${hex}`} disabled={disabled} className={color.toLowerCase() === hex ? 'swatch active' : 'swatch'} style={{ background: hex }} onClick={() => { setColor(hex); if (tool === 'eraser') setTool('pencil') }} title={hex} />
                   ))}
                 </div>
               </div>

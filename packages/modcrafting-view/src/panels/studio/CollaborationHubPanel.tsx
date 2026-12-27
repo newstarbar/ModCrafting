@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SessionEvent, SessionEventSource, UserFeedbackItem } from '../../../../modcrafting-core/src/contracts.ts'
 import { isPanelId, type PanelId } from '../../../../modcrafting-core/src/panels.ts'
 import { action } from '../../client.ts'
 import { panelLabel } from '../../shell/registry.ts'
 import { IconActivity, IconCheck, IconCopy, IconMessage, IconRefresh, IconSend, IconTrash } from '../../Icon.tsx'
+import { formatUiError, isAbortError } from '../../ui-utils.ts'
 
 const SOURCE_LABELS: Record<SessionEventSource, string> = {
   agent: 'Agent',
@@ -48,12 +49,14 @@ export function CollaborationHubPanel({
   const [copied, setCopied] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const loadSeqRef = useRef(0)
 
   async function loadFeedback() {
+    const seq = ++loadSeqRef.current
     try {
       const res = await action<{ items: UserFeedbackItem[] }>({ operation: 'feedback_list' })
-      setAllFeedback(res.items ?? [])
-    } catch (e) { setError(String(e)) }
+      if (seq === loadSeqRef.current) setAllFeedback(res.items ?? [])
+    } catch (e) { if (seq === loadSeqRef.current && !isAbortError(e)) setError(formatUiError(e)) }
   }
 
   useEffect(() => { void loadFeedback() }, [feedbackRevision])
@@ -89,7 +92,7 @@ export function CollaborationHubPanel({
       setNotice('已写入持久化反馈队列；AI 下次调用任意 ModCrafting MCP 工具会自动读取，也可点击右侧按钮复制唤醒。')
       await loadFeedback()
       onFeedbackChanged()
-    } catch (e) { setError(String(e)) }
+    } catch (e) { if (!isAbortError(e)) setError(formatUiError(e)) }
     finally { setBusy(false) }
   }
 
@@ -99,7 +102,7 @@ export function CollaborationHubPanel({
       await action({ operation: 'feedback_ack', ...(ids ? { ids } : {}) })
       await loadFeedback()
       onFeedbackChanged()
-    } catch (e) { setError(String(e)) }
+    } catch (e) { if (!isAbortError(e)) setError(formatUiError(e)) }
     finally { setBusy(false) }
   }
 
@@ -109,7 +112,7 @@ export function CollaborationHubPanel({
       await action({ operation: 'feedback_delete', ids: [id] })
       await loadFeedback()
       onFeedbackChanged()
-    } catch (e) { setError(String(e)) }
+    } catch (e) { if (!isAbortError(e)) setError(formatUiError(e)) }
     finally { setBusy(false) }
   }
 
@@ -150,7 +153,7 @@ export function CollaborationHubPanel({
 
         {!readOnly && (
           <div className="collab-composer">
-            <select value={composePanel} onChange={(e) => { if (isPanelId(e.target.value)) setComposePanel(e.target.value) }}>
+            <select aria-label="关联模块" value={composePanel} onChange={(e) => { if (isPanelId(e.target.value)) setComposePanel(e.target.value) }}>
               <option value="overview">总览</option>
               <option value="plan">规划</option>
               <option value="textures">贴图与音频</option>
@@ -160,14 +163,14 @@ export function CollaborationHubPanel({
               <option value="tests">测试工坊</option>
               <option value="reports">报告画廊</option>
             </select>
-            <input value={composeTarget} onChange={(e) => setComposeTarget(e.target.value)} placeholder="关联文件或对象（可选，如 CinematicOverlay.java）" />
-            <input className="grow" value={composeText} onChange={(e) => setComposeText(e.target.value)} placeholder="输入给 AI 的具体修改意见、审美反馈或下一轮任务…" onKeyDown={(e) => { if (e.key === 'Enter') void submitFeedback() }} />
+            <input aria-label="关联文件或对象" value={composeTarget} onChange={(e) => setComposeTarget(e.target.value)} placeholder="关联文件或对象（可选，如 CinematicOverlay.java）" />
+            <input className="grow" aria-label="反馈内容" value={composeText} onChange={(e) => setComposeText(e.target.value)} placeholder="输入给 AI 的具体修改意见、审美反馈或下一轮任务…" onKeyDown={(e) => { if (e.key === 'Enter') void submitFeedback() }} />
             <button type="button" className="primary" disabled={busy || !composeText.trim()} onClick={() => void submitFeedback()}><IconSend size="sm" />发送给 AI</button>
           </div>
         )}
 
-        {error && <div className="callout bad">{error}</div>}
-        {notice && <div className="callout ok">{notice}</div>}
+        {error && <div className="callout bad" role="alert">{error}</div>}
+        {notice && <div className="callout ok" role="status">{notice}</div>}
 
         {visibleFeedback.length === 0 ? (
           <p className="muted" style={{ marginTop: 12 }}>当前没有{showAcked ? '历史' : '待处理'}反馈。</p>
@@ -188,10 +191,10 @@ export function CollaborationHubPanel({
                   <div className="row" style={{ gap: 6 }}>
                     <small className="muted">{fmtTime(item.createdAt)}</small>
                     {!readOnly && !item.acknowledgedAt && (
-                      <button type="button" className="icon-btn-tiny" title="标记已读" onClick={() => void ackItems([item.id])}><IconCheck size="xs" /></button>
+                      <button type="button" className="icon-btn-tiny" aria-label="标记反馈为已读" title="标记已读" onClick={() => void ackItems([item.id])}><IconCheck size="xs" /></button>
                     )}
                     {!readOnly && (
-                      <button type="button" className="icon-btn-tiny" title="撤回删除" onClick={() => void deleteItem(item.id)}><IconTrash size="xs" /></button>
+                      <button type="button" className="icon-btn-tiny" aria-label="撤回删除反馈" title="撤回删除" onClick={() => void deleteItem(item.id)}><IconTrash size="xs" /></button>
                     )}
                   </div>
                 </div>

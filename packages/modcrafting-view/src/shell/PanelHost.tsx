@@ -18,10 +18,16 @@ export class PanelBoundary extends React.Component<React.PropsWithChildren<{ tit
 
   render() {
     if (!this.state.error) return this.props.children
-    return <section className="panel panel-crashed" role="alert">
-      <h2>「{this.props.title}」出错了</h2>
-      <p>其他面板仍可使用。切到别的面板再回来会重新加载。</p>
-      <pre>{this.state.error.stack || String(this.state.error)}</pre>
+    return <section className="panel panel-crashed studio-card" role="alert">
+      <h2>「{this.props.title}」加载遇到异常</h2>
+      <p className="muted">其他面板与侧边栏不受影响。你可以直接点击下方重新加载，或切换其他面板后返回。</p>
+      <div className="row" style={{ margin: '12px 0' }}>
+        <button type="button" className="primary" onClick={() => this.setState({ error: null })}>重新加载面板</button>
+      </div>
+      <details>
+        <summary>查看技术错误详情</summary>
+        <pre>{this.state.error.stack || String(this.state.error)}</pre>
+      </details>
     </section>
   }
 }

@@ -90,13 +90,14 @@ function ChangeCard({ change, jobs, now, active, onShowTarget }: {
   active: boolean
   onShowTarget: (target: SourceSpotRef) => void
 }) {
+  const titleId = `change-title-${change.id.replace(/[^a-zA-Z0-9_-]/g, '')}`
   return (
-    <article className={`source-change-card status-${change.status}${active ? ' is-active' : ''}${changeNeedsAttention(change) ? ' needs-attention' : ''}`} aria-labelledby={`change-title-${change.id}`}>
-      <header className="change-head">
+    <article className={`source-change-card status-${change.status}${active ? ' is-active' : ''}${changeNeedsAttention(change) ? ' needs-attention' : ''}`} aria-labelledby={titleId}>
+      <div className="change-head">
         <span className={`change-status status-${change.status}`}>{CHANGE_STATUS_LABEL[change.status]}</span>
-        <h4 id={`change-title-${change.id.replace(/[^a-zA-Z0-9_-]/g, '')}`}>{change.title}</h4>
+        <h4 id={titleId}>{change.title}</h4>
         <time dateTime={change.updatedAt}>更新于 {relativeTime(change.updatedAt, now)}</time>
-      </header>
+      </div>
       <div className="change-before-after">
         <div className="change-now">
           <span>现在会怎样</span>
@@ -300,13 +301,13 @@ export function SourceLive({ journey, journeys, status, projectPath, readOnly, p
             <div className="live-main">
               {activeTarget && (
                 <section className="live-focus-card" aria-label="此刻 Agent 看到的位置">
-                  <header className="live-focus-head">
+                  <div className="live-focus-head">
                     <div>
                       <span className={`live-kind-pill via-${activeVia || 'change'}`}>{targetIsChangeFocus ? '改动卡的位置' : activeVia === 'api' ? '旁证 · 查过类签名' : 'Agent 上报 · 精确阅读'}</span>
                       <h3>{lead}</h3>
                     </div>
                     {activeLook && <time dateTime={activeLook.at}>{relativeTime(activeLook.at, now)}</time>}
-                  </header>
+                  </div>
 
                   {activeLook && (
                     <div className="live-reason-row">

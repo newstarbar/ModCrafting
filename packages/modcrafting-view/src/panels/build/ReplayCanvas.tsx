@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 
@@ -9,6 +9,16 @@ export type ReplayScene = {
   colors: Array<[number, number, number]>
 }
 
+function countBelow(sorted: number[], limit: number): number {
+  let lo = 0, hi = sorted.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (sorted[mid] < limit) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
 /**
  * Instanced 3D view of a replay.
  *
@@ -16,18 +26,33 @@ export type ReplayScene = {
  * is a prefix of `blocks`: `placed` blocks are drawn at full scale and the rest
  * are hidden. That keeps a 100k-block structure at a handful of draw calls and
  * makes the reveal itself free — no geometry is rebuilt while it plays.
- *
- * Textures arrive as data URLs already extracted from the player's own client
- * jar by the backend; the browser never reads a jar or a game file itself.
  */
 export function ReplayCanvas({ replay, placed }: { replay: ReplayScene; placed: number }) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const sceneRef = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; groups: THREE.Group; meshes: Map<number, THREE.InstancedMesh>; textures: THREE.Texture[] } | undefined>(undefined)
+  const [webglError, setWebglError] = useState('')
+  const sceneRef = useRef<{
+    renderer: THREE.WebGLRenderer
+    scene: THREE.Scene
+    camera: THREE.PerspectiveCamera
+    controls: OrbitControls
+    groups: THREE.Group
+    meshes: Map<number, THREE.InstancedMesh>
+    textures: THREE.Texture[]
+    sharedGeometry?: THREE.BoxGeometry
+  } | undefined>(undefined)
 
   useEffect(() => {
-    const container = containerRef.current!
-    const renderer = new THREE.WebGLRenderer({ antialias: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    const container = containerRef.current
+    if (!container) return
+    setWebglError('')
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true })
+    } catch {
+      setWebglError('当前浏览器环境暂不支持 WebGL 3D 渲染；可使用下方步骤列表查看搭建顺序。')
+      return
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 460)
     container.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
@@ -42,30 +67,63 @@ export function ReplayCanvas({ replay, placed }: { replay: ReplayScene; placed: 
     const fill = new THREE.DirectionalLight(0xbcd4ff, 0.35); fill.position.set(-1.5, 1.2, -1.4); scene.add(fill)
     const groups = new THREE.Group(); scene.add(groups)
     sceneRef.current = { renderer, scene, camera, controls, groups, meshes: new Map(), textures: [] }
+
     let active = true
-    const tick = () => { if (!active) return; controls.update(); renderer.render(scene, camera); requestAnimationFrame(tick) }
-    requestAnimationFrame(tick)
+    let contextLost = false
+    let rafId = 0
+    const tick = () => {
+      if (!active) return
+      if (!contextLost) {
+        controls.update()
+        renderer.render(scene, camera)
+      }
+      rafId = requestAnimationFrame(tick)
+    }
+    rafId = requestAnimationFrame(tick)
+
+    const dom = renderer.domElement
+    const onLost = (e: Event) => { e.preventDefault(); contextLost = true; setWebglError('3D 回放视图 WebGL 上下文已暂停，等待恢复…') }
+    const onRestored = () => { contextLost = false; setWebglError('') }
+    dom.addEventListener('webglcontextlost', onLost)
+    dom.addEventListener('webglcontextrestored', onRestored)
+
     const resize = () => { const width = container.clientWidth, height = container.clientHeight; if (!width || !height) return; renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix() }
     const observer = new ResizeObserver(resize); observer.observe(container)
     return () => {
-      active = false; observer.disconnect(); controls.dispose()
+      active = false
+      cancelAnimationFrame(rafId)
+      observer.disconnect()
+      dom.removeEventListener('webglcontextlost', onLost)
+      dom.removeEventListener('webglcontextrestored', onRestored)
+      controls.dispose()
       const state = sceneRef.current
       if (state) {
-        for (const mesh of state.meshes.values()) { state.scene.remove(mesh); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose() }
+        for (const mesh of state.meshes.values()) {
+          state.groups.remove(mesh)
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          for (const m of mats) m.dispose()
+        }
+        state.sharedGeometry?.dispose()
         for (const texture of state.textures) texture.dispose()
       }
-      renderer.dispose(); container.removeChild(renderer.domElement)
+      renderer.dispose()
+      dom.remove()
       sceneRef.current = undefined
     }
   }, [])
 
-  // Rebuild only when the build changes, not while the reveal advances.
+  // O(N) single-pass bucketing storing both block positions and sorted global replay indices.
   const buckets = useMemo(() => {
-    const map = new Map<number, Array<{ x: number; y: number; z: number }>>()
-    for (const block of replay.blocks) {
-      const list = map.get(block.state) ?? []
-      list.push(block)
-      map.set(block.state, list)
+    const map = new Map<number, { positions: Array<{ x: number; y: number; z: number }>; indices: number[] }>()
+    for (let index = 0; index < replay.blocks.length; index += 1) {
+      const block = replay.blocks[index]
+      let bucket = map.get(block.state)
+      if (!bucket) {
+        bucket = { positions: [], indices: [] }
+        map.set(block.state, bucket)
+      }
+      bucket.positions.push(block)
+      bucket.indices.push(index)
     }
     return map
   }, [replay])
@@ -73,14 +131,21 @@ export function ReplayCanvas({ replay, placed }: { replay: ReplayScene; placed: 
   useEffect(() => {
     const state = sceneRef.current
     if (!state) return
-    for (const mesh of state.meshes.values()) { state.groups.remove(mesh); mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose() }
+    for (const mesh of state.meshes.values()) {
+      state.groups.remove(mesh)
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      for (const m of mats) m.dispose()
+    }
+    state.sharedGeometry?.dispose()
     for (const texture of state.textures) texture.dispose()
     state.meshes.clear(); state.textures = []
+
     const [sx, sy, sz] = replay.size
     const center = new THREE.Vector3(sx / 2, sy / 2, sz / 2)
     const geometry = new THREE.BoxGeometry(1, 1, 1)
+    state.sharedGeometry = geometry
     const loader = new THREE.TextureLoader()
-    for (const [paletteIndex, positions] of buckets) {
+    for (const [paletteIndex, bucket] of buckets) {
       const textureUrl = replay.textures[paletteIndex]
       const rgb = replay.colors[paletteIndex] ?? [140, 140, 140]
       let material: THREE.Material
@@ -95,10 +160,10 @@ export function ReplayCanvas({ replay, placed }: { replay: ReplayScene; placed: 
       } else {
         material = new THREE.MeshLambertMaterial({ color: new THREE.Color(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255) })
       }
-      const mesh = new THREE.InstancedMesh(geometry, material, positions.length)
+      const mesh = new THREE.InstancedMesh(geometry, material, bucket.positions.length)
       mesh.frustumCulled = false
       const matrix = new THREE.Matrix4()
-      positions.forEach((position, index) => {
+      bucket.positions.forEach((position, index) => {
         matrix.makeTranslation(position.x + 0.5 - center.x, position.y + 0.5 - center.y, position.z + 0.5 - center.z)
         mesh.setMatrixAt(index, matrix)
       })
@@ -106,9 +171,7 @@ export function ReplayCanvas({ replay, placed }: { replay: ReplayScene; placed: 
       mesh.count = 0
       state.groups.add(mesh)
       state.meshes.set(paletteIndex, mesh)
-      // Remember which global replay index each instance has, so `placed` can
-      // be applied per mesh without rebuilding any buffer.
-      ;(mesh.userData as { indices?: number[] }).indices = replay.blocks.reduce<number[]>((list, block, index) => { if (block.state === paletteIndex) list.push(index); return list }, [])
+      ;(mesh.userData as { indices?: number[] }).indices = bucket.indices
     }
     const span = Math.max(sx, sy, sz, 1)
     state.camera.position.set(span * 0.95, span * 0.8, span * 1.1)
@@ -119,17 +182,18 @@ export function ReplayCanvas({ replay, placed }: { replay: ReplayScene; placed: 
   useEffect(() => {
     const state = sceneRef.current
     if (!state) return
-    for (const [paletteIndex, mesh] of state.meshes) {
+    for (const mesh of state.meshes.values()) {
       const indices = (mesh.userData as { indices?: number[] }).indices ?? []
-      // Prefix of the *replay order*: an instance is visible when its own replay
-      // index is below the cursor. A block placed earlier stays visible even if a
-      // later op of another palette entry comes first.
-      let visible = 0
-      for (let index = 0; index < indices.length; index += 1) if (indices[index] < placed) visible += 1
+      const visible = countBelow(indices, placed)
       mesh.count = visible
       mesh.visible = visible > 0
     }
-  }, [placed])
+  }, [placed, replay])
 
-  return <div ref={containerRef} className="replay-canvas" aria-label="建筑搭建 3D 回放" />
+  return (
+    <div className="replay-canvas-wrap">
+      {webglError && <div className="callout warn" role="status">{webglError}</div>}
+      <div ref={containerRef} className="replay-canvas" aria-label="建筑搭建 3D 回放" />
+    </div>
+  )
 }

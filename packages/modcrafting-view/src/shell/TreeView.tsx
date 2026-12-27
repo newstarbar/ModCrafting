@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 
 export interface TreeNode {
   id: string
@@ -34,6 +34,7 @@ function TreeItem({ node, depth, selectedId, onSelect }: {
   selectedId?: string
   onSelect: (id: string) => void
 }) {
+  const [expanded, setExpanded] = useState(true)
   const className = [
     'tree-row',
     node.id === selectedId ? 'selected' : '',
@@ -50,8 +51,8 @@ function TreeItem({ node, depth, selectedId, onSelect }: {
     </li>
   }
 
-  return <li role="treeitem" aria-expanded>
-    <details open>
+  return <li role="treeitem" aria-expanded={expanded}>
+    <details open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
       <summary className="tree-row tree-group" style={padding}>
         <span className="tree-label">{node.label}</span>
         {node.badge && <span className="tree-badge">{node.badge}</span>}
