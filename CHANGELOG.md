@@ -4,11 +4,42 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
-## [Unreleased]
+## [0.9.0] - 2026-12-29
+
+创作与体验升级：新增建筑 / 动作 / 物品 / 生物皮肤的美术生成方向与预设，工作台加入命令面板、草稿保护与移动端适配，并对核心存储、ZIP/NBT、CLI 安装器与 Observer/Builder 并发做了系统加固。
 
 ### 新增
 
+- **美术生成方向与预设** — 新增 [`docs/art-direction.md`](docs/art-direction.md)，把可执行的美术原则与开源许可核对写进生成器与工作台：
+  - **建筑**：`BUILD_GUIDE` 改为「先体量、后细部」的规则（屋顶四带、出檐 1–2 格、台基/墙裙纵深、60-30-10 配色），`roof` 新增 `eaveBlock` 檐口饰带；新增设计 lint（`ROOF_FLUSH` 无出檐、`ROOF_BLENDS` 屋面与墙同材、`PALETTE_MONOCHROME` 少于 3 种方块）；7 种材质风格与 `cottage`/`lodge`/`pagoda`/`bridge` 等预设全面升级；`mc_build_workspace` 的 `template` 返回指南、参考与全部生成器。
+  - **动作**：生物外观新增可选 `appearance.animations` 关键帧（`idle/walk/attack/use/hurt/manual` 触发，任意深度骨骼的 `rotation|translation|scale` 轨道与 `linear|smooth` 缓动）；生成的 `ContentEntity` 提供 `playAnimation`/`stopAnimation`，`swingHand`、受伤与使用物品自动触发对应动作；新增 `humanoid`/`quadruped`/`bird`/`golem` 骨架预设与动作预设，工作台 3D 预览可播放与切换。
+  - **物品图标与手持模型**：`mod_texture` 新增 `synthesize`（14 种物品原型 × 16 种材质色系，支持 16/32/64 像素与像素画质检，返回 `candidateId`）；内容对象新增 `held: { archetype, material }`，保存时把图标挤出为体素手持模型、套用原版 `item/handheld` 变换并生成图集。
+  - **生物皮肤**：按 UV 面逐块绘制主题皮肤（10 套主题 × `plain/spots/stripes/scales` 纹样），工作台「生物外观」支持套用骨架与动作预设、按主题绘制自定义部件皮肤。
+- **工作台命令面板与快速跳转** — 顶部新增「快速跳转」按钮与 `Ctrl/⌘+K` 命令面板：模糊搜索面板、常用操作与任务会话，`↑/↓` 选择、`Enter` 执行、`Esc` 关闭、`Tab` 焦点循环；条目带「当前 / 未保存 / 需工程」徽标；可直接切换深浅主题或切换会话。
+- **工作台草稿保护** — 在规划、模板内容、贴图与音频、GUI 画板、配方与语言、界面布局、3D 模型、任务书等面板有未保存修改时，侧栏导航显示未保存圆点，命令面板同步标注「未保存」；此时切换面板或会话会弹出确认条，可「留在当前面板」保留草稿或「放弃草稿并继续」；AI 自动跳转也会暂缓并提示用户手动前往。
 - **工作台 witness 机位选择与画廊标注** — 测试工坊的全帧录制表单新增「机位」下拉（默认视角 / 斜后上方跟拍 / 正上方俯视），请求体带 `view`，结果栏显示本次机位；浏览器工作台 `reports_catalog` 读取 `capture.json` 的 `view`（顶层或 `capture.view`），报告画廊在帧序列列表（标题前加「【跟拍】/【俯视】」）、逐帧检视标题与元信息 pill 中标注机位；离线只读回看同样生效，没有 `view` 的旧序列保持原样。
+- **WorkBuddy 钩子按动作分级风险** — 高风险提示改为按子动作判断（例如 `mod_project` 仅 `scaffold`、`mc_client` 仅 `run/stop`、`mc_test` 仅 `start/batch`、`mod_environment` 仅 `prepare_assets`/`storage_migrate`/`storage_clean`），只读子动作不再触发多余权限提示；`mc_test` 的 `template` 不再注入会话参数；会话引导改用新工具名 `mod_session` / `mod_environment` / `mod_workbench`。
+
+### 变更
+
+- **Observer / Builder 运行时并发与健壮性** — Observer 的命令、快照、查询与热重载统一经 `ClientTasks` / 服务端任务派发到客户端/服务端线程，`GamePreparation` 状态改为 `volatile` 并在服务端线程切换游戏模式；`FrameRecorder` 统计同步、`PboFrameReader` 恢复 `GL_PACK_ALIGNMENT`、`GameQueries` 截图护栏 `finally`、`CaptureCompareApi` 真实路径、`ReloadApi` 服务端配方计数、`InputActions` 时长钳制（10–5000ms）一并修正；Bridge HTTP 请求体上限 8 MiB 并移除通配 CORS 响应头；Builder 的 HTTP 服务与工作室状态并发加固。
+- **核心存储 / 归档 / 路径安全加固** — ZIP 读取校验 CRC-32 并限制条目与总解压体积（防 ZIP 炸弹）；结构 NBT 按无符号 16 位读取字符串并限制解压体积 64 MiB；会话锁可回收陈旧 0 字节锁、校验 sessionId 格式、事件/状态原子写入；存储迁移拒绝与当前缓存相同或嵌套的目录；知识资源与增强组件下载增加体积、超时、重定向与归档条目越界校验；`plan.name` 的报告目录名做路径清洗；`mod_texture` 候选保存统一要求 `textureId`/`texturePath` 与 `previewRevision`；构建作业输出有界、进程树终止更可靠、Java 热替换与游戏测试增加并发/接管守卫、`save_copy` 使用暂存目录原子落盘；平台工程校验支持 Unix `gradlew`。
+- **CLI 安装器加固** — 新增 `--no-network`（及 `MODCRAFTING_NO_NETWORK` 环境变量）与 `--timeout` 校验；下载限制 250 MB 并拒绝不安全的协议降级重定向；TOML 解析忽略多行字符串内的伪表头并保持 CRLF 幂等；ZIP 拒绝符号链接条目；Windows 委托命令参数安全引用；更新锁按 PID 判断陈旧并可在退出时释放；卸载与状态记录更严谨。
+- **浏览器工作台服务拆分与接口收敛** — `browser-server.ts` 拆分为 `browser-actions.ts` / `browser-reports.ts` / `http-utils.ts`；工作台提供 `/favicon.ico`（不再因 401 产生控制台噪音）；媒体 Range 越界返回 `416` 与 `content-range: bytes */N`；媒体与 `report_file` 只允许当前会话的产物根目录（直播模式的媒体额外允许当前工程内文件），跨会话读取被拒绝；离线 viewer 不写 `.events.json`；认证密钥以 `O_EXCL` 原子创建；SSE 断线自动重连（指数退避）并在标签页重新可见时立即同步；客户端对空响应/非 JSON 响应给出明确错误并合并并发 bootstrap 重连。
+- **MCP 服务与工具面** — 服务端注册全局 instructions；启动参数 `--web-port` / `--viewer-port` / `--viewer-parent` 越界返回 `INVALID_ARGUMENT`；工具处理器的意外异常统一转为结构化 `{ok:false, code, error}`（`isError:true`）而不是断开连接；会话结束后不再记录待处理反馈；`mod_source` 标注为可访问外部状态、`mc_observe` 不再标记幂等；大量工具 schema 补充参数说明；插件更新服务、项目监听器与会话事件写入的竞态/泄漏修复。
+- **工作台界面细节** — 单个面板崩溃时显示友好错误卡与「重新加载面板」按钮（技术堆栈折叠）；错误提示统一中文化（后端已重启、只读回看、版本冲突、测试世界未就绪、无法连接本地工作台等）；`localStorage`/`sessionStorage` 读写包裹异常保护（沙箱 iframe / 隐私模式）；成功提示 6.5 秒自动消失；视口 ≤700px 时侧栏收起为底部移动导航且无横向溢出；多处编辑器补齐只读、草稿与可访问性标签。
+- **技能、提示词与宿主包** — `fabric-game-validation`、`fabric-mod-development`、`modcrafting-plan`、`modcrafting-start`、`texture-authoring` 技能更新并同步到 Claude 插件副本与 Agent Packs（Gemini CLI、Qwen Code、Kiro、WorkBuddy、Qoder 命令）：就绪门控与等待上限、witness 机位、Code-First 查真签名与源码之旅、`mod_*` 工具命名、贴图/手持模型/动作/建筑工作流；`PROMPT.md` 扩展支持的宿主列表。
+
+### 修复
+
+- **结构 NBT 长字符串读错** — 字符串长度曾按有符号短整型读取，>= 32768 字节的字符串解析失败；改为无符号 16 位读取，并限制解压总体积以防 gzip 炸弹。
+- **ZIP 读取未校验 CRC 与体积** — 损坏或被篡改的条目会被静默接受、压缩炸弹可能耗尽内存；现在校验 CRC-32 并限制条目/总解压体积，CLI ZIP 同时拒绝符号链接条目。
+- **陈旧会话锁卡住恢复** — 进程崩溃留下的 0 字节锁文件会让会话长期无法恢复；超过宽限期的陈旧锁现在可被安全回收。
+- **存储迁移可能破坏缓存** — 目标目录与当前缓存相同或互相嵌套时可能删掉正在使用的缓存；现在直接拒绝并给出提示。
+- **工作台接口越权与噪音** — 跨会话 `report_file` 曾可读取其他会话报告、越界 Range 返回 200、favicon 401 刷控制台；现按会话根目录限制并返回正确状态码。
+- **规划报告路径穿越** — `plan.name` 含 `../` 时报告可能写出报告目录；现在对 `planId` 做安全字符清洗。
+- **草稿丢失与误跳转** — 有未保存编辑时切换面板/会话或 AI 自动跳转会直接丢弃草稿；新增确认条与暂缓跳转。
+- **崩溃面板与生硬报错** — 单个面板异常会显示整段堆栈，网络错误只显示 `TypeError: Failed to fetch`；现在给出可操作的中文说明与重试入口。
 
 ## [0.8.0] - 2026-12-23
 

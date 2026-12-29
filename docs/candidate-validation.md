@@ -2,6 +2,26 @@
 
 本清单区分源码构建、插件接口、浏览器、Minecraft 实机与真实宿主聊天证据。每次正式交付均须如实标注已运行项与未验收项。
 
+## v0.9.0 候选
+
+`release` 工作区（基线 `v0.8.0` / `6265481`，含 `bee78b9` witness 机位表单/画廊、`a2cc92e` 美术方向与预设、`4385549` 核心/Observer/Builder 安全加固、`35e3f88` 工作台服务拆分与 MCP 加固、`0f34772` 技能/宿主包、`79bf856` 工作台体验与草稿保护及版本提交），产品版本 `0.9.0`。新增建筑 / 动作 / 物品 / 生物皮肤的美术生成方向与预设、工作台命令面板与草稿保护、移动端适配，并系统加固存储 / ZIP / NBT / CLI 安装器与 Observer / Builder 并发。
+
+| 项目 | 结果 |
+|---|---|
+| Core / Widget / View 类型检查 | 通过（`pnpm run typecheck`） |
+| 插件回归 | 通过 634/634（`pnpm test`；含新增 `harness-art-direction` 与 `harness-audit-regressions`） |
+| CLI 安装器回归 | 263 项：262 通过、1 跳过（`pnpm run cli:test`） |
+| 宿主矩阵与 Agent Pack 测试 | `hosts:test` 通过 40/40；`agent-packs:test` 通过 35/35 |
+| 插件结构校验 / MCP Smoke / 离线 Bench | `plugin:validate`、`plugin:smoke`（`plan: PASS`，默认 16 / 全部 22 工具）、`bench:fabric`（fixture 21/21 匹配：PASS 5 / FAIL 5 / INCONCLUSIVE 11）通过 |
+| 宿主矩阵 / Claude 副本 / npm 打包检查 | `hosts:check`、`claude:check`、`cli:pack:check`（47 文件，463505 字节）通过 |
+| WorkBuddy / Agent Packs 打包 | `workbuddy:stage` / `workbuddy:validate` / `workbuddy:smoke`（SDK + hooks，16 工具）通过；`agent-packs:stage` / `agent-packs:validate`（11 个宿主包）通过 |
+| Observer 编译与完整候选构建 | JDK 21 `build-candidate.mjs --offline` 通过（Observer V2 `2.0.0` sha `05c9c8ac…`、Builder `0.1.0` sha `76e35cb6…`，core bundle `5444d5f7…`，候选 `temp/candidate-artifacts/run-WFApDl`） |
+| 产品与多宿主分发 | `bundle:stage` 指纹与候选一致（35 文件，core bundle `5444d5f7…`）；`release:npm`（0.9.0 三个包：47 / 37 / 8 文件）、`release:offline`（64 文件，7010348 字节）、`release:package --tag v0.9.0` 通过，生成 9 个 Release 资产与校验清单 |
+| 真实 Minecraft 1.21.4 实机验证（本地构建 `79bf856` + 新编译 Observer/Builder） | 通过 32/32（epic-intro 工程，1600×900 档案：`mod_build build`、`mc_test` live PASS、rejoin `main` 680 帧 / 56.6 FPS / 0 丢帧 / PASS、witness `follow` 234 帧 / 58.4 FPS / PASS、`topdown` 177 帧 / 59.0 FPS / PASS、录制期间并发 snapshot/命令/status 0 丢帧、Observer HTTP 8 MiB/CORS、工作台 HTTP 与 UI 命令面板/草稿保护/报告机位标签/390px 响应式、0 控制台错误）；记录在 epic-intro `docs/verification-v0.8.0-local/` |
+| 真实 Claude Desktop 会话加载本地构建并打开工作台 | 通过（新会话 `mod_environment` 返回 `0.8.0`、数据根为 epic-intro runtime，`mod_workbench` `opened:true` 打开系统浏览器；通过仅对该项目生效的 local MCP 覆盖） |
+| 真实宿主（Qoder 等）登录会话 Chat 端到端 / Builder 建筑工作室 / JDWP HotSwap / headless 测试通道 | **未执行**（本机验收未逐项执行；相关逻辑由离线测试、MCP Smoke 与 WorkBuddy SDK smoke 覆盖） |
+| 真实 npm 发布后的 `npx -y modcrafting@latest` | **未执行**（待 `v0.9.0` tag 触发的 Release 工作流发布后核对） |
+
 ## v0.8.0 候选
 
 `release` 工作区（基线 `v0.7.0` / `0970336`，含 `adb2c20` witness 机位与工作台浏览器自动重开、版本提交），产品版本 `0.8.0`。`capture_sequence` `mode:"frames"` 新增 `view`（`main`/`follow`/`topdown`）witness 机位；工作台实时后端在最后页签断开 90 秒后自动重开浏览器，standby 离线回看接管 8 秒内无页签重连则自动打开一次；会话档案 options.txt 写入 `inactivityFpsLimit:minimized`。
