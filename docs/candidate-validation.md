@@ -20,7 +20,7 @@
 | 真实 Minecraft 1.21.4 实机验证（本地构建 `79bf856` + 新编译 Observer/Builder） | 通过 32/32（epic-intro 工程，1600×900 档案：`mod_build build`、`mc_test` live PASS、rejoin `main` 680 帧 / 56.6 FPS / 0 丢帧 / PASS、witness `follow` 234 帧 / 58.4 FPS / PASS、`topdown` 177 帧 / 59.0 FPS / PASS、录制期间并发 snapshot/命令/status 0 丢帧、Observer HTTP 8 MiB/CORS、工作台 HTTP 与 UI 命令面板/草稿保护/报告机位标签/390px 响应式、0 控制台错误）；记录在 epic-intro `docs/verification-v0.8.0-local/` |
 | 真实 Claude Desktop 会话加载本地构建并打开工作台 | 通过（新会话 `mod_environment` 返回 `0.8.0`、数据根为 epic-intro runtime，`mod_workbench` `opened:true` 打开系统浏览器；通过仅对该项目生效的 local MCP 覆盖） |
 | 真实宿主（Qoder 等）登录会话 Chat 端到端 / Builder 建筑工作室 / JDWP HotSwap / headless 测试通道 | **未执行**（本机验收未逐项执行；相关逻辑由离线测试、MCP Smoke 与 WorkBuddy SDK smoke 覆盖） |
-| 真实 npm 发布后的 `npx -y modcrafting@latest` | **未执行**（待 `v0.9.0` tag 触发的 Release 工作流发布后核对） |
+| 真实 npm 发布后的 `npx -y modcrafting@latest` | 通过（`v0.9.0` tag 触发的 Release 工作流 run `52541532314` 的 validate 与 release 均成功：三包发布成功并创建 GitHub Release（9 个资产）；registry 核对 `modcrafting` / `modcrafting-mcp` / `modcrafting-skills` 的 `0.9.0` 均存在且 `latest=0.9.0`；`npm pack` 三包并解包运行 CLI 输出 `0.9.0`，MCP 包内 `bundle.json` 版本 `0.9.0`、4 个技能，skills 包 8 文件；`publish-npm --dry-run` 复核三包均为 already published。未直接运行 `npx -y modcrafting@0.9.0`，以 registry、pack 与工作流日志验证） |
 
 ## v0.8.0 候选
 
