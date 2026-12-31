@@ -16,6 +16,7 @@
 | Observer 编译与完整候选构建 | JDK 21 `build-candidate.mjs --offline` 通过（候选 `temp/candidate-artifacts/run-eWVtpe`，core bundle `62f234aa…`） |
 | 产品与发布打包预检 | `bundle:stage`、`release:npm`（1.0.0 三包）、`package-offline.mjs`、`package-release.mjs --tag v1.0.0` 通过，生成 9 个 Release 资产与 SHA256SUMS |
 | 真实 Minecraft 1.21.4 实机端到端验证与 1080p MP4 导出 | 通过（隔离副本工程，2 轮真实 Hook Prompt，Gradle 2/2 通过，Minecraft live `mc_test` 2/2 PASS，扩展实机验证成功录制背包 / 建筑 / 第三人称环绕；导出的 MP4 经浏览器解码为 `1920×1080`、`60fps`、完整时长可 seek，36.17 MiB） |
+| 真实 GitHub Release 与 npm 1.0.0 发布核验 | 通过（`v1.0.0` tag 触发的 Release 工作流 run `52980520781`：`validate` 与 `release` 均 `success`；GitHub Release `v1.0.0` 非草稿、非预发布、Latest，9 个资产齐全，`targetCommitish=release`、tag 指向 `543119c`；npm registry 三个包 `modcrafting` / `modcrafting-mcp` / `modcrafting-skills` 的 `1.0.0` 均可下载且 `latest=1.0.0`（发布后 npm 异步审核约 8 分钟入账）；`npm pack` 三包并解包实测 CLI `--version` 输出 `1.0.0`，MCP 包 `bundle.json` 为 `1.0.0` 且包含 `hooks/user-prompt-submit.mjs`） |
 | 真实宿主（Qoder 等）登录会话 Chat 端到端 / Builder 建筑工作室 / JDWP HotSwap / 全部 10 里程碑实机矩阵 | **未执行**（相关逻辑由离线测试、MCP Smoke 与 fabric@1.21.4 实机覆盖；其它里程碑按目标能力表执行） |
 
 ## v0.9.0 候选
