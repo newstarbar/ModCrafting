@@ -109,6 +109,8 @@ export function sessionAllowedArtifactRoots(
 ): string[] {
   const roots = new Set<string>()
   roots.add(path.join(reportsRoot, session.sessionId))
+  // Process reel artifacts (build snapshots etc.) live beside reports in the data root.
+  roots.add(path.join(path.dirname(reportsRoot), 'films', session.sessionId))
   for (const job of session.jobs) {
     const rec = job.result && typeof job.result === 'object' ? job.result as Record<string, unknown> : undefined
     if (typeof rec?.reportPath === 'string' && rec.reportPath) {

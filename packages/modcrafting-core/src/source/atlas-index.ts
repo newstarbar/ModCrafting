@@ -1432,12 +1432,23 @@ export function atlasNodeView(index: AtlasIndex, id: string, previewLimit = MAX_
   }
 }
 
-function trailOf(side: AtlasSide, id: string): string[] {
+function trailOf(side: AtlasSide, id: string, index?: AtlasIndex): string[] {
   const trail: string[] = []
+  const seen = new Set<string>()
   let cursor: string | undefined = id
-  while (cursor && trail.length < 40) {
+  while (cursor && trail.length < 40 && !seen.has(cursor)) {
+    seen.add(cursor)
     trail.unshift(cursor)
-    cursor = side.parent.get(cursor)
+    const parent = side.parent.get(cursor)
+    if (parent && index?.nodes[parent]) { cursor = parent; continue }
+    const owner = index?.nodes[cursor]?.owner
+    if (typeof owner === 'string' && index?.nodes[owner]) { cursor = owner; continue }
+    if (cursor === 'root' || !index) break
+    const node = index.nodes[cursor]
+    // Mod cards carry `owner` links; attach them under 你的模组 → 全部, and orphans under the root.
+    if (node?.domain === 'mod' && cursor !== 'd:mod' && index.nodes['d:mod']) { cursor = 'd:mod'; continue }
+    if (index.nodes['root']) { cursor = 'root'; continue }
+    break
   }
   return trail
 }
@@ -1561,7 +1572,7 @@ export function atlasNodeDetail(index: AtlasIndex, id: string, options: { offset
     // Only the largest cards get nested blocks: the rest render as small tiles anyway.
     children: (node.children || []).slice(offset, offset + limit).map((child, position) => atlasNodeView(index, child, position < CHILDREN_WITH_PREVIEW ? CHILD_PREVIEW : 0)).filter((child): child is AtlasNodeView => Boolean(child)),
     childTotal: node.children?.length || 0,
-    trail: trailOf(side, id).map((step) => atlasNodeView(index, step)).filter((step): step is AtlasNodeView => Boolean(step)),
+    trail: trailOf(side, id, index).map((step) => atlasNodeView(index, step)).filter((step): step is AtlasNodeView => Boolean(step)),
     typeGlosses,
     supertypes,
     trace: traceOf(index, side, node)
@@ -1638,7 +1649,7 @@ export function resolveAtlasSpot(index: AtlasIndex, spot: { kind: string; classN
 export function atlasLive(index: AtlasIndex, journey: SourceJourneyState | undefined): AtlasLive {
   const side = sides.get(index)
   const trail = (id: string | undefined): Array<{ id: string; name: string }> =>
-    side && id ? trailOf(side, id).map((step) => ({ id: step, name: index.nodes[step]?.name || step })) : []
+    side && id ? trailOf(side, id, index).map((step) => ({ id: step, name: index.nodes[step]?.name || step })) : []
   const looks = (journey?.looks || []).slice(-40).map((look) => {
     const nodeId = resolveAtlasSpot(index, look.target)
     return {

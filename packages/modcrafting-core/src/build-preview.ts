@@ -3,6 +3,8 @@ import path from 'node:path'
 import type { RuntimePaths } from './contracts.ts'
 import { encodePng } from './voxel-png.ts'
 import { decodePng } from './texture-png.ts'
+import { proceduralBlockTexture } from './block-materials.ts'
+export { proceduralBlockTexture } from './block-materials.ts'
 import { resolveVisualVersion } from './visual-assets.ts'
 import type { BlockState, EvaluatedBuild } from './build-spec.ts'
 
@@ -135,29 +137,31 @@ export function previewColorResolver(paths: RuntimePaths | undefined, version?: 
  * base material's planks), and the caller then uses `previewColorResolver`.
  */
 export function previewBlockTexture(paths: RuntimePaths | undefined, state: BlockState, version?: string): { width: number; height: number; data: Uint8ClampedArray } | undefined {
-  if (!paths) return undefined
-  const resolvedVersion = version ?? resolveVisualVersion(paths).version
-  const root = textureRootFor(paths, resolvedVersion)
-  if (!root) return undefined
+  if (state.id === 'minecraft:air' || state.id === 'minecraft:cave_air' || state.id === 'minecraft:void_air') return undefined
+  const resolvedVersion = version ?? (paths ? resolveVisualVersion(paths).version : '1.21.4')
+  const root = paths ? textureRootFor(paths, resolvedVersion) : undefined
   const key = state.id.split(':')[1] ?? state.id
+  const normalizeName = (name: string) => name.replace(/_(stairs|slab|door|trapdoor|fence|fence_gate|wall|button|pressure_plate|sign)$/, '')
   const candidates = [
     `${key}.png`,
-    `${key.replace(/_(stairs|slab|door|trapdoor|fence|fence_gate|wall|button|pressure_plate|sign)$/, '')}_planks.png`,
-    `${key.replace(/_(stairs|slab|door|trapdoor|fence|fence_gate|wall)$/, '')}.png`,
+    `${normalizeName(key)}_planks.png`,
+    `${normalizeName(key)}.png`,
     `${key.replace(/_stairs$/, '_block.png')}`,
     `${key.replace(/^stripped_/, '')}.png`,
     `${key.replace(/_block$/, '')}.png`
   ]
-  for (const candidate of candidates) {
-    const file = path.join(root, candidate)
-    if (!existsSync(file)) continue
-    try {
-      const image = decodePng(readFileSync(file))
-      if (image.width > 64 || image.height > 64) continue
-      return { width: image.width, height: image.height, data: image.data }
-    } catch { /* unreadable texture: try the next candidate */ }
+  if (root) {
+    for (const candidate of candidates) {
+      const file = path.join(root, candidate)
+      if (!existsSync(file)) continue
+      try {
+        const image = decodePng(readFileSync(file))
+        if (image.width > 64 || image.height > 64) continue
+        return { width: image.width, height: image.height, data: image.data }
+      } catch { /* unreadable texture: try the next candidate */ }
+    }
   }
-  return undefined
+  return proceduralBlockTexture(key)
 }
 
 function blockColor(cache: TextureCache, state: BlockState): Rgb {

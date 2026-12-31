@@ -1,3 +1,4 @@
+import { MODCRAFTING_LOGO_DATA_URL } from './brand-logo.ts'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CoreEnvironmentStatus, FabricProject, GameRuntimeStatus, JobSnapshot, BridgeResult, SourceJourneyState, TaskSession } from '../../modcrafting-core/src/contracts.ts'
 import type { BuildDiagnostic } from '../../modcrafting-core/src/api-intel/diagnostics-parser.ts'
@@ -23,6 +24,7 @@ import { BuildReplayPanel } from './panels/build/BuildReplayPanel.tsx'
 import { MissionOverviewPanel } from './panels/studio/MissionOverviewPanel.tsx'
 import { PlanStudioPanel } from './panels/studio/PlanStudioPanel.tsx'
 import { ReportsGalleryPanel } from './panels/studio/ReportsGalleryPanel.tsx'
+import { ProcessFilmPanel } from './panels/film/ProcessFilmPanel.tsx'
 import { CollaborationHubPanel } from './panels/studio/CollaborationHubPanel.tsx'
 import { NativeTextureStudio } from './panels/studio/NativeTextureStudio.tsx'
 import { McModelStudio } from './panels/studio/McModelStudio.tsx'
@@ -127,6 +129,7 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [feedbackRevision, setFeedbackRevision] = useState(0)
+  const [filmTick, setFilmTick] = useState(0)
   const [openPlanComments, setOpenPlanComments] = useState(0)
   const [workspaceModeOverride, setWorkspaceModeOverride] = useState<'mod' | 'modpack' | undefined>()
   const [deepLink, setDeepLink] = useState<{ subTab?: string; assetId?: string }>({})
@@ -145,6 +148,7 @@ export function App() {
   const [sourceJourney, setSourceJourney] = useState<SourceJourneyState>()
   const lastOpenedPath = useRef('')
   const prevSessionId = useRef(sessionId)
+  const endedFilmShown = useRef('')
   const openSeqRef = useRef(0)
   const connectedRef = useRef(false)
   const pluginUpdate = usePluginUpdate()
@@ -258,8 +262,19 @@ export function App() {
     const value = await state(); setRuntime(value); setConnection('工作台已连接')
     pickSessionInstance(value.instances, sessionId)
     const session = value.sessions?.find((row) => row.sessionId === sessionId)
-    if (!viewerRef.current && followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
+    if (session?.status === 'ended') showEndedFilm(sessionId)
+    else if (!viewerRef.current && followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
       autoNavigate(session.recommendedModules[0])
+    }
+  }
+
+  /** When a task session ends, surface its archived process reel once without trapping navigation. */
+  function showEndedFilm(id: string) {
+    if (viewerRef.current || endedFilmShown.current === id) return
+    endedFilmShown.current = id
+    if (activeModuleRef.current !== 'film' && !dirtyPanelsRef.current.has(activeModuleRef.current)) {
+      setActiveModule('film')
+      setNotice('任务已结束，已生成开发过程回放。')
     }
   }
 
@@ -276,7 +291,8 @@ export function App() {
         setConnection('工作台已连接')
         setFeedbackRevision((n) => n + 1)
         const session = value.sessions?.find((row) => row.sessionId === sessionId)
-        if (!viewerRef.current && followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
+        if (session?.status === 'ended') showEndedFilm(sessionId)
+        else if (!viewerRef.current && followAgentRef.current && session?.recommendedModules[0] && isPanelId(session.recommendedModules[0])) {
           autoNavigate(session.recommendedModules[0])
         }
         pickSessionInstance(value.instances, sessionId)
@@ -299,7 +315,9 @@ export function App() {
           const exists = list.some((row) => row.sessionId === updated.sessionId)
           return { ...prev, sessions: exists ? list.map((row) => row.sessionId === updated.sessionId ? updated : row) : [updated, ...list] }
         })
-        if (!viewerRef.current && updated.sessionId === sessionId && followAgentRef.current && updated.recommendedModules[0] && isPanelId(updated.recommendedModules[0])) {
+        if (updated.sessionId === sessionId && updated.status === 'ended') {
+          showEndedFilm(sessionId)
+        } else if (!viewerRef.current && updated.sessionId === sessionId && followAgentRef.current && updated.recommendedModules[0] && isPanelId(updated.recommendedModules[0])) {
           autoNavigate(updated.recommendedModules[0])
         }
       },
@@ -343,6 +361,11 @@ export function App() {
       onFeedbackAdded: () => { setFeedbackRevision((n) => n + 1); void syncState() },
       onFeedbackAcknowledged: () => { setFeedbackRevision((n) => n + 1); void syncState() },
       onSourceUpdated: (journey) => { if (active) setSourceJourney(journey) },
+      onFilmUpdated: (payload) => {
+        if (!active) return
+        setFilmTick((n) => n + 1)
+        if (payload.summary) setRuntime((prev) => ({ ...prev, film: payload.summary }))
+      },
       onPluginUpdate: (status) => { if (active) pluginUpdate.applyStatus(status) }
     })
     const onVisibility = () => {
@@ -373,7 +396,7 @@ export function App() {
     const session = runtime.sessions?.find((value) => value.sessionId === sessionId)
     setPath(session?.projectPath || session?.workspacePath || '')
     const recommended = session?.recommendedModules[0]
-    setActiveModule(session?.status === 'ended' ? 'reports' : (recommended && isPanelId(recommended) ? recommended : (hasExplicitInitialView && isPanelId(initialView) ? initialView : 'overview')))
+    setActiveModule(session?.status === 'ended' ? 'film' : (recommended && isPanelId(recommended) ? recommended : (hasExplicitInitialView && isPanelId(initialView) ? initialView : 'overview')))
     setFollowAgent(safeSessionGet(`modcrafting-follow:${sessionId}`) !== 'false')
     if (session?.projectPath && session.status !== 'ended' && !viewerRef.current) {
       void loadProfile(session.projectPath).catch(() => {})
@@ -410,12 +433,12 @@ export function App() {
     return () => { active = false; clearInterval(timer) }
   }, [instanceId, sessionId, currentTask?.status, viewer])
 
-  // Offline viewer: land on the Reports gallery the first time takeover happens from a write-oriented panel.
+  // Offline viewer: land on the process reel the first time takeover happens from a write-oriented panel.
   useEffect(() => {
     if (!viewer) { wasViewer.current = false; return }
     if (wasViewer.current) return
     wasViewer.current = true
-    if (!['reports', 'tests', 'activity', 'plan', 'overview', 'source', 'atlas'].includes(activeModule)) setActiveModule('reports')
+    if (!['film', 'reports', 'tests', 'activity', 'plan', 'overview', 'source', 'atlas'].includes(activeModule)) setActiveModule('film')
   }, [viewer, activeModule])
 
   async function run(name: string, work: () => Promise<void>) {
@@ -950,6 +973,7 @@ export function App() {
     game: gameView,
     tests: testsView,
     reports: () => <ReportsGalleryPanel projectPath={effectiveWorkspacePath || undefined} jobs={sessionJobs} initialReport={report} disabled={disabled} revision={revisions?.project} />,
+    film: () => <ProcessFilmPanel sessionId={sessionId} projectPath={project?.path || currentTask?.projectPath || undefined} jobs={sessionJobs} readOnly={Boolean(readOnly)} revision={filmTick} summary={runtime.film} />,
     activity: () => <CollaborationHubPanel events={runtime.events || []} feedbackRevision={feedbackRevision} readOnly={Boolean(readOnly)} onNavigate={navigate} onFeedbackChanged={() => { setFeedbackRevision((n) => n + 1); void refresh().catch(() => {}) }} />
   }
 
@@ -971,7 +995,7 @@ export function App() {
   const header = (
     <header className="workbench-header workbench-topbar">
       <div className="brand">
-        <span className="brand-mark">M</span>
+        <span className="brand-mark brand-logo" aria-hidden="true"><img src={MODCRAFTING_LOGO_DATA_URL} alt="" /></span>
         <div><strong>ModCrafting</strong><span>Live Mod Studio</span></div>
       </div>
       <div className="task-bar">

@@ -1,3 +1,4 @@
+import { MODCRAFTING_FAVICON_SVG, MODCRAFTING_LOGO_64_PNG_BASE64 } from '../../../packages/modcrafting-core/src/brand-logo.ts'
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -81,11 +82,13 @@ export async function startTextureWorkbench(options: TextureWorkbenchOptions): P
       if (!isHostAllowed(request.headers.host, origin, true) || !isOriginAllowed(request.headers.origin, origin, true) || request.headers['sec-fetch-site'] === 'cross-site') {
         json(403, { ok: false, code: 'ORIGIN_FORBIDDEN', error: '请通过本地贴图工作台链接访问。' }); return
       }
-      const faviconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#16a34a"/><text x="16" y="23" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="20" fill="#fff">M</text></svg>'
-      const staticAssets: Record<string, [string, string]> = {
+      const faviconSvg = MODCRAFTING_FAVICON_SVG
+      const logoPng = Buffer.from(MODCRAFTING_LOGO_64_PNG_BASE64, 'base64')
+      const staticAssets: Record<string, [string, string | Buffer]> = {
         '/': ['text/html; charset=utf-8', assets.html],
         '/view.js': ['text/javascript; charset=utf-8', assets.js],
         '/view.css': ['text/css; charset=utf-8', assets.css],
+        '/logo.png': ['image/png', logoPng],
         '/favicon.ico': ['image/svg+xml; charset=utf-8', faviconSvg]
       }
       if (request.method === 'GET' && staticAssets[url.pathname]) {

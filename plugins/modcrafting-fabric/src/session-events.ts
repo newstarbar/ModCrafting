@@ -3,6 +3,7 @@ import type { SessionEventSource } from '../../../packages/modcrafting-core/src/
 type EventTarget = {
   sessionIdForPath(target?: string): string | undefined
   recordEvent(sessionId: string, input: { source: SessionEventSource; kind: string; summary: string; operation?: string }): unknown
+  recordFilmToolCall?(sessionId: string, name: string, action: string | undefined, request: Record<string, unknown>, structured: Record<string, unknown> | undefined): void
 }
 
 /**
@@ -120,10 +121,7 @@ export function recordAgentEvent(
   response: { isError?: boolean; structuredContent?: unknown }
 ): void {
   if (response.isError) return
-  const allowed = AGENT_WRITES[name]
-  if (!allowed) return
   const action = agentAction(request)
-  if (allowed !== true && (!action || !allowed.includes(action))) return
   const record = (request && typeof request === 'object' ? request : {}) as Record<string, unknown>
   const nested = record.request && typeof record.request === 'object' ? record.request as Record<string, unknown> : undefined
   let sessionId = typeof record.sessionId === 'string' ? record.sessionId : undefined
@@ -141,6 +139,19 @@ export function recordAgentEvent(
     }
   }
   if (!sessionId) return
+  // Process reel sees every successful tool call (reads included, e.g. report inspection),
+  // while the collaboration feed below stays write-only.
+  try {
+    const structured = response.structuredContent && typeof response.structuredContent === 'object'
+      ? response.structuredContent as Record<string, unknown>
+      : undefined
+    runtime.recordFilmToolCall?.(sessionId, name, action, record, structured)
+  } catch {
+    // Process-reel recording is best-effort and must never fail the tool call.
+  }
+  const allowed = AGENT_WRITES[name]
+  if (!allowed) return
+  if (allowed !== true && (!action || !allowed.includes(action))) return
   const object = record.value && typeof record.value === 'object' ? record.value as Record<string, unknown> : undefined
   const details = [...['level', 'entryId', 'textureId', 'texturePath', 'modelId', 'recipeId', 'contentId', 'memberId', 'activeMemberId', 'doc', 'status'].map((key) => record[key] ?? nested?.[key]), object?.id]
     .filter((value) => typeof value === 'string' && value)

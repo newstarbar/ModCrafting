@@ -59,6 +59,37 @@ export function renderTile(entry: ResolvedPalette, variant: TileVariant, resolut
   return pixels
 }
 
+/**
+ * Preview-only material tile for the workbench 3D canvas / process reel: keeps
+ * the compiler atlas byte-identical while giving every voxel face visible grain,
+ * pattern and a beveled block edge so previews never read as flat colours.
+ */
+export function renderPreviewTile(entry: ResolvedPalette, variant: TileVariant, resolution = 16): Uint8Array {
+  const pixels = new Uint8Array(resolution * resolution * 4)
+  const base = variantColor(entry, variant)
+  let state = hashSeed(entry.symbol + '|' + variant)
+  const random = () => { state ^= state << 13; state >>>= 0; state ^= state >> 17; state ^= state << 5; state >>>= 0; return state / 0xffffffff }
+  for (let y = 0; y < resolution; y += 1) {
+    for (let x = 0; x < resolution; x += 1) {
+      const grain = (random() - 0.5) * 0.15
+      const coarse = ((Math.floor(x / 4) + Math.floor(y / 4)) % 2 ? -0.04 : 0.04)
+      let factor = 1 + grain + coarse
+      if (entry.pattern === 'noise') factor = 0.84 + random() * 0.26 + coarse * 0.8
+      else if (entry.pattern === 'checker') factor = ((Math.floor(x / 4) + Math.floor(y / 4)) % 2 ? 0.82 : 1.12) + grain * 0.8
+      const edge = Math.min(x, y, resolution - 1 - x, resolution - 1 - y)
+      if (edge === 0) factor *= x === 0 || y === 0 ? 1.18 : 0.80
+      else if (edge === 1) factor *= x === 1 || y === 1 ? 1.08 : 0.92
+      else if (edge === resolution - 2) factor *= 0.94
+      const offset = (y * resolution + x) * 4
+      pixels[offset] = clamp(base[0] * factor)
+      pixels[offset + 1] = clamp(base[1] * factor)
+      pixels[offset + 2] = clamp(base[2] * factor)
+      pixels[offset + 3] = 255
+    }
+  }
+  return pixels
+}
+
 export function buildAtlas(entries: ResolvedPalette[], mode: 'shaded' | 'material', resolution = 16): AtlasResult {
   const variants: TileVariant[] = mode === 'shaded' ? ['top', 'side', 'bottom'] : ['all']
   const keys: Array<{ symbol: string; variant: TileVariant }> = []

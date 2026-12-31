@@ -83,13 +83,16 @@ export function ReportsGalleryPanel({
   jobs,
   initialReport,
   disabled,
-  revision
+  revision,
+  focusReportPath
 }: {
   projectPath?: string
   jobs: JobSnapshot[]
   initialReport?: unknown
   disabled: boolean
   revision?: string
+  /** Process-reel stage: automatically open the report at this path inside the real reports module. */
+  focusReportPath?: string
 }) {
   const [catalog, setCatalog] = useState<ReportsCatalog>({ screenshots: [], crashReports: [], planReports: [] })
   const [category, setCategory] = useState<'all' | 'shots' | 'tests' | 'builds' | 'crashes'>('all')
@@ -165,8 +168,11 @@ export function ReportsGalleryPanel({
     return () => clearInterval(timer)
   }, [playing, playbackSpeed, selected])
 
+  const focusAppliedRef = useRef('')
+
   // Auto-select the highest-signal artifact whenever nothing is selected yet.
   useEffect(() => {
+    if (focusReportPath) return
     if (selected) return
     if (testJobs[0]) { void pickItem({ kind: 'test', job: testJobs[0] }); return }
     if (catalog.screenshots[0]) { void pickItem({ kind: 'shot', item: catalog.screenshots[0] }); return }
@@ -203,6 +209,29 @@ export function ReportsGalleryPanel({
       setLoadedReport(undefined)
     }
   }
+
+  // Stage focus: open the specific report in the real reports module (using its job when present).
+  useEffect(() => {
+    if (!focusReportPath || focusAppliedRef.current === focusReportPath) return
+    const normalize = (value: string) => value.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+    const target = normalize(focusReportPath)
+    const job = jobs.find((row) => row.kind === 'game_test' && typeof row.result?.reportPath === 'string' && normalize(String(row.result.reportPath)) === target)
+    if (job) {
+      focusAppliedRef.current = focusReportPath
+      void pickItem({ kind: 'test', job })
+      return
+    }
+    const fallback = initialReport && typeof initialReport === 'object' ? initialReport as Record<string, unknown> : undefined
+    if (!fallback) return
+    focusAppliedRef.current = focusReportPath
+    const pseudo: JobSnapshot = {
+      id: `film-report-${encodeURIComponent(focusReportPath).slice(-24)}`, kind: 'game_test', status: 'completed',
+      startedAt: typeof fallback.createdAt === 'string' ? fallback.createdAt : new Date().toISOString(),
+      output: [], result: { ...fallback, reportPath: focusReportPath }
+    }
+    setSelected({ kind: 'test', job: pseudo })
+    setLoadedReport(fallback)
+  }, [focusReportPath, jobs, initialReport])
 
   async function sendFeedback(targetPath?: string, defaultSummary?: string) {
     const summary = note.trim() || defaultSummary || '请复盘这份报告中的问题并修复'

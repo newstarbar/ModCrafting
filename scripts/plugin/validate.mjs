@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 export function validatePlugin(pluginRoot, staged = false) {
   const manifest = JSON.parse(readFileSync(path.join(pluginRoot, '.codex-plugin/plugin.json'), 'utf8'))
   const config = JSON.parse(readFileSync(path.join(pluginRoot, '.mcp.json'), 'utf8'))
-  const required = ['.codex-plugin/plugin.json', '.mcp.json', 'dist/mcp-server.js', 'assets/modcrafting.png', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'compatibility.json']
+  const required = ['.codex-plugin/plugin.json', '.mcp.json', 'dist/mcp-server.js', 'hooks/user-prompt-submit.mjs', 'assets/modcrafting.png', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'compatibility.json']
   for (const key of ['name', 'version', 'description', 'license']) {
     if (typeof manifest[key] !== 'string' || !manifest[key].trim()) throw new Error(`Invalid manifest.${key}`)
   }
@@ -29,6 +29,8 @@ export function validatePlugin(pluginRoot, staged = false) {
   const bundle = readFileSync(path.join(pluginRoot, 'dist/mcp-server.js'), 'utf8')
   if (!bundle.includes(JSON.stringify(manifest.version))) throw new Error('Bundle version differs from manifest')
   if (personalPath.test(bundle)) throw new Error('Bundle contains a personal absolute path')
+  const hookSrc = readFileSync(path.join(pluginRoot, 'hooks/user-prompt-submit.mjs'), 'utf8')
+  if (personalPath.test(hookSrc)) throw new Error('Prompt hook contains a personal absolute path')
   if (staged) validateStageContents(pluginRoot, required)
   return { manifest, config }
 }

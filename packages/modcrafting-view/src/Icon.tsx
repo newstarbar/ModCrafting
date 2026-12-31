@@ -64,6 +64,7 @@ export function PanelIcon({ id, size = 'sm' }: { id: string; size?: IconProps['s
     case 'paint': return <IconEdit size={size} />
     case 'model': return <IconBox size={size} />
     case 'replay': return <IconFilm size={size} />
+    case 'film': return <IconFilm size={size} />
     case 'recipe': return <IconLanguages size={size} />
     case 'content': return <IconSparkles size={size} />
     case 'gui': return <IconLayers size={size} />

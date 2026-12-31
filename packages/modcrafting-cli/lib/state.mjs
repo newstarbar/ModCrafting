@@ -78,6 +78,7 @@ export function recordHost(state, hostId, payload = {}) {
     rules: mergeRecords(previous.rules, payload.rules),
     commands: mergeRecords(previous.commands, payload.commands),
     hooks: mergeRecords(previous.hooks, payload.hooks),
+    claudePromptHook: payload.claudePromptHook ?? previous.claudePromptHook,
     installedAt: new Date().toISOString()
   })
 }

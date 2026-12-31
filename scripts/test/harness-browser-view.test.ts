@@ -341,7 +341,7 @@ test('Browser replay lists saved builds and returns the op order with local text
     ]
   })
   // One texture in the client cache is enough to prove the response inlines the
-  // real tile; the other palette entry must fall back to its average colour.
+  // real tile; the other palette entry falls back to a deterministic procedural material tile.
   const cache = path.join(f.runtime.paths.assetsRoot, 'minecraft-textures/1.21.4/assets/minecraft/textures/block')
   await mkdir(cache, { recursive: true })
   await writeFile(path.join(cache, 'stone.png'), Buffer.from(encodePng({ width: 2, height: 2, data: new Uint8ClampedArray(2 * 2 * 4).fill(200) })))
@@ -369,7 +369,8 @@ test('Browser replay lists saved builds and returns the op order with local text
   const planks = replay.palette.findIndex((state: { id: string }) => state.id === 'minecraft:oak_planks')
   assert.ok(stone >= 0 && planks >= 0)
   assert.match(replay.textures[stone], /^data:image\/png;base64,/)
-  assert.equal(replay.textures[planks], undefined, 'a missing texture falls back to a colour instead of an empty tile')
+  assert.match(replay.textures[planks], /^data:image\/png;base64,/, 'a missing client texture still gets a real material tile')
+  assert.notEqual(replay.textures[planks], replay.textures[stone], 'different materials produce different tiles')
   assert.equal(replay.colors.length, replay.palette.length)
   assert.equal(replay.colors[planks].length, 3)
 

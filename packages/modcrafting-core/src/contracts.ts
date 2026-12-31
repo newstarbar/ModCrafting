@@ -46,6 +46,18 @@ export type GameInstance = {
   jdwpPort?: number
 }
 export type UserFeedbackKind = 'asset_edited' | 'plan_approved' | 'plan_comment' | 'issue_pin' | 'config_changed'
+/** Compact summary of the session's chronological development reel (过程回放). */
+export type FilmSummary = {
+  sceneCount: number
+  durationMs: number
+  iterations: number
+  updatedAt: string
+  finalizedAt?: string
+  skippedStaticFrames: number
+  skippedStartupFrames: number
+  skippedStaticScenes: number
+  kinds?: Record<string, number>
+}
 export type UserFeedbackItem = {
   id: string
   createdAt: string
@@ -79,6 +91,8 @@ export type TaskSession = {
   pendingUserActions?: UserFeedbackItem[]
   jobs: JobSnapshot[]
   instances: GameInstance[]
+  /** Set when the session ends: the finalized process reel summary. */
+  film?: FilmSummary
 }
 export type RealtimeEvent =
   | { type: 'session_updated'; sessionId: string; session: TaskSession }
@@ -88,6 +102,7 @@ export type RealtimeEvent =
   | { type: 'feedback_added'; sessionId: string; item: UserFeedbackItem }
   | { type: 'feedback_acknowledged'; sessionId: string; ids: string[] }
   | { type: 'source_updated'; sessionId: string; journey: SourceJourneyState }
+  | { type: 'film_updated'; sessionId: string; summary: FilmSummary }
 
 /**
  * Location references used by the source-journey page. They carry names and
@@ -177,6 +192,8 @@ export type CoreRuntimeState = {
   workspaceMembers?: WorkspaceMemberState[]
   jobs: JobSnapshot[]
   instances: GameInstance[]
+  /** Summary of the current session's process reel, when one exists. */
+  film?: FilmSummary
 }
 /** Authoritative game control mode reported by the Observer input guard. */
 export type GameControlMode = 'ai' | 'manual' | 'off'

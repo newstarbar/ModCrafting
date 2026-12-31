@@ -42,7 +42,7 @@ export interface AtlasData {
  * cache is dropped when the server reports a new revision (a mod file changed),
  * so a stale card can never stay on screen.
  */
-export function useAtlas(sessionId: string, projectPath: string | undefined, liveRevision: number | undefined): AtlasData {
+export function useAtlas(sessionId: string, projectPath: string | undefined, liveRevision: number | undefined, stageFocus?: { target?: Record<string, unknown>; reason?: string; change?: Record<string, unknown> }): AtlasData {
   const [status, setStatus] = useState<AtlasStatus>()
   const [live, setLive] = useState<AtlasLive>(EMPTY_LIVE)
   const [revision, setRevision] = useState('')
@@ -55,6 +55,9 @@ export function useAtlas(sessionId: string, projectPath: string | undefined, liv
   const revisionRef = useRef('')
   const sessionRef = useRef(sessionId)
   sessionRef.current = sessionId
+  const focusRef = useRef(stageFocus)
+  focusRef.current = stageFocus
+  const focusKey = stageFocus ? JSON.stringify(stageFocus) : ''
 
   const project = projectPath || undefined
 
@@ -76,7 +79,7 @@ export function useAtlas(sessionId: string, projectPath: string | undefined, liv
         revisionRef.current = overview.revision
         setRevision(overview.revision)
         setStatus(overview.status)
-        setLive(overview.live)
+        setLive(focusRef.current ? EMPTY_LIVE : overview.live)
         nodes.current.set('root', overview.root)
         setVersion((value) => value + 1)
       } catch (cause) {
@@ -90,7 +93,7 @@ export function useAtlas(sessionId: string, projectPath: string | undefined, liv
 
   // The Agent reported something new: pull the mapped positions.
   useEffect(() => {
-    if (liveRevision === undefined || loading) return
+    if (focusKey || liveRevision === undefined || loading) return
     let active = true
     const timer = window.setTimeout(() => {
       void action<AtlasLiveResponse>({ operation: 'atlas_live', ...(project ? { projectPath: project } : {}) })
@@ -109,7 +112,35 @@ export function useAtlas(sessionId: string, projectPath: string | undefined, liv
         .catch(() => { /* a missed live update is not worth an error banner */ })
     }, 150)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [liveRevision, sessionId, project, loading])
+  }, [focusKey, liveRevision, sessionId, project, loading])
+
+  // Film stage: map a historical source target onto the real atlas cards.
+  useEffect(() => {
+    if (!focusKey || loading || !revision) return
+    const payload = focusRef.current
+    if (!payload) return
+    let active = true
+    void action<AtlasLiveResponse>({
+      operation: 'atlas_focus',
+      ...(project ? { projectPath: project } : {}),
+      ...(payload.target ? { target: payload.target } : {}),
+      ...(payload.reason ? { reason: payload.reason } : {}),
+      ...(payload.change ? { change: payload.change } : {})
+    } as never)
+      .then((response) => {
+        if (!active || sessionRef.current !== sessionId) return
+        if (response.revision && response.revision !== revisionRef.current) {
+          nodes.current.clear()
+          edges.current.clear()
+          revisionRef.current = response.revision
+          setRevision(response.revision)
+          setVersion((value) => value + 1)
+        }
+        setLive(response.live)
+      })
+      .catch(() => { /* stage focus is best-effort */ })
+    return () => { active = false }
+  }, [focusKey, loading, revision, sessionId, project])
 
   const cached = useCallback((id: string) => nodes.current.get(id), [])
 

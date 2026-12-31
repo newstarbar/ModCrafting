@@ -81,6 +81,12 @@ export const actionSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('transform'), request: transformActionRequestSchema }).strict(),
   /** Saved builds for the replay panel; the path is always the session project. */
   z.object({ operation: z.literal('builds'), projectPath }).strict(),
+  /** Chronological process reel (过程回放) for the current session. */
+  z.object({ operation: z.literal('film_read') }).strict(),
+  /** Host hook: record the real user prompt verbatim as a reel scene. */
+  z.object({ operation: z.literal('user_prompt'), prompt: z.string().min(1).max(8000) }).strict(),
+  /** Saved revision history for one project texture (creation playback). */
+  z.object({ operation: z.literal('native_texture_history'), projectPath, texturePath: z.string().min(1) }).strict(),
   /** One saved build's blocks in replay order, plus its op labels. */
   z.object({ operation: z.literal('build_replay'), projectPath, buildId: z.string().regex(/^[a-z0-9_]{1,64}$/) }).strict(),
   /** Source journey: read-only browsing, guided stations and explicit local source preparation. */
@@ -114,6 +120,69 @@ export const actionSchema = z.discriminatedUnion('operation', [
   /** Just the card and its relations: what hovering a card needs, without its children. */
   z.object({ operation: z.literal('atlas_relations'), projectPath: projectPath.optional(), nodeId: z.string().min(1).max(80) }).strict(),
   z.object({ operation: z.literal('atlas_live'), projectPath: projectPath.optional() }).strict(),
+  /** Historical focus for the film stage: resolve a source target onto the real atlas cards without changing the live journey. */
+  z.object({
+    operation: z.literal('atlas_focus'),
+    projectPath: projectPath.optional(),
+    target: z.object({
+      kind: z.enum(['vanilla', 'mod', 'concept']),
+      className: z.string().max(300).optional(),
+      path: z.string().max(400).optional(),
+      member: z.string().max(160).optional(),
+      memberKind: z.enum(['method', 'constructor']).optional(),
+      occurrence: z.number().int().min(1).max(50).optional(),
+      lineStart: z.number().int().min(1).optional(),
+      lineEnd: z.number().int().min(1).optional(),
+      journeyId: z.string().max(80).optional(),
+      stationId: z.string().max(80).optional(),
+      label: z.string().max(160).optional(),
+      mapping: z.enum(['mojmap', 'yarn', 'unknown']).optional()
+    }).strict().optional(),
+    reason: z.string().max(400).optional(),
+    change: z.object({
+      title: z.string().min(1).max(160),
+      current: z.string().min(1).max(600),
+      desired: z.string().min(1).max(600),
+      status: z.enum(['planned', 'editing', 'verifying', 'done', 'blocked']).optional(),
+      modFiles: z.array(z.string().max(300)).max(20).optional()
+    }).strict().optional()
+  }).strict(),
+  /** Process-reel source scene tour: resolve the real card path and prefetched node details for a history target. */
+  z.object({
+    operation: z.literal('atlas_tour'),
+    projectPath: projectPath.optional(),
+    target: z.object({
+      kind: z.enum(['vanilla', 'mod', 'concept']),
+      className: z.string().max(300).optional(),
+      path: z.string().max(400).optional(),
+      member: z.string().max(160).optional(),
+      memberKind: z.enum(['method', 'constructor']).optional(),
+      occurrence: z.number().int().min(1).max(50).optional(),
+      lineStart: z.number().int().min(1).optional(),
+      lineEnd: z.number().int().min(1).optional(),
+      journeyId: z.string().max(80).optional(),
+      stationId: z.string().max(80).optional(),
+      label: z.string().max(160).optional(),
+      mapping: z.enum(['mojmap', 'yarn', 'unknown']).optional()
+    }).strict().optional(),
+    reason: z.string().max(400).optional(),
+    change: z.object({
+      id: z.string().max(120).optional(),
+      title: z.string().min(1).max(160),
+      current: z.string().min(1).max(600),
+      desired: z.string().min(1).max(600),
+      status: z.enum(['planned', 'editing', 'verifying', 'done', 'blocked']).optional(),
+      modFiles: z.array(z.string().max(300)).max(20).optional()
+    }).strict().optional(),
+    modFiles: z.array(z.string().max(300)).max(20).optional(),
+    /** All source scenes of the session film so the journey planner can build one continuous, non-repeating route. */
+    journeyScenes: z.array(z.object({
+      id: z.string().min(1).max(120),
+      title: z.string().max(300).optional(),
+      durationMs: z.number().min(200).max(60000).optional(),
+      data: z.record(z.string(), z.unknown()).optional()
+    }).strict()).max(80).optional()
+  }).strict(),
   /** Plugin self-update: check, confirm-and-install (background job), and auto-check preference. */
   z.object({ operation: z.literal('plugin_update_check') }).strict(),
   z.object({
@@ -135,9 +204,9 @@ export const VIEWER_READONLY_ACTIONS = new Set<string>([
   'select_session', 'profile_read', 'template', 'project', 'scan', 'validate', 'plan_read',
   'native_textures', 'native_texture_read', 'native_sounds', 'native_models', 'native_model_read',
   'native_blockstate_read', 'native_lang_read', 'feedback_list', 'reports_catalog', 'report_file',
-  'environment', 'builds', 'build_replay',
+  'environment', 'builds', 'build_replay', 'film_read', 'native_texture_history',
   'source_overview', 'source_station', 'source_read', 'source_search', 'source_job',
-  'atlas_overview', 'atlas_node', 'atlas_search', 'atlas_relations', 'atlas_live'
+  'atlas_overview', 'atlas_node', 'atlas_search', 'atlas_relations', 'atlas_live', 'atlas_focus', 'atlas_tour'
 ])
 
 export const VIEWER_READONLY_ERROR = '实时工作台已结束，当前为离线回看模式，只能查看运行产物。'

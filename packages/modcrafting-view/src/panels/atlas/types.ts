@@ -40,6 +40,33 @@ export interface AtlasSearchResponse { ok: true; revision: string; hits: AtlasHi
 
 export interface AtlasLiveResponse { ok: true; revision: string; live: AtlasLive }
 
+export interface AtlasTourStop { id: string; name: string; detail: AtlasNodeDetail }
+export interface AtlasTourResponse { ok: true; revision: string; live: AtlasLive; stops: AtlasTourStop[]; focusId?: string }
+
+import type { AtlasFilmFrame, AtlasFilmScenePlan, AtlasFilmBeatKind } from '../../../../modcrafting-core/src/source/atlas-journey.ts'
+import type { AtlasFilmParallelLane } from '../../../../modcrafting-core/src/source/atlas-journey.ts'
+export type { AtlasFilmFrame, AtlasFilmScenePlan, AtlasFilmBeatKind, AtlasFilmParallelLane }
+
+export interface AtlasJourneyResponse {
+  ok: true
+  mode: 'journey'
+  revision: string
+  scenes: Record<string, AtlasFilmScenePlan>
+  details: Record<string, AtlasNodeDetail>
+  live: AtlasLive
+}
+
+export interface StageTourFrameMotion {
+  motion: AtlasFilmSegmentMotion
+  progress: number | null
+  fromFrame: AtlasFilmFrame
+  frame: AtlasFilmFrame
+  timeMs: number
+  kind: AtlasFilmBeatKind
+}
+
+export type AtlasFilmSegmentMotion = AtlasFilmScenePlan['segments'][number]['motion']
+
 export interface AtlasRelationsResponse { ok: true; revision: string; node: AtlasNodeView; relations: AtlasRelationView[] }
 
 /** What the Agent is doing to a card, and how strongly it shows. */
@@ -63,6 +90,20 @@ export interface AtlasPanelProps {
   agentSuggestion?: { id: string; label: string }
   onGoToSuggestion?: () => void
   onDismissSuggestion?: () => void
+  /** Legacy focus marker (kept for callers that only need a highlighted card). */
+  stageFocus?: { target?: Record<string, unknown>; reason?: string; change?: Record<string, unknown> }
+  /** Process-reel stage: continuous Agent journey over real cards, driven deterministically by the film clock. */
+  stageTour?: {
+    /** Stable key for the whole source journey so consecutive source scenes share one fetch and one mounted AtlasPanel. */
+    key: string
+    activeSceneId: string
+    journeyScenes: Array<{ id: string; title?: string; durationMs?: number; data?: Record<string, unknown> }>
+    target?: Record<string, unknown>
+    change?: Record<string, unknown>
+    modFiles?: string[]
+    timeMs: number
+    durationMs: number
+  }
 }
 
 /** One rectangle of the treemap, in stage pixels. */

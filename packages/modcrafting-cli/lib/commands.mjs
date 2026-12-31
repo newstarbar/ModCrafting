@@ -10,6 +10,7 @@ import { installSkills, removeSkills, skillsStatus } from './skills.mjs'
 import { installRules, removeRules, rulesStatus } from './rules.mjs'
 import { installCommands, removeCommands, commandsStatus } from './host-commands.mjs'
 import { installHooks, removeHooks, hooksStatus } from './hooks.mjs'
+import { installClaudePromptHook, removeClaudePromptHook } from './claude-hooks.mjs'
 import { cachedVersions, compareVersions, resolveBundle, verifyBundle } from './bundle.mjs'
 import { fetchLatestRelease } from './releases.mjs'
 import { readState, writeState, recordHost, forgetHost, installedHosts } from './state.mjs'
@@ -118,9 +119,11 @@ export async function install(options) {
     const rules = installRules(host, ctx, options)
     const commands = installCommands(host, ctx, options)
     const hooks = installHooks(host, ctx, options)
+    const claudePromptHook = host.id === 'claude' ? installClaudePromptHook(host, ctx, options) : undefined
     entry.rules = rules
     entry.commands = commands
     entry.hooks = hooks
+    if (claudePromptHook) entry.claudePromptHook = { file: claudePromptHook.file, hookFile: claudePromptHook.hookFile, action: claudePromptHook.action }
     if (!dryRun) {
       recordHost(state, host.id, {
         bundleVersion: bundle.manifest.version,
@@ -129,7 +132,8 @@ export async function install(options) {
         skills: writtenRecords(entry.skills),
         rules: writtenRecords(rules),
         commands: writtenRecords(commands),
-        hooks: writtenRecords(hooks)
+        hooks: writtenRecords(hooks),
+        ...(claudePromptHook ? { claudePromptHook } : {})
       })
       // Persist after every host: a later host's failure must not lose earlier installs.
       writeState(state)
@@ -420,6 +424,9 @@ export function uninstall(options) {
     const ctx = { platform: process.platform, env: process.env, home: userHome(), appData: appData(), configHome: configHome(), node: 'node', script: '', flags: [], bundleDir: '', dataDir: '' }
     try {
       const hooks = removeHooks(state.installs[host.id]?.hooks, { dryRun })
+      const claudePromptHook = state.installs[host.id]?.claudePromptHook
+        ? removeClaudePromptHook(state.installs[host.id].claudePromptHook, { dryRun, home: ctx.home })
+        : undefined
       const commands = removeCommands(state.installs[host.id]?.commands, { dryRun })
       const rules = removeRules(state.installs[host.id]?.rules, { dryRun })
       const skills = removeSkills(state.installs[host.id]?.skills, { dryRun })
@@ -429,7 +436,7 @@ export function uninstall(options) {
         : options
       const config = removeMcp(host, ctx, effectiveOptions)
       if (!dryRun) forgetHost(state, host.id)
-      results.push({ host: host.id, label: host.label, config, skills, rules, commands, hooks })
+      results.push({ host: host.id, label: host.label, config, skills, rules, commands, hooks, ...(claudePromptHook ? { claudePromptHook } : {}) })
     } catch (error) {
       // One host's conflict must not abort the others or lose its state record.
       results.push({ host: host.id, label: host.label, error: error.message, code: error.code ?? 'ERROR' })

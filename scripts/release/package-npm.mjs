@@ -90,7 +90,7 @@ export async function packageNpm({ output = outputRoot } = {}) {
   // 2. MCP: bundle payload + a launcher shim.
   const mcpDir = path.join(work, 'modcrafting-mcp')
   await mkdir(path.join(mcpDir, 'bin'), { recursive: true })
-  for (const entry of ['dist', 'assets', 'skills', 'cli']) await cp(path.join(bundleDir, entry), path.join(mcpDir, entry), { recursive: true })
+  for (const entry of ['dist', 'assets', 'skills', 'cli', 'hooks']) await cp(path.join(bundleDir, entry), path.join(mcpDir, entry), { recursive: true })
   for (const file of ['bundle.json', 'compatibility.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt']) await cp(path.join(bundleDir, file), path.join(mcpDir, file))
   await writeFile(path.join(mcpDir, 'bin/modcrafting-mcp.mjs'), MCP_SHIM)
   await writeFile(path.join(mcpDir, 'README.md'), [
@@ -110,7 +110,7 @@ export async function packageNpm({ output = outputRoot } = {}) {
     version,
     description: 'Self-contained ModCrafting Fabric MCP server (stdio) for Codex, Claude Code, Cursor and other agents.',
     bin: { 'modcrafting-mcp': './bin/modcrafting-mcp.mjs' },
-    files: ['bin/', 'dist/', 'assets/', 'skills/', 'cli/', 'bundle.json', 'compatibility.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'README.md'],
+    files: ['bin/', 'dist/', 'assets/', 'skills/', 'cli/', 'hooks/', 'bundle.json', 'compatibility.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'README.md'],
     keywords: ['minecraft', 'fabric', 'mcp', 'modding']
   }), null, 2)}\n`)
 

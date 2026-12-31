@@ -10,6 +10,7 @@ description: Entrypoint for any Minecraft mod, modpack (整合包), or structure
 ## 1. 会话、环境与可视化工作台（第一步）
 
 1. **显式建会话**：调用 `mod_session`（新任务 `action: "create"`，继续旧任务 `action: "resume"`）拿到 `sessionId`，后续全部构建、客户端、控制、观测、测试与工作台调用都必须传这个 `sessionId`。
+   - 过程回放按真实用户 Prompt 计轮：Claude Code（官方插件或 CLI 安装）已通过 `UserPromptSubmit` 钩子自动记录；其他宿主或钩子未触发时，每次收到用户的新任务消息（含首条）都调用 `mod_session`（`action: "prompt"`）并原样传入 `prompt`，不要改写或补写不存在的用户消息。
 2. **立即打开实时工作台**：调用 `mod_workbench`（传 `sessionId`、工程或空目录路径与视图）：
    - 模组开发：`view: "overview"`（规划用 `"plan"`、贴图用 `"textures"`、3D 模型用 `"model"`、配方/语言用 `"recipe"`、源码之旅用 `"source"`、运行与测试用 `"game"` / `"tests"`）。
    - 整合包：`view: "pack"`（省略 `view` 且目录含 `pack.json` 时自动选中）。

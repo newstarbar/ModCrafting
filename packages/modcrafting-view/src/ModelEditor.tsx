@@ -4,6 +4,7 @@ import { useRevisionReload } from './useRevisionReload.ts'
 import { contentObjectSchema, newContentObject, type ContentDocument, type ContentFile, type ContentObject } from '../../modcrafting-core/src/content-model.ts'
 import type { ContentRequest } from '../../modcrafting-core/src/content-workspace.ts'
 import { meshVoxel } from '../../modcrafting-core/src/voxel-mesh.ts'
+import { voxelRevealOrder } from '../../modcrafting-core/src/creation-reveal.ts'
 import { VoxelCanvas, type VoxelEdit } from './VoxelCanvas.tsx'
 import { defaultVoxel, flattenVoxel, gridFromDsl, layersFromGrid, paletteSymbolsOf, sizeOf } from './voxel-editor.ts'
 import { formatUiError, safeSessionGet, safeSessionRemove, safeSessionSet } from './ui-utils.ts'
@@ -63,6 +64,8 @@ export function ModelEditor({
   const [layerLock, setLayerLock] = useState(false)
   const [activeLayer, setActiveLayer] = useState(0)
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('')
+  const [revealCount, setRevealCount] = useState<number | null>(null)
+  const revealRaf = useRef(0), revealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const undoRef = useRef<Uint8Array[]>([]), redoRef = useRef<Uint8Array[]>([])
   const [, setHistoryVersion] = useState(0)
 
@@ -71,6 +74,10 @@ export function ModelEditor({
 
   useEffect(() => { onDirtyChange?.(dirty && !readOnly) }, [dirty, readOnly, onDirtyChange])
   useEffect(() => () => { onDirtyChange?.(false) }, [onDirtyChange])
+  useEffect(() => () => {
+    cancelAnimationFrame(revealRaf.current)
+    if (revealTimer.current) clearTimeout(revealTimer.current)
+  }, [])
 
   const request = (value: Request) => action<Reply>({ operation: 'content', request: { ...value, projectPath } as ContentRequest })
   const run = async (work: () => Promise<void>) => { setBusy(true); setError(''); try { await work() } catch (cause) { setError(formatUiError(cause)) } finally { setBusy(false) } }
@@ -84,6 +91,38 @@ export function ModelEditor({
     return { cuboids: rects.length, exposedFaces, solid: grid.reduce((sum, value) => sum + (value ? 1 : 0), 0) }
   }, [grid, draft])
   const validation = draft ? contentObjectSchema.safeParse(voxelForSave()) : undefined
+  const revealOrder = useMemo(() => grid && draft?.voxel ? voxelRevealOrder(grid, sizeOf(draft.voxel)) : [], [grid, draft?.voxel])
+  const revealGrid = useMemo(() => {
+    if (revealCount === null || !grid || !draft?.voxel) return grid
+    const masked = new Uint8Array(grid.length)
+    const limit = Math.min(revealOrder.length, Math.max(0, revealCount))
+    for (let index = 0; index < limit; index += 1) {
+      const cell = revealOrder[index]
+      masked[cell] = grid[cell]
+    }
+    return masked
+  }, [grid, revealCount, revealOrder, draft?.voxel])
+  function playReveal() {
+    if (!grid || revealOrder.length === 0) return
+    cancelAnimationFrame(revealRaf.current)
+    if (revealTimer.current) { clearTimeout(revealTimer.current); revealTimer.current = undefined }
+    const total = revealOrder.length
+    const duration = 1500 + Math.min(300, Math.log2(Math.max(2, total)) * 30)
+    const started = performance.now()
+    setRevealCount(1)
+    setMessage('')
+    const step = (now: number) => {
+      const ratio = Math.min(1, (now - started) / duration)
+      const eased = 1 - Math.pow(1 - ratio, 3)
+      setRevealCount(Math.max(1, Math.floor(eased * total)))
+      if (ratio < 1) {
+        revealRaf.current = requestAnimationFrame(step)
+      } else {
+        revealTimer.current = setTimeout(() => setRevealCount(null), 650)
+      }
+    }
+    revealRaf.current = requestAnimationFrame(step)
+  }
 
   function voxelForSave(): ContentObject {
     if (!draft?.voxel || !grid) return draft!
@@ -118,9 +157,15 @@ export function ModelEditor({
   }, [projectPath])
   useEffect(() => { if (grid && layerLock && draft?.voxel && activeLayer >= sizeOf(draft.voxel)[1]) setActiveLayer(sizeOf(draft.voxel)[1] - 1) }, [layerLock, activeLayer, grid, draft])
 
+  function stopReveal() {
+    cancelAnimationFrame(revealRaf.current)
+    if (revealTimer.current) { clearTimeout(revealTimer.current); revealTimer.current = undefined }
+    setRevealCount(null)
+  }
   function fresh(kind: 'block' | 'item') {
     if (readOnly) return
     if (dirty && !window.confirm('放弃尚未保存的模型草稿？')) return
+    stopReveal()
     const value = newContentObject(kind, modId)
     value.voxel = defaultVoxel()
     value.texture = `${modId}:${kind}/${value.id.split(':')[1]}_atlas`
@@ -131,6 +176,7 @@ export function ModelEditor({
   }
   async function load(selected: ContentDocument) {
     if (dirty && !window.confirm('放弃当前草稿，重新读取工程模型？')) return
+    stopReveal()
     const value = selected.value ? (await request({ action: 'read', id: selected.id })).document! : selected
     setDocument(value); setDraft(value.value); setDirty(false); setPreview(undefined); setMessage('')
     undoRef.current = []; redoRef.current = []; setHistoryVersion(version => version + 1)
@@ -242,13 +288,14 @@ export function ModelEditor({
         <div className="model-body">
           {document && !document.editable ? <div className="message"><h3>{document.id}</h3><p>{document.reason}</p><p>没有加载默认参数或覆盖源码。请让 Agent 检查以下文件：</p><pre>{document.files.join('\n')}</pre></div> : <>
             <div className="content-heading"><div className="content-appearance">{preview?.image ? <img src={preview.image} alt="图集预览" /> : <span aria-hidden>⬢</span>}</div><div className="grow"><h3>{draft.displayName || '新模型'}</h3><code>{draft.id}</code><p className="muted">{readOnly ? '只读预览：拖动旋转 · 滚轮缩放 · 右键平移。' : flattenPending ? '此模型包含 box 原语；先压平为图层才能编辑。' : '拖动旋转 · 滚轮缩放 · 右键平移 · 单击编辑。'}</p></div></div>
-            <div className="voxel-stage">{(flattenPending || readOnly) ? <p className="muted voxel-readonly-note">{readOnly ? '只读模式：当前会话不支持修改体素。' : '只读预览：该模型由 Agent 以原语方式提交。'}</p> : undefined}<VoxelCanvas size={size} grid={grid} dsl={voxel} symbols={symbols} tool={tool} symbol={symbolIndex} symmetry={symmetry} layerLock={layerLock} activeLayer={activeLayer} readOnly={effectiveReadOnly || flattenPending} onEdit={applyEdits} /></div>
+            <div className="voxel-stage">{(flattenPending || readOnly) ? <p className="muted voxel-readonly-note">{readOnly ? '只读模式：当前会话不支持修改体素。' : '只读预览：该模型由 Agent 以原语方式提交。'}</p> : undefined}{revealCount !== null && <p className="muted voxel-readonly-note">搭建动画 · {Math.min(revealCount, revealOrder.length)} / {revealOrder.length} 体素</p>}<VoxelCanvas size={size} grid={revealGrid ?? grid} dsl={voxel} symbols={symbols} tool={tool} symbol={symbolIndex} symmetry={symmetry} layerLock={layerLock} activeLayer={activeLayer} readOnly={effectiveReadOnly || flattenPending || revealCount !== null} onEdit={applyEdits} /></div>
             <div className="voxel-toolbar" role="toolbar" aria-label="编辑工具">
               {([['place', '增设'], ['paint', '涂色'], ['erase', '擦除']] as const).map(([value, label]) => <button type="button" key={value} disabled={controlsDisabled} aria-pressed={tool === value} onClick={() => setTool(value)}>{label}</button>)}
               <span className="toolbar-separator" />
               {([['', '自由'], ['x', '镜像X'], ['z', '镜像Z'], ['xz', '镜像XZ']] as const).map(([value, label]) => <button type="button" key={value || 'free'} disabled={controlsDisabled} aria-pressed={symmetry === value} onClick={() => setSymmetry(value)}>{label}</button>)}
               <span className="toolbar-separator" />
               <button type="button" disabled={controlsDisabled || !undoRef.current.length} onClick={undo}>撤销</button><button type="button" disabled={controlsDisabled || !redoRef.current.length} onClick={redo}>重做</button>
+              <button type="button" disabled={controlsDisabled || !grid || !revealOrder.length} onClick={playReveal} title="按体素层逐块显形，动态展示模型如何搭起来">搭建动画</button>
               <span className="toolbar-separator" />
               <label className="inline-check"><input type="checkbox" disabled={controlsDisabled} checked={layerLock} onChange={event => setLayerLock(event.target.checked)} />锁定层</label>
               <label className="inline-check">层 Y<input type="number" min={0} max={size[1] - 1} value={activeLayer} disabled={controlsDisabled || !layerLock} onChange={event => setActiveLayer(Math.max(0, Math.min(size[1] - 1, Number(event.target.value))))} /></label>

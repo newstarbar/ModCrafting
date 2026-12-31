@@ -4,6 +4,32 @@
 
 每个版本的完整说明见 `docs/releases/<tag>.md`，GitHub Release 页面与之对应。
 
+## [1.0.0] - 2026-12-31
+
+开发过程回放正式落地的大版本：把真实的用户 Prompt、源码图谱巡图、贴图 / 模型 / 建筑创作、真实 Minecraft 测试与报告按时间顺序编成一支可回放、可导出 1080p 60fps MP4 的「开发过程纪录片」，全部来自真实工作台组件与真实游戏运行，不画假图、不写死循环流程；同时将过程回放升级为轮次严格等于真实 Prompt 数，并让自动 Prompt 记录覆盖通过插件市场或 `npx` CLI 安装的 Claude Code 用户。
+
+### 新增
+
+- **开发过程回放（`film` 面板）** — 每个任务会话自动录制一条按真实时间排列的过程回放（`process-film.ts`），归档在 `dataRoot/films/<sessionId>/film.json`：Prompt、源码图谱读写 / 改动、同批贴图、原生 / 体素模型、建筑、实机画面、游戏测试、报告速览混编呈现；舞台只挂载真实工作台组件（`AtlasPanel`、`TextureRevealCanvas`、`VoxelCanvas`、`McThreeViewport`、`ReplayCanvas`、`ReportsGalleryPanel` 与 Observer 真实抓帧），自动跳过静止画面、启动 / 加载画面并压缩挂机空档；不包含代码编辑器片段和「Agent 状态」中场过渡卡片。会话结束（`mod_session end`）自动归档并返回 `view=film` 工作台链接，离线只读回看同样可看。
+- **真实 Prompt 记录与「轮次 = Prompt 数」** — `prompt` 片段用极光 / 粒子 / 逐字显现卡片在约 2.4 秒内展示真实用户消息；`summary.iterations` 严格等于 `prompt` 片段数（不再由验证动作虚增轮次）。支持四种投递通道：Claude `UserPromptSubmit` 钩子（服务器未启动时写 `prompt-inbox`，建 / 恢复会话时认领）、浏览器 `/api/action` `user_prompt`、MCP 工具 `mod_session(action="prompt")` 与 `mod_session(action="create", prompt)`；15 秒内重复投递自动去重。
+- **Claude `UserPromptSubmit` 钩子随包分发与 CLI 自动安装** — 钩子脚本随插件与 MCP bundle 打包（`hooks/user-prompt-submit.mjs`）。通过官方插件 `/plugin install` 安装时走 `${CLAUDE_PLUGIN_ROOT}/hooks/hooks.json`；通过 `npx -y modcrafting@1.0.0 install --host claude` 安装时 CLI 自动把钩子脚本复制到数据目录 `hooks/` 并安全合并进 `~/.claude/settings.json`（保留用户已有 hooks，幂等不重复，卸载只移除 ModCrafting 自己那一条）；钩子优先匹配当前工程 `cwd` 对应的活跃会话数据根，避免 CLI 安装与插件安装数据根不一致导致漏投。
+- **原生 1080p · 60fps MP4 逐帧导出** — 过程回放面板「导出 MP4 视频 · 1080p 60fps」挂载独立原生 `1920×1080` 舞台（不做低分辨率放大，treemap / 字号原生 1080p 排版，WebGL 1.25× 超采样），按固定时间戳逐帧推进并用 WebCodecs `VideoEncoder` 编码 H.264（High@Level 4.2 `avc1.64002A` 优先，VBR 码率按 80 MB 预算自适应，目标容器 ≤68 MiB，一般 30–60 MB），由内置 `mp4-mux.ts` 封装 fast-start MP4（每 2 秒关键帧，`stss/stco` 索引支持拖动），不使用实时录屏、不掉帧。加入渲染错误边界、SVG 解码超时兜底与不受后台 `requestAnimationFrame` 暂停影响的 `MessageChannel` 调度，用户切到别的窗口导出也不会卡死。
+- **体素模型与建筑预览材质补齐** — `VoxelCanvas` 新增 `presentation="showcase"` 与按体素材质图块逐块平铺的材质（`renderPreviewTile`，不影响编译产物 golden）；建筑回放缺少客户端纹理缓存时回退到确定性程序化材质图块（石砖、木板、原木、金属、玻璃、树叶等），预览不再是无材质纯色块。
+- **扩展实机验证录制** — 单次显式会话 live 测试断言 PASS 后，自动在同一游戏实例追加真实「扩展实机验证」（`runFilmShowcaseDemo` / `game-demo.ts`：发放到主手与使用动作 → 打开真实背包查看 → 工程已保存建筑按 BuildSpec 在游戏内分批 `/fill` 搭建 → 第三人称环绕走位拍摄 → 背包复核），产出独立 `game` 实机片段；自动抓帧改为原生窗口分辨率 `scale: 1`，实机舞台全屏铺满无黑边并浮现实时核验清单。
+
+### 变更
+
+- **源码图谱片段：≤5 秒、不展示代码、并行查找** — 源码片段不再展示源码文本（`film_read` 剥离代码字段，舞台不含代码视图或扫光），统一限制在 4.0–4.8 秒（不超过 5 秒）。阅读片段只走最多 3 个舒缓节拍（不连续闪卡）；编写 / 改动卡片段走三路并行查找舞台 `ParallelSourceStage`：「模组实现」「关联模块」「原版机制」三列真实 `AtlasStage` 卡片地图同时推进各自路线，最后收拢汇合到锁定目标卡。右栏同步显示 Agent 图谱轨迹 / 三路检索状态与改动卡状态流转。
+- **源码图谱祖先链与材料预览修复** — 模组卡片 `trail` 沿真实 `owner` 关系补齐「Minecraft → 你的模组 → 文件 → 类」祖先链，跨域跳转与缩放方向准确；编译产物 `renderTile` 保持原样以保全资源 golden。
+- **界面品牌 Logo 统一** — 工作台顶栏、贴图工作台、过程回放舞台（含导出的 MP4）与浏览器标签页 favicon 统一使用官方 ModCrafting 图标（草方块 + 镐锤 + 代码括号），替换原占位的绿底「M」方块；提供 `/logo.png` 与内嵌 data URL，离线与快照导出一致。
+- **技能同步** — `modcrafting-start` 技能补充：Claude 已通过钩子自动记录 Prompt，其它宿主（或钩子未触发时）收到新任务消息须调用 `mod_session(action="prompt", prompt=...)` 原样上报，不要虚构或改写用户消息。
+
+### 修复
+
+- **导出 MP4 画面丢失 / 卡顿 / 卡死** — 移除每帧重复克隆的隐藏预加载 `<img>`（避免每帧重编解码数十张全尺寸图）；跨层切换改用显式前后层内联样式驱动，避免 WAAPI 动画在 DOM 快照克隆时丢失过渡；修复 `film-plan` 空值展开导致的渲染崩溃（新增 `FilmExportErrorBoundary`，异常立即中止并报原因）。
+- **实机测试画面模糊与留白** — 自动测试抓帧从 `scale: 0.5`（640×360）改为原生 `scale: 1`（1280×720）；帧过滤剔除启动画面与静止帧（`FrameRecorder` 在渲染侧按 32×18 亮度签名过滤静止帧与启动屏幕，并在 `capture.json` 中报告跳过数量）。
+- **重复代码与代码片段残留** — 文件监听产生的「写代码」场景统一归入「源码图谱 · 编写」卡片地图；`code` 类型不再出现在回放列表中。
+
 ## [0.9.0] - 2026-12-29
 
 创作与体验升级：新增建筑 / 动作 / 物品 / 生物皮肤的美术生成方向与预设，工作台加入命令面板、草稿保护与移动端适配，并对核心存储、ZIP/NBT、CLI 安装器与 Observer/Builder 并发做了系统加固。

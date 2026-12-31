@@ -1,3 +1,4 @@
+import { MODCRAFTING_LOGO_DATA_URL } from './brand-logo.ts'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { FabricProject } from '../../modcrafting-core/src/contracts.ts'
 import { action, initialProject } from './client.ts'
@@ -54,7 +55,7 @@ export function TextureApp() {
   return (
     <div className="texture-only-shell">
       <header className="texture-only-header workbench-topbar">
-        <div className="brand"><span className="brand-mark">M</span><div><strong>ModCrafting · 贴图工作台</strong><span>只编辑工程贴图，不修改代码、配方、模型和物品定义</span></div></div>
+        <div className="brand"><span className="brand-mark brand-logo" aria-hidden="true"><img src={MODCRAFTING_LOGO_DATA_URL} alt="" /></span><div><strong>ModCrafting · 贴图工作台</strong><span>只编辑工程贴图，不修改代码、配方、模型和物品定义</span></div></div>
         <div className="row wrap">
           <form className="texture-only-form" onSubmit={submit}>
             <input aria-label="Fabric 工程目录" value={pathInput} disabled={busy} placeholder="Fabric 模组工程目录" onChange={(event) => setPathInput(event.target.value)} />

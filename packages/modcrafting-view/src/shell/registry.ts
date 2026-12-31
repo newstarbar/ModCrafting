@@ -30,6 +30,7 @@ export const PANEL_META: Record<PanelId, PanelMeta> = {
   atlas: { label: '源码图谱', icon: '▦', scope: 'global', requiresProject: false, hint: '把本机的 Minecraft 游戏包和你的模组画成一层层卡片：点开看每个要素是什么、和谁有关，并实时看到 Agent 正在看哪里、要改什么。' },
   plan: { label: '规划', icon: '✦', scope: 'global', requiresProject: false, hint: '插件专属交互式开发规划台：审阅双版本方案、勾选里程碑、章节批注与批准。' },
   reports: { label: '报告', icon: '▤', scope: 'global', requiresProject: false, hint: '统一查看游戏测试断言报告、构建诊断、实机截图画廊、帧序列与崩溃日志。' },
+  film: { label: '过程回放', icon: '◈', scope: 'global', requiresProject: false, hint: '按真实时间顺序回放整个开发过程：写代码、源码阅读、贴图/模型/建筑动态制作、实机片段与报告速览，自动过滤静止与启动画面。' },
   activity: { label: '协作', icon: '◷', scope: 'global', requiresProject: false, hint: '管理待 AI 处理的反馈队列与 Agent/浏览器/文件监听的实时协作时间线。' },
   textures: { label: '贴图与音频', icon: '▩', scope: 'mod', requiresProject: true, hint: '统一编辑全目录原生 PNG 贴图（Item/Block/Entity/GUI/Icon）、AI 图生像素与 OGG 音频试听。' },
   model: { label: '3D 模型', icon: '⬡', scope: 'mod', requiresProject: true, hint: '实时 Three.js 预览和编辑原生 MC 3D 模型、Blockstate 变体与体素模型。' },

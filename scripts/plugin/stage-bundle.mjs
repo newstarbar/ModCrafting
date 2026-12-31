@@ -19,7 +19,7 @@ const source = path.join(root, 'temp/plugin-artifacts/modcrafting-fabric')
 const destination = path.join(root, 'temp/bundle-artifacts/modcrafting-bundle')
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-const FILES = ['dist/mcp-server.js', 'assets/modcrafting.png', 'compatibility.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'README.md']
+const FILES = ['dist/mcp-server.js', 'hooks/user-prompt-submit.mjs', 'assets/modcrafting.png', 'compatibility.json', 'LICENSE', 'THIRD_PARTY_NOTICES.txt', 'README.md']
 const CLI_SOURCE = path.join(root, 'packages/modcrafting-cli')
 
 async function walk(directory, prefix = '') {
@@ -68,6 +68,7 @@ export async function stageBundle(output = destination) {
     entry: 'dist/mcp-server.js',
     skills,
     cli: 'cli/bin/modcrafting.mjs',
+    hooks: { userPromptSubmit: 'hooks/user-prompt-submit.mjs' },
     dataPlaceholder: 'MODCRAFTING_DATA',
     files
   }

@@ -34,6 +34,8 @@ export const PANEL_IDS = [
   'game',
   'tests',
   'reports',
+  /** Chronological development reel: code, source, texture/model/build creation, game clips, report skim. */
+  'film',
   /** Shared Agent/browser write feed for the current task session. */
   'activity',
   /** FTB Quests book: chapter tree + dependency graph + per-quest inspector. */

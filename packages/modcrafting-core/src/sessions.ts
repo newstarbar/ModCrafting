@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { GameInstance, JobSnapshot, SessionEvent, SourceJourneyState, TaskSession, UserFeedbackItem, UserFeedbackKind } from './contracts.ts'
+import type { FilmSummary, GameInstance, JobSnapshot, SessionEvent, SourceJourneyState, TaskSession, UserFeedbackItem, UserFeedbackKind } from './contracts.ts'
 import { PRIMARY_MEMBER_ID, type WorkspaceKind } from './workspace-model.ts'
 
 type SessionRecord = TaskSession & { schemaVersion: 1; backendOwner?: string; ownerPid?: number }
@@ -324,9 +324,10 @@ export class SessionRegistry {
     record.updatedAt = new Date().toISOString(); this.write(record)
   }
 
-  end(sessionId: string): TaskSession {
+  end(sessionId: string, film?: FilmSummary): TaskSession {
     const record = this.mustOwn(sessionId)
     record.status = 'ended'; record.phase = '已结束'; record.updatedAt = new Date().toISOString()
+    if (film) record.film = film
     record.backendOwner = undefined; record.ownerPid = undefined
     this.write(record); this.release(sessionId)
     return this.publicRecord(record)

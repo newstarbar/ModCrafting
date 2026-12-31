@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { action, mediaUrl } from '../../client.ts'
+import { TextureRevealModal } from '../../components/CreationReveal.tsx'
 import { TextureStudio } from '../../TextureStudio.tsx'
 import type { NativeSoundEntry, NativeTextureEntry } from '../../../../modcrafting-core/src/native-assets.ts'
 import { IconCheck, IconDownload, IconPalette, IconRefresh, IconSend, IconSparkles, IconVolume } from '../../Icon.tsx'
@@ -118,6 +119,7 @@ export function NativeTextureStudio({
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [audioNote, setAudioNote] = useState('')
+  const [revealOpen, setRevealOpen] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const previewRef = useRef<HTMLCanvasElement | null>(null)
   const offscreenRef = useRef<HTMLCanvasElement | null>(null)
@@ -607,6 +609,7 @@ export function NativeTextureStudio({
                 <button type="button" disabled={disabled || !redoStack.length} onClick={redo} title="Ctrl+Y">重做</button>
               </div>
               <div className="row" style={{ gap: 6 }}>
+                <button type="button" disabled={!selected} onClick={() => setRevealOpen(true)} title="动态回放这张贴图的制作过程（历史版本溶解 / 像素逐点显形）">制作过程</button>
                 <button type="button" disabled={!selected} onClick={downloadCurrentPng} title="下载 PNG"><IconDownload size="xs" />导出</button>
                 <label className={`button-like${disabled || !selected ? ' is-disabled' : ''}`} style={{ padding: '7px 10px', fontSize: 12, margin: 0 }}>
                   导入 PNG
@@ -672,6 +675,14 @@ export function NativeTextureStudio({
             </div>
           </section>
         </div>
+      )}
+      {revealOpen && selected && (
+        <TextureRevealModal
+          projectPath={projectPath}
+          texturePath={selected}
+          fallbackImage={pixelsToPngDataUrl(pixels, width, height)}
+          onClose={() => setRevealOpen(false)}
+        />
       )}
     </div>
   )

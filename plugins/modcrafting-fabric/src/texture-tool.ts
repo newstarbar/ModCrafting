@@ -82,7 +82,8 @@ export function executeTextureTool(paths: RuntimePaths, request: TextureToolRequ
     if (!key) throw new CoreError('INVALID_ARGUMENT', 'save 需要 texturePath（直接保存 PNG/像素）或 candidateId + previewRevision（保存合成/导入候选）。')
     const value = saveNativeTexture({
       projectPath: root, texturePath: key, width: input.width ?? 16, height: input.height ?? 16,
-      pixelsBase64: input.pixelsBase64, pngBase64: input.pngBase64, expectedRevision: input.expectedRevision
+      pixelsBase64: input.pixelsBase64, pngBase64: input.pngBase64, expectedRevision: input.expectedRevision,
+      paths
     })
     return { value: value as unknown as Record<string, unknown>, ...(typeof value.image === 'string' ? { image: value.image } : {}) }
   }

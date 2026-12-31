@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Real-time all-frame recorder driven by {@link RenderFrameClock} at the TAIL of
@@ -48,6 +49,23 @@ final class FrameRecorder {
     private final List<Integer> fpsValues = new ArrayList<>();
     private final List<Long> hookDurations = new ArrayList<>();
 
+    /**
+     * Startup/loading screens are never recorded, and frames that do not differ
+     * from the last kept frame are dropped before encoding so idle time costs
+     * neither disk nor memory. The process reel also filters again when it
+     * assembles a clip from older captures.
+     */
+    private static final Set<String> STARTUP_SCREENS = Set.of(
+            "TitleScreen", "LevelLoadingScreen", "SplashOverlay", "ConnectScreen",
+            "DownloadingTerrainScreen", "ReceivingLevelScreen", "WorldLoadingScreen",
+            "ProgressScreen", "ReconfiguringScreen", "ReconnectScreen");
+    private static final double STATIC_DIFF_THRESHOLD = 0.08;
+    private static final int SIGNATURE_WIDTH = 32;
+    private static final int SIGNATURE_HEIGHT = 18;
+    private volatile int skippedStartupFrames = 0;
+    private volatile int skippedStaticFrames = 0;
+    private double[] previousSignature;
+
     private PboFrameReader pbo;
     private int pboWidth = -1;
     private int pboHeight = -1;
@@ -81,6 +99,10 @@ final class FrameRecorder {
         }
         MinecraftClient client = MinecraftClient.getInstance();
         if (client == null || client.player == null || client.world == null || client.getFramebuffer() == null) return;
+        if (client.currentScreen != null && STARTUP_SCREENS.contains(client.currentScreen.getClass().getSimpleName())) {
+            skippedStartupFrames++;
+            return;
+        }
         renderFrames++;
         long hookStart = System.nanoTime();
         Framebuffer framebuffer = client.getFramebuffer();
@@ -200,11 +222,69 @@ final class FrameRecorder {
     }
 
     private void completeArgb(Map<String, Object> meta, int[] pixels, int width, int height) {
+        if (isStaticFrame(signatureArgb(pixels, width, height))) return;
         submitFrame(meta, width, height, false, file -> writer.trySubmitArgb(file, pixels, width, height, format, scale));
     }
 
     private void completeBgra(Map<String, Object> meta, byte[] pixels, int width, int height) {
+        if (isStaticFrame(signatureBgra(pixels, width, height))) return;
         submitFrame(meta, width, height, true, file -> writer.trySubmitBgra(file, pixels, width, height, format, scale));
+    }
+
+    private double[] signatureArgb(int[] pixels, int width, int height) {
+        double[] signature = new double[SIGNATURE_WIDTH * SIGNATURE_HEIGHT];
+        int index = 0;
+        for (int sy = 0; sy < SIGNATURE_HEIGHT; sy++) {
+            int py = Math.min(height - 1, (int) ((sy + 0.5) * height / SIGNATURE_HEIGHT));
+            for (int sx = 0; sx < SIGNATURE_WIDTH; sx++) {
+                int px = Math.min(width - 1, (int) ((sx + 0.5) * width / SIGNATURE_WIDTH));
+                int pixel = pixels[py * width + px];
+                int r = (pixel >> 16) & 0xff;
+                int g = (pixel >> 8) & 0xff;
+                int b = pixel & 0xff;
+                signature[index++] = r * 0.299 + g * 0.587 + b * 0.114;
+            }
+        }
+        return signature;
+    }
+
+    private double[] signatureBgra(byte[] pixels, int width, int height) {
+        double[] signature = new double[SIGNATURE_WIDTH * SIGNATURE_HEIGHT];
+        int index = 0;
+        for (int sy = 0; sy < SIGNATURE_HEIGHT; sy++) {
+            int py = Math.min(height - 1, (int) ((sy + 0.5) * height / SIGNATURE_HEIGHT));
+            for (int sx = 0; sx < SIGNATURE_WIDTH; sx++) {
+                int px = Math.min(width - 1, (int) ((sx + 0.5) * width / SIGNATURE_WIDTH));
+                int offset = (py * width + px) * 4;
+                int b = pixels[offset] & 0xff;
+                int g = pixels[offset + 1] & 0xff;
+                int r = pixels[offset + 2] & 0xff;
+                signature[index++] = r * 0.299 + g * 0.587 + b * 0.114;
+            }
+        }
+        return signature;
+    }
+
+    /** True when this frame is visually identical to the last kept frame. */
+    private synchronized boolean isStaticFrame(double[] signature) {
+        if (previousSignature != null && previousSignature.length == signature.length) {
+            double sum = 0;
+            for (int i = 0; i < signature.length; i++) sum += Math.abs(signature[i] - previousSignature[i]);
+            if (sum / signature.length <= STATIC_DIFF_THRESHOLD) {
+                skippedStaticFrames++;
+                return true;
+            }
+        }
+        previousSignature = signature;
+        return false;
+    }
+
+    int skippedStartupFrameCount() {
+        return skippedStartupFrames;
+    }
+
+    int skippedStaticFrameCount() {
+        return skippedStaticFrames;
     }
 
     private void submitFrame(Map<String, Object> meta, int width, int height, boolean viaPbo, Submit submit) {

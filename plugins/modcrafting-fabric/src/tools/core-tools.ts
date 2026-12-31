@@ -125,7 +125,7 @@ export function failure(cause: unknown) {
   return error(message, { code })
 }
 
-export function buildWorkbenchUrl(browser: BrowserViewHandle | undefined, runtime: FabricRuntime, options: { sessionId?: string; projectPath?: string } = {}): string | undefined {
+export function buildWorkbenchUrl(browser: BrowserViewHandle | undefined, runtime: FabricRuntime, options: { sessionId?: string; projectPath?: string; view?: string } = {}): string | undefined {
   if (!browser) return undefined
   const sid = options.sessionId
     || runtime.sessionIdForPath(options.projectPath)
@@ -136,6 +136,7 @@ export function buildWorkbenchUrl(browser: BrowserViewHandle | undefined, runtim
   fragment.set('sessionId', sid)
   fragment.set('backendId', runtime.backendId)
   if (options.projectPath) fragment.set('project', path.resolve(options.projectPath))
+  if (options.view) fragment.set('view', options.view)
   url.hash = fragment.toString()
   return url.href
 }
@@ -149,17 +150,19 @@ export function registerCoreTools(ctx: ToolContext): void {
   registerTool('mod_session', {
     ...metaFor('mod_session'),
     description:
-      'Manage isolated ModCrafting task sessions (`create`, `read`, `resume`, `update`, `end`, `ack_feedback`). ' +
+      'Manage isolated ModCrafting task sessions (`create`, `read`, `resume`, `update`, `prompt`, `end`, `ack_feedback`). ' +
       'Prerequisite: call `create` (new task) or `resume` (existing task) first and pass the returned `sessionId` to all `mod_workbench`, `mod_build`, `mc_client`, `mc_control`, `mc_observe`, and `mc_test` calls. ' +
+      'Every session automatically records a chronological process reel (real user prompts, source atlas reads/writes, texture/model/build creation, game clips, test report skim); rounds equal real user prompts. When a user sends a new task message in a host without the UserPromptSubmit hook, call `action="prompt"` with the user’s exact text. `end` finalizes the reel and returns `film` summary plus a `workbenchUrl` with `view=film`. ' +
       'When tool outputs include `_workbench.pendingUserActions`, handle them and call `ack_feedback`.',
     inputSchema: z.object({
-      action: z.enum(['create', 'read', 'resume', 'update', 'end', 'ack_feedback']).describe('Session lifecycle action'),
+      action: z.enum(['create', 'read', 'resume', 'update', 'prompt', 'end', 'ack_feedback']).describe('Session lifecycle action'),
       sessionId: z.string().optional().describe('Task session UUID (required for all actions except `create`)'),
       name: z.string().optional().describe('[create/update] Human-readable task name shown in the workbench'),
       projectPath: z.string().optional().describe('[create/update] Absolute path to the bound mod project root'),
       workspacePath: z.string().optional().describe('[create/update] Absolute path to the workspace or modpack root'),
       workspaceKind: z.enum(workspaceKinds).optional().describe('[create/update] Workspace kind (`mod` or `modpack`)'),
       activeMemberId: z.string().optional().describe('[create/update] Active member project ID in a modpack workspace'),
+      prompt: z.string().max(8000).optional().describe('[create/prompt] The real user prompt text, verbatim. Each unique prompt starts the next reel round.'),
       phase: z.string().optional().describe('[update] Short plain-language phase label shown in the workbench header'),
       currentModule: panelIdSchema.optional().describe('[update] Active workbench panel ID'),
       recommendedModules: z.array(panelIdSchema).optional().describe('[update] Ordered list of recommended workbench panel IDs'),
@@ -169,22 +172,34 @@ export function registerCoreTools(ctx: ToolContext): void {
     try {
       if (request.action === 'create') {
         const session = runtime.createSession({ name: request.name, projectPath: request.projectPath, workspacePath: request.workspacePath, workspaceKind: request.workspaceKind, activeMemberId: request.activeMemberId })
-        return result({ ok: true, session: compactSession(session), members: runtime.workspaceMembers(session.sessionId), events: runtime.events(session.sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(session.sessionId) })
+        if (typeof request.prompt === 'string' && request.prompt.trim()) runtime.recordUserPrompt(session.sessionId, request.prompt, { source: 'agent' })
+        return result({ ok: true, session: compactSession(session), ...(runtime.filmSummary(session.sessionId) ? { film: runtime.filmSummary(session.sessionId) } : {}), members: runtime.workspaceMembers(session.sessionId), events: runtime.events(session.sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(session.sessionId) })
       }
       if (!request.sessionId) throw new CoreError('SESSION_REQUIRED', '除 create 外都需要 sessionId。')
-      if (request.action === 'read') return result({ ok: true, session: compactSession(runtime.readSession(request.sessionId)), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
-      if (request.action === 'resume') return result({ ok: true, session: compactSession(runtime.resumeSession(request.sessionId)), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
+      if (request.action === 'prompt') {
+        if (typeof request.prompt !== 'string' || !request.prompt.trim()) throw new CoreError('PROMPT_REQUIRED', 'prompt 动作需要用户原始消息文本 prompt。')
+        const session = runtime.readSession(request.sessionId)
+        if (session.status === 'ended') throw new CoreError('SESSION_ENDED', '该任务会话已结束，不能记录新的用户 Prompt。')
+        const scene = runtime.recordUserPrompt(request.sessionId, request.prompt, { source: 'agent' })
+        return result({ ok: true, sessionId: request.sessionId, scene, film: runtime.filmSummary(request.sessionId) })
+      }
+      if (request.action === 'read') return result({ ok: true, session: compactSession(runtime.readSession(request.sessionId)), ...(runtime.filmSummary(request.sessionId) ? { film: runtime.filmSummary(request.sessionId) } : {}), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
+      if (request.action === 'resume') return result({ ok: true, session: compactSession(runtime.resumeSession(request.sessionId)), ...(runtime.filmSummary(request.sessionId) ? { film: runtime.filmSummary(request.sessionId) } : {}), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(request.sessionId) })
       if (request.action === 'ack_feedback') {
         const acknowledged = runtime.acknowledgeUserFeedback(request.sessionId, request.feedbackIds)
         return result({ ok: true, sessionId: request.sessionId, acknowledged, pendingUserActions: runtime.pendingUserActions(request.sessionId) })
       }
       if (request.action === 'end') {
         const session = runtime.endSession(request.sessionId)
-        return result({ ok: true, session: compactSession(session), members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId).slice(-30) })
+        return result({
+          ok: true, session: compactSession(session), film: session.film ?? runtime.filmSummary(request.sessionId),
+          workbenchUrl: buildWorkbenchUrl(browser, runtime, { sessionId: request.sessionId, ...(session.projectPath ? { projectPath: session.projectPath } : {}), view: 'film' }),
+          members: runtime.workspaceMembers(request.sessionId), events: runtime.events(request.sessionId).slice(-30)
+        })
       }
       const { action: _action, sessionId, feedbackIds: _feedbackIds, ...changes } = request
       const session = runtime.updateSession(sessionId, changes)
-      return result({ ok: true, session: compactSession(session), members: runtime.workspaceMembers(sessionId), events: runtime.events(sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(sessionId) })
+      return result({ ok: true, session: compactSession(session), ...(runtime.filmSummary(sessionId) ? { film: runtime.filmSummary(sessionId) } : {}), members: runtime.workspaceMembers(sessionId), events: runtime.events(sessionId).slice(-30), pendingUserActions: runtime.pendingUserActions(sessionId) })
     } catch (cause) { return failure(cause) }
   })
 
@@ -197,7 +212,7 @@ export function registerCoreTools(ctx: ToolContext): void {
     inputSchema: z.object({
       sessionId: z.string().optional().describe('Task session UUID (creates a new session if omitted)'),
       projectPath: z.string().optional().describe('Absolute path to a mod project, modpack root, or empty directory'),
-      view: panelIdSchema.optional().describe('Target panel ID (`overview`, `plan`, `textures`, `model`, `recipe`, `game`, `tests`, `reports`, `source`, `atlas`, `pack`, `replay`, etc.); omit to auto-detect (`pack` for modpacks, `overview` otherwise)'),
+      view: panelIdSchema.optional().describe('Target panel ID (`overview`, `plan`, `textures`, `model`, `recipe`, `game`, `tests`, `reports`, `film`, `source`, `atlas`, `pack`, `replay`, etc.); omit to auto-detect (`pack` for modpacks, `overview` otherwise)'),
       open: z.boolean().default(true).describe('When false, return `browserUrl` and notify open tabs without launching a browser window'),
       forceOpen: z.boolean().default(false).describe('Force opening a new browser tab even when an SSE client is already connected'),
       mode: z.enum(['auto', 'system', 'builtin', 'link']).default('auto').describe('Delivery mode: `auto` (server default), `system` (OS browser), `builtin` (host embedded browser handoff), or `link` (URL only)')

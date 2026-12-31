@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { rectToCuboid, meshVoxel, type CuboidFace } from '../../modcrafting-core/src/voxel-mesh.ts'
-import { buildAtlas, resolvePalette, tileRectUvGl, type AtlasResult } from '../../modcrafting-core/src/voxel-atlas.ts'
+import { renderPreviewTile, resolvePalette, type TileVariant } from '../../modcrafting-core/src/voxel-atlas.ts'
 import type { VoxelDsl } from '../../modcrafting-core/src/voxel-dsl.ts'
 import { cellAt, expandSymmetry } from './voxel-editor.ts'
+import { exportPixelRatio } from './capture/exportScale.ts'
 
 export interface VoxelEdit { x: number; y: number; z: number; value: number }
 interface VoxelCanvasProps {
@@ -18,6 +19,8 @@ interface VoxelCanvasProps {
   layerLock: boolean
   activeLayer: number
   readOnly?: boolean
+  /** showcase zooms the camera closer for the process reel stage. */
+  presentation?: 'editor' | 'showcase'
   onEdit: (edits: VoxelEdit[]) => void
 }
 
@@ -33,32 +36,57 @@ const faceNormal: Record<CuboidFace, [number, number, number]> = {
   up: [0, 1, 0], down: [0, -1, 0], east: [1, 0, 0], west: [-1, 0, 0], south: [0, 0, 1], north: [0, 0, -1]
 }
 
-function buildGeometry(grid: Uint8Array, size: [number, number, number], atlas: AtlasResult, mode: 'shaded' | 'material', dsl: VoxelDsl) {
+type VoxelGeometryGroup = {
+  symbol: string
+  variant: TileVariant
+  positions: number[]
+  normals: number[]
+  uvs: number[]
+  indices: number[]
+}
+
+function buildGeometryGroups(grid: Uint8Array, size: [number, number, number], dsl: VoxelDsl): VoxelGeometryGroup[] {
   const { rects } = meshVoxel(grid, size, dsl.optimize.merge)
   const unit = 16 / Math.max(...size)
-  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = []
+  const symbols = Object.keys(dsl.palette).sort()
+  const groups = new Map<string, VoxelGeometryGroup>()
   for (const rect of rects) {
     const cuboid = rectToCuboid(rect, unit)
-    const symbol = dsl ? Object.keys(dsl.palette).sort()[cuboid.value - 1] : ''
-    const variant = mode === 'material' ? 'all' : cuboid.face === 'up' ? 'top' : cuboid.face === 'down' ? 'bottom' : 'side'
-    const tile = atlas.tiles.find(candidate => candidate.key === `${symbol}:${variant}`) ?? atlas.tiles[0]
-    const uvRect = tileRectUvGl(tile, atlas.width, atlas.height)
+    const symbol = symbols[cuboid.value - 1]
+    if (!symbol) continue
+    const variant: TileVariant = dsl.texture.mode === 'material' ? 'all' : cuboid.face === 'up' ? 'top' : cuboid.face === 'down' ? 'bottom' : 'side'
+    const key = `${symbol}:${variant}`
+    let group = groups.get(key)
+    if (!group) {
+      group = { symbol, variant, positions: [], normals: [], uvs: [], indices: [] }
+      groups.set(key, group)
+    }
     const [x0, y0, z0] = cuboid.from, [x1, y1, z1] = cuboid.to
+    const dx = Math.max(1, Math.round((x1 - x0) / unit))
+    const dy = Math.max(1, Math.round((y1 - y0) / unit))
+    const dz = Math.max(1, Math.round((z1 - z0) / unit))
+    // Repeat the 16×16 material tile once per block face so merged cuboids keep real pixel texture.
+    const repeatU = cuboid.face === 'east' || cuboid.face === 'west' ? dz : cuboid.face === 'up' || cuboid.face === 'down' ? dx : dx
+    const repeatV = cuboid.face === 'up' || cuboid.face === 'down' ? dz : dy
     const coordinate = (axis: 0 | 1 | 2, fraction: number) => [x0, y0, z0][axis] + fraction * ([x1, y1, z1][axis] - [x0, y0, z0][axis])
-    const base = positions.length / 3
+    const base = group.positions.length / 3
     const normal = faceNormal[cuboid.face]
     for (const [fx, fy, fz, fu, fv] of faceCorners[cuboid.face]) {
-      positions.push(coordinate(0, fx), coordinate(1, fy), coordinate(2, fz))
-      normals.push(...normal)
-      uvs.push(uvRect.u0 + fu * (uvRect.u1 - uvRect.u0), uvRect.vBottom + fv * (uvRect.vTop - uvRect.vBottom))
+      group.positions.push(coordinate(0, fx), coordinate(1, fy), coordinate(2, fz))
+      group.normals.push(...normal)
+      group.uvs.push(fu * repeatU, (1 - fv) * repeatV)
     }
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    group.indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
   }
+  return [...groups.values()]
+}
+
+function geometryOf(group: VoxelGeometryGroup): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  geometry.setIndex(indices)
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(group.positions, 3))
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(group.normals, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(group.uvs, 2))
+  geometry.setIndex(group.indices)
   return geometry
 }
 
@@ -70,10 +98,11 @@ export function VoxelCanvas(props: VoxelCanvasProps) {
     scene: THREE.Scene
     camera: THREE.PerspectiveCamera
     controls: OrbitControls
-    mesh?: THREE.Mesh
-    texture?: THREE.DataTexture
-    geometry?: THREE.BufferGeometry
-    material?: THREE.Material
+    modelGroup: THREE.Group
+    meshes: THREE.Mesh[]
+    textures: THREE.DataTexture[]
+    geometries: THREE.BufferGeometry[]
+    materials: THREE.Material[]
     highlight: THREE.LineSegments
     floor: THREE.Mesh
     raycaster: THREE.Raycaster
@@ -87,12 +116,12 @@ export function VoxelCanvas(props: VoxelCanvasProps) {
     setWebglError('')
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true })
+      renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
     } catch {
       setWebglError('当前浏览器环境暂不支持 WebGL 3D 渲染；你仍可直接编辑体素 DSL。')
       return
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, exportPixelRatio()), 2))
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 420)
     container.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
@@ -100,6 +129,7 @@ export function VoxelCanvas(props: VoxelCanvasProps) {
     const camera = new THREE.PerspectiveCamera(50, (container.clientWidth || 640) / (container.clientHeight || 420), 0.1, 500)
     camera.position.set(26, 22, 26)
     const controls = new OrbitControls(camera, renderer.domElement)
+    if (propsRef.current.presentation === 'showcase') camera.position.set(19, 15.5, 19)
     controls.enableDamping = true
     scene.add(new THREE.HemisphereLight(0xffffff, 0x3a4a58, 1.15))
     const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(1.4, 2, 1.1); scene.add(sun)
@@ -124,7 +154,9 @@ export function VoxelCanvas(props: VoxelCanvasProps) {
     floor.rotation.x = -Math.PI / 2; floor.position.y = -8; scene.add(floor)
 
     const raycaster = new THREE.Raycaster()
-    sceneRef.current = { renderer, scene, camera, controls, highlight, floor, raycaster }
+    const modelGroup = new THREE.Group()
+    scene.add(modelGroup)
+    sceneRef.current = { renderer, scene, camera, controls, modelGroup, meshes: [], textures: [], geometries: [], materials: [], highlight, floor, raycaster }
 
     let active = true
     let contextLost = false
@@ -145,7 +177,7 @@ export function VoxelCanvas(props: VoxelCanvasProps) {
     dom.addEventListener('webglcontextlost', onLost)
     dom.addEventListener('webglcontextrestored', onRestored)
 
-    const resize = () => { const width = container.clientWidth, height = container.clientHeight; if (!width || !height) return; renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix() }
+    const resize = () => { const width = container.clientWidth, height = container.clientHeight; if (!width || !height) return; renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, exportPixelRatio()), 2)); renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix() }
     const observer = new ResizeObserver(resize); observer.observe(container)
     return () => {
       active = false
@@ -156,10 +188,10 @@ export function VoxelCanvas(props: VoxelCanvasProps) {
       controls.dispose()
       const state = sceneRef.current
       if (state) {
-        if (state.mesh) state.scene.remove(state.mesh)
-        state.geometry?.dispose()
-        state.material?.dispose()
-        state.texture?.dispose()
+        for (const mesh of state.meshes) state.modelGroup.remove(mesh)
+        for (const geometry of state.geometries) geometry.dispose()
+        for (const material of state.materials) material.dispose()
+        for (const texture of state.textures) texture.dispose()
       }
       frameGeo.dispose(); frameMat.dispose()
       hiGeo.dispose(); hiMat.dispose()
@@ -174,19 +206,32 @@ export function VoxelCanvas(props: VoxelCanvasProps) {
     const state = sceneRef.current
     if (!state) return
     const { grid, size, dsl } = props
-    const atlas = buildAtlas(resolvePalette(dsl.palette), dsl.texture.mode)
-    state.texture?.dispose()
-    const texture = new THREE.DataTexture(atlas.pixels, atlas.width, atlas.height, THREE.RGBAFormat)
-    texture.magFilter = THREE.NearestFilter; texture.minFilter = THREE.NearestFilter; texture.generateMipmaps = false; texture.needsUpdate = true
-    state.geometry?.dispose()
-    state.material?.dispose()
-    const geometry = buildGeometry(grid, size, atlas, dsl.texture.mode, dsl)
-    if (state.mesh) { state.scene.remove(state.mesh) }
-    const material = new THREE.MeshLambertMaterial({ map: texture })
-    const mesh = new THREE.Mesh(geometry, material)
-    mesh.position.set(-8, -8, -8)
-    state.scene.add(mesh)
-    state.mesh = mesh; state.texture = texture; state.geometry = geometry; state.material = material
+    for (const mesh of state.meshes) state.modelGroup.remove(mesh)
+    for (const geometry of state.geometries) geometry.dispose()
+    for (const material of state.materials) material.dispose()
+    for (const texture of state.textures) texture.dispose()
+    state.meshes = []; state.geometries = []; state.materials = []; state.textures = []
+    const palette = new Map(resolvePalette(dsl.palette).map((entry) => [entry.symbol, entry]))
+    const resolution = dsl.texture.resolution
+    for (const group of buildGeometryGroups(grid, size, dsl)) {
+      const entry = palette.get(group.symbol)
+      if (!entry) continue
+      const pixels = renderPreviewTile(entry, group.variant, resolution)
+      const texture = new THREE.DataTexture(pixels, resolution, resolution, THREE.RGBAFormat)
+      texture.wrapS = THREE.RepeatWrapping
+      texture.wrapT = THREE.RepeatWrapping
+      texture.magFilter = THREE.NearestFilter
+      texture.minFilter = THREE.NearestFilter
+      texture.generateMipmaps = false
+      texture.colorSpace = THREE.SRGBColorSpace
+      texture.needsUpdate = true
+      const geometry = geometryOf(group)
+      const material = new THREE.MeshLambertMaterial({ map: texture })
+      const mesh = new THREE.Mesh(geometry, material)
+      mesh.position.set(-8, -8, -8)
+      state.modelGroup.add(mesh)
+      state.meshes.push(mesh); state.geometries.push(geometry); state.materials.push(material); state.textures.push(texture)
+    }
   }, [props.grid, props.size, props.dsl])
 
   useEffect(() => {
@@ -200,8 +245,8 @@ export function VoxelCanvas(props: VoxelCanvasProps) {
       const bounds = element.getBoundingClientRect()
       pointer.set(((event.clientX - bounds.left) / bounds.width) * 2 - 1, -((event.clientY - bounds.top) / bounds.height) * 2 + 1)
       state.raycaster.setFromCamera(pointer, state.camera)
-      const targets: THREE.Object3D[] = state.mesh ? [state.mesh, state.floor] : [state.floor]
-      const [hit] = state.raycaster.intersectObjects(targets, false)
+      const targets: THREE.Object3D[] = [...state.modelGroup.children, state.floor]
+      const [hit] = state.raycaster.intersectObjects(targets, true)
       return hit
     }
 

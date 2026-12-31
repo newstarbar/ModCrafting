@@ -5,6 +5,7 @@ import { action } from '../../client.ts'
 import { ModelEditor } from '../../ModelEditor.tsx'
 import { IconBox, IconCheck, IconCode, IconPlus, IconRefresh, IconSparkles } from '../../Icon.tsx'
 import { formatUiError, isAbortError } from '../../ui-utils.ts'
+import { exportPixelRatio } from '../../capture/exportScale.ts'
 
 interface ListedModels {
   models: Array<{ id: string; kind: 'block' | 'item'; name: string; relativePath: string; parent?: string }>
@@ -63,13 +64,14 @@ function disposeObjectTree(group: THREE.Object3D) {
   group.clear()
 }
 
-function McThreeViewport({
+export function McThreeViewport({
   model,
   preset,
   presetTick,
   wireframe,
   rotYDeg,
-  rotXDeg
+  rotXDeg,
+  revealProgress
 }: {
   model?: ResolvedMcModel
   preset: 'orbit' | 'gui' | 'hand'
@@ -77,11 +79,15 @@ function McThreeViewport({
   wireframe: boolean
   rotYDeg: number
   rotXDeg: number
+  revealProgress?: number
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const orbit = useRef({ yaw: Math.PI / 4, pitch: 0.45, dist: 2.8, dragging: false, lastX: 0, lastY: 0 })
   const rootGroupRef = useRef<THREE.Group | null>(null)
   const texCacheRef = useRef<Map<string, THREE.Texture>>(new Map())
+  const revealRef = useRef<number | undefined>(undefined)
+  revealRef.current = revealProgress
+  const elementMeshesRef = useRef<Array<{ mesh: THREE.Mesh; index: number }>>([])
   const [webglError, setWebglError] = useState('')
 
   useEffect(() => {
@@ -97,7 +103,7 @@ function McThreeViewport({
     setWebglError('')
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true })
+      renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
     } catch {
       setWebglError('当前浏览器环境暂不支持 WebGL 3D 渲染；你仍可查看与编辑下方的原生模型 JSON。')
       return
@@ -108,7 +114,7 @@ function McThreeViewport({
     scene.background = new THREE.Color(0x0f151e)
 
     const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 100)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, exportPixelRatio()), 2))
     renderer.setSize(width, height)
     container.innerHTML = ''
     container.appendChild(renderer.domElement)
@@ -133,6 +139,7 @@ function McThreeViewport({
       if (!rect || rect.width < 10 || rect.height < 10) return
       camera.aspect = rect.width / rect.height
       camera.updateProjectionMatrix()
+      renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, exportPixelRatio()), 2))
       renderer.setSize(rect.width, rect.height)
     })
     ro.observe(container)
@@ -148,6 +155,20 @@ function McThreeViewport({
           Math.cos(o.pitch) * Math.cos(o.yaw) * o.dist
         )
         camera.lookAt(0, 0, 0)
+        // Build animation: elements pop in one by one (bottom to top).
+        const progress = revealRef.current
+        const meshes = elementMeshesRef.current
+        if (progress === undefined) {
+          for (const entry of meshes) { entry.mesh.visible = true; entry.mesh.scale.setScalar(1) }
+        } else {
+          const revealed = progress * meshes.length
+          for (const entry of meshes) {
+            const local = Math.max(0, Math.min(1, revealed - entry.index))
+            entry.mesh.visible = local > 0.001
+            const eased = 1 - Math.pow(1 - local, 3)
+            entry.mesh.scale.setScalar(0.01 + 0.99 * eased)
+          }
+        }
         renderer.render(scene, camera)
       }
       rafId = requestAnimationFrame(renderLoop)
@@ -205,9 +226,12 @@ function McThreeViewport({
     disposeObjectTree(rootGroup)
     for (const tex of texCacheRef.current.values()) tex.dispose()
     texCacheRef.current.clear()
+    elementMeshesRef.current = []
 
-    const elements = model?.elements?.length ? model.elements : []
-    for (const el of elements) {
+    const elements = model?.elements?.length
+      ? [...model.elements].sort((left, right) => left.from[1] - right.from[1] || left.from[0] - right.from[0] || left.from[2] - right.from[2])
+      : []
+    elements.forEach((el, elementIndex) => {
       const sx = Math.max(0.01, (el.to[0] - el.from[0]) / 16)
       const sy = Math.max(0.01, (el.to[1] - el.from[1]) / 16)
       const sz = Math.max(0.01, (el.to[2] - el.from[2]) / 16)
@@ -239,7 +263,8 @@ function McThreeViewport({
         mesh.position.set(cx, cy, cz)
         rootGroup.add(mesh)
       }
-    }
+      elementMeshesRef.current.push({ mesh, index: elementIndex })
+    })
   }, [model, wireframe])
 
   // Apply blockstate variant rotations without tearing down meshes or textures.
@@ -292,8 +317,31 @@ export function McModelStudio({
   const [newName, setNewName] = useState('')
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const [revealProgress, setRevealProgress] = useState<number | undefined>(undefined)
+  const revealRaf = useRef(0), revealTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const listSeqRef = useRef(0)
   const loadSeqRef = useRef(0)
+
+  useEffect(() => () => {
+    cancelAnimationFrame(revealRaf.current)
+    if (revealTimer.current) clearTimeout(revealTimer.current)
+  }, [])
+
+  function playReveal() {
+    if (!resolved || resolved.elements.length === 0) return
+    cancelAnimationFrame(revealRaf.current)
+    if (revealTimer.current) { clearTimeout(revealTimer.current); revealTimer.current = undefined }
+    const started = performance.now()
+    const duration = 1500
+    setRevealProgress(0)
+    const step = (now: number) => {
+      const ratio = Math.min(1, (now - started) / duration)
+      setRevealProgress(ratio)
+      if (ratio < 1) revealRaf.current = requestAnimationFrame(step)
+      else revealTimer.current = setTimeout(() => setRevealProgress(undefined), 650)
+    }
+    revealRaf.current = requestAnimationFrame(step)
+  }
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -325,6 +373,9 @@ export function McModelStudio({
 
   async function loadModel(modelId: string, skipConfirm = false, keepStatus = false) {
     if (!skipConfirm && dirty && !window.confirm('当前模型 JSON 有未保存修改，确定放弃并切换吗？')) return
+    cancelAnimationFrame(revealRaf.current)
+    if (revealTimer.current) { clearTimeout(revealTimer.current); revealTimer.current = undefined }
+    setRevealProgress(undefined)
     const seq = ++loadSeqRef.current
     setError('')
     if (!keepStatus) setStatus('')
@@ -482,6 +533,8 @@ export function McModelStudio({
                 <button type="button" className={preset === 'gui' ? 'primary' : ''} onClick={() => { setPreset('gui'); setPresetTick((t) => t + 1) }}>物品栏 GUI</button>
                 <button type="button" className={preset === 'hand' ? 'primary' : ''} onClick={() => { setPreset('hand'); setPresetTick((t) => t + 1) }}>手持视角</button>
                 <button type="button" className={wireframe ? 'primary' : ''} onClick={() => setWireframe((v) => !v)}>线框</button>
+                <button type="button" disabled={!resolved || resolved.elements.length === 0} onClick={playReveal} title="按几何体从下到上逐个显形，动态展示模型如何搭起来">搭建动画</button>
+                {revealProgress !== undefined && <span className="pill">搭建中 {Math.round(revealProgress * 100)}%</span>}
                 {Object.keys(variants).length > 0 && (
                   <select aria-label="Blockstate 变体" value={activeVariant} onChange={(e) => void selectVariant(e.target.value)} style={{ width: 'auto', margin: 0 }}>
                     {Object.keys(variants).map((v) => <option key={v} value={v}>变体: {v}</option>)}
@@ -494,7 +547,7 @@ export function McModelStudio({
             {error && <div className="callout bad" role="alert">{error}</div>}
             {status && <div className="callout ok" role="status">{status}</div>}
 
-            <McThreeViewport model={resolved} preset={preset} presetTick={presetTick} wireframe={wireframe} rotYDeg={rotY} rotXDeg={rotX} />
+            <McThreeViewport model={resolved} preset={preset} presetTick={presetTick} wireframe={wireframe} rotYDeg={rotY} rotXDeg={rotX} revealProgress={revealProgress} />
 
             {resolved ? (
               <div className="row between muted" style={{ fontSize: 12 }}>

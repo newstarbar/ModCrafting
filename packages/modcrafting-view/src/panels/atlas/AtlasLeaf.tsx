@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { RELATION_LABEL, relationName, shortName, type AtlasNodeDetail, type AtlasNodeView, type AtlasRelationKind, type AtlasRelationView } from './types.ts'
 
 /** A relation as one step: what happens, and to which name. */
@@ -10,6 +11,8 @@ interface LeafProps {
   /** The same card's relations, shown as a list so nothing depends on hovering. */
   relations?: AtlasRelationView[]
   onOpen: (id: string) => void
+  /** Process-reel mode: index of the call-trace step to highlight right now. */
+  activeStep?: number
 }
 
 /**
@@ -20,11 +23,24 @@ interface LeafProps {
  * comes out. The steps are either a curated explanation or the real order of
  * names the bytecode reaches, so every method has something true to show.
  */
-export function AtlasLeaf({ detail, relations, onOpen }: LeafProps) {
+export function AtlasLeaf({ detail, relations, onOpen, activeStep }: LeafProps) {
   const { node } = detail
   const incoming = (relations || []).filter((relation) => relation.dir === 'in')
   const outgoing = (relations || []).filter((relation) => relation.dir === 'out')
-  const trace = detail.trace || []
+  // Collapse duplicate ids in trace just like the planner does, so stepIndex maps 1:1.
+  const trace = (() => {
+    const seen = new Set<string>()
+    const out: typeof detail.trace = []
+    for (const step of detail.trace || []) {
+      if (seen.has(step.id)) continue
+      seen.add(step.id)
+      out.push(step)
+    }
+    return out
+  })()
+  const highlightStyle = (index: number): CSSProperties | undefined => activeStep === index
+    ? { background: 'color-mix(in srgb, var(--source-accent, #38bdf8) 18%, transparent)', boxShadow: 'inset 0 0 0 1.5px var(--source-accent, #38bdf8)', borderRadius: '6px', padding: '5px 8px' }
+    : undefined
 
   return (
     <article className="atlas-leaf" aria-label={`${node.name} 的机制`}>
@@ -33,7 +49,7 @@ export function AtlasLeaf({ detail, relations, onOpen }: LeafProps) {
         <h2>{node.parentName && node.kind !== 'class' ? <><small>{node.parentName}.</small>{node.name}</> : node.name}</h2>
         <p>{node.gloss}</p>
         {node.path && <code className="atlas-path">{node.path}</code>}
-        {node.signature && <code className="atlas-signature">{node.signature}</code>}
+        {node.signature && activeStep === undefined && <code className="atlas-signature">{node.signature}</code>}
         {node.modFiles && node.modFiles.length > 0 && (
           <p className="atlas-touched">你的模组里有 {node.modFiles.length} 个文件提到它：{node.modFiles.map((file) => file.split('/').at(-1)).join('、')}</p>
         )}
@@ -58,14 +74,14 @@ export function AtlasLeaf({ detail, relations, onOpen }: LeafProps) {
             <h3>{node.mechanism ? '中间发生了什么' : '它依次碰到谁'}</h3>
             {node.mechanism ? (
               <ol className="atlas-stages">
-                {node.mechanism.stages.map((stage) => (
-                  <li key={stage.term}><strong>{stage.term}</strong><span>{stage.text}</span></li>
+                {node.mechanism.stages.map((stage, index) => (
+                  <li key={stage.term} data-film-step={index} style={highlightStyle(index)}><strong>{stage.term}</strong><span>{stage.text}</span></li>
                 ))}
               </ol>
             ) : trace.length > 0 ? (
-              <ol className="atlas-steps">
-                {trace.map((step) => (
-                  <li key={step.id}>
+              <ol className="atlas-steps" style={activeStep !== undefined ? { display: 'grid' } : undefined}>
+                {trace.slice(0, activeStep !== undefined ? 6 : trace.length).map((step, index) => (
+                  <li key={step.id} data-film-step={index} style={highlightStyle(index)}>
                     <span className="atlas-step-verb">{stepVerb(step.kind)}</span>
                     <button type="button" onClick={() => onOpen(step.id)}>{step.label}</button>
                   </li>
@@ -113,6 +129,16 @@ export function AtlasLeaf({ detail, relations, onOpen }: LeafProps) {
         <section className="atlas-rules">
           <h3>它是什么</h3>
           <ul><li>一份 {node.signature}，属于 {node.parentName}。</li></ul>
+          {trace.length > 0 && (
+            <ol className="atlas-steps" style={{ marginTop: 12 }}>
+              {trace.slice(0, activeStep !== undefined ? 5 : trace.length).map((step, index) => (
+                <li key={step.id} data-film-step={index} style={highlightStyle(index)}>
+                  <span className="atlas-step-verb">{stepVerb(step.kind)}</span>
+                  <button type="button" onClick={() => onOpen(step.id)}>{step.label}</button>
+                </li>
+              ))}
+            </ol>
+          )}
         </section>
       )}
 

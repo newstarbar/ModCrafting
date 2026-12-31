@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { buildRevealDurationMs } from '../../../../modcrafting-core/src/creation-reveal.ts'
 import { action } from '../../client.ts'
 import { PanelEmptyState } from '../../shell/PanelState.tsx'
 import { formatUiError, isAbortError } from '../../ui-utils.ts'
@@ -14,7 +15,7 @@ type Replay = {
   blocks: Array<{ x: number; y: number; z: number; state: number }>
   steps: Step[]
   note: string
-  /** Palette index -> `data:image/png` tile, from the local client jar cache. */
+  /** Palette index -> `data:image/png` material tile (client jar cache, or procedural fallback). */
   textures: Record<number, string>
   /** Palette index -> [r,g,b], the keyword fallback when no texture exists. */
   colors: Array<[number, number, number]>
@@ -42,7 +43,7 @@ export function BuildReplayPanel({ projectPath, revision }: { projectPath: strin
   const [loading, setLoading] = useState('')
   const [cursor, setCursor] = useState(0)
   const [playing, setPlaying] = useState(false)
-  const [speed, setSpeed] = useState(40)
+  const [speedMode, setSpeedMode] = useState<'auto' | '8' | '40' | '160' | '600'>('auto')
   const [stepMode, setStepMode] = useState(false)
   const last = useRef(0)
   const loadSeqRef = useRef(0)
@@ -81,6 +82,9 @@ export function BuildReplayPanel({ projectPath, revision }: { projectPath: strin
   }, [projectPath, revision]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const total = replay?.blocks.length ?? 0
+  // Auto mode scales the reveal to 3–6 s from the structure's size instead of dragging on.
+  const autoDurationMs = useMemo(() => replay ? buildRevealDurationMs(replay.blockCount, replay.size) : 4000, [replay])
+  const speed = speedMode === 'auto' ? (total > 0 ? total / Math.max(0.5, autoDurationMs / 1000) : 40) : Number(speedMode)
 
   useEffect(() => {
     if (!playing || !replay) return
@@ -159,8 +163,9 @@ export function BuildReplayPanel({ projectPath, revision }: { projectPath: strin
           <input type="range" min={0} max={total} step={1} value={Math.floor(cursor)} onChange={(event) => { setPlaying(false); setCursor(Number(event.target.value)) }} />
         </label>
         <label className="replay-speed">速度
-          <select value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>
-            <option value={8}>慢</option><option value={40}>正常</option><option value={160}>快</option><option value={600}>极快</option>
+          <select value={speedMode} onChange={(event) => setSpeedMode(event.target.value as typeof speedMode)}>
+            <option value="auto">自动（{(autoDurationMs / 1000).toFixed(1)} 秒）</option>
+            <option value="8">慢</option><option value="40">正常</option><option value="160">快</option><option value="600">极快</option>
           </select>
         </label>
         <label className="check"><input type="checkbox" checked={stepMode} onChange={(event) => { setStepMode(event.target.checked); if (event.target.checked) setPlaying(false) }} />按操作停</label>
@@ -170,7 +175,7 @@ export function BuildReplayPanel({ projectPath, revision }: { projectPath: strin
         <div className="row replay-stats">
           <span><strong>{Math.min(Math.floor(cursor), total)}</strong> / {total} 块</span>
           <span>{stepAt ? `当前：${OP_LABELS[stepAt.op] ?? stepAt.op}` : replay.note}</span>
-          <span className="muted">{replay.size[0]}×{replay.size[1]}×{replay.size[2]}{replay.textured ? ' · 客户端纹理' : ' · 近似配色'}</span>
+          <span className="muted">{replay.size[0]}×{replay.size[1]}×{replay.size[2]}{replay.textured ? ' · 客户端纹理' : ' · 近似配色'} · 完整搭建约 {(autoDurationMs / 1000).toFixed(1)} 秒</span>
         </div>
       </div>
       <ol className="replay-steps" aria-label="操作顺序">

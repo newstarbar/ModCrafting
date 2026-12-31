@@ -57,19 +57,22 @@ async function render() {
     }]
   }
   const skills = (await readdir(path.join(fabric, 'skills'), { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
-  return { version, pluginManifest, mcp, index, skills }
+  const hooksJson = `${JSON.stringify({ hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/user-prompt-submit.mjs"', timeout: 5 }] }] } }, null, 2)}\n`
+  return { version, pluginManifest, mcp, index, skills, hooksJson }
 }
 
 export async function stageClaude({ check = false } = {}) {
-  const { version, pluginManifest, mcp, index, skills } = await render()
+  const { version, pluginManifest, mcp, index, skills, hooksJson } = await render()
   const outputs = new Map([
     [path.join(plugin, '.claude-plugin/plugin.json'), `${JSON.stringify(pluginManifest, null, 2)}\n`],
     [path.join(plugin, '.mcp.json'), `${JSON.stringify(mcp, null, 2)}\n`],
     [path.join(plugin, 'README.md'), `# ModCrafting Fabric for Claude Code\n\n安装：\n\n\`\`\`\n/plugin marketplace add newstarbar/ModCrafting\n/plugin install modcrafting-fabric@modcrafting\n\`\`\`\n\n首次启动时 Claude Code 通过 \`npx -y modcrafting-mcp@${version} --web\` 拉起 MCP，技能随插件加载；\`--web\` 会启动可视化工作台。\n需要绝对 node 路径、离线安装或多宿主管理时改用安装器：\n\n\`\`\`\nnpx -y modcrafting@latest install --host claude\n\`\`\`\n`],
-    [marketplace, `${JSON.stringify(index, null, 2)}\n`]
+    [marketplace, `${JSON.stringify(index, null, 2)}\n`],
+    [path.join(plugin, 'hooks/hooks.json'), hooksJson]
   ])
   const copies = new Map()
   for (const name of skills) copies.set(path.join(plugin, 'skills', name, 'SKILL.md'), path.join(fabric, 'skills', name, 'SKILL.md'))
+  copies.set(path.join(plugin, 'hooks/user-prompt-submit.mjs'), path.join(fabric, 'hooks/user-prompt-submit.mjs'))
 
   // Git normalises EOL on checkout (Windows runners get CRLF), so drift is a
   // content comparison, not a byte comparison.

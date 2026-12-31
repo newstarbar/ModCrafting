@@ -683,6 +683,8 @@ public final class CaptureApi {
             capture.put("elapsedMs", elapsedMs);
             capture.put("renderFrames", rec.renderFrameCount());
             capture.put("capturedFrames", rec.capturedFrameCount());
+            capture.put("skippedStartupFrames", rec.skippedStartupFrameCount());
+            capture.put("skippedStaticFrames", rec.skippedStaticFrameCount());
             capture.put("droppedFrames", rec.droppedFrameCount());
             capture.put("gaps", gaps);
             capture.put("avgFps", avgFps);

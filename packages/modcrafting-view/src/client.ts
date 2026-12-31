@@ -1,5 +1,5 @@
 import type { BrowserAction } from '../../../plugins/modcrafting-fabric/src/browser-server.ts'
-import type { CoreRuntimeState, JobSnapshot, SessionEvent, SourceJourneyState, TaskSession, UserFeedbackItem } from '../../modcrafting-core/src/contracts.ts'
+import type { CoreRuntimeState, FilmSummary, JobSnapshot, SessionEvent, SourceJourneyState, TaskSession, UserFeedbackItem } from '../../modcrafting-core/src/contracts.ts'
 import type { PluginUpdateStatus } from '../../modcrafting-core/src/plugin-update.ts'
 import type { WorkspaceRevisions } from '../../modcrafting-core/src/revisions.ts'
 import type { QuestRequest } from '../../modcrafting-core/src/quest-workspace.ts'
@@ -213,6 +213,7 @@ export interface WorkbenchSseHandlers {
   onFeedbackAcknowledged?: (ids: string[]) => void
   onReconnectedSession?: (sessionId: string) => void
   onSourceUpdated?: (journey: SourceJourneyState) => void
+  onFilmUpdated?: (payload: { sessionId?: string; summary: FilmSummary }) => void
   onPluginUpdate?: (status: PluginUpdateStatus) => void
 }
 
@@ -301,6 +302,7 @@ export function subscribeEvents(sessionId: string, handlers: WorkbenchSseHandler
     listen<{ item: UserFeedbackItem }>('feedback_added', (data) => handlers.onFeedbackAdded?.(data.item))
     listen<{ ids: string[] }>('feedback_acknowledged', (data) => handlers.onFeedbackAcknowledged?.(data.ids))
     listen<{ journey: SourceJourneyState }>('source_updated', (data) => handlers.onSourceUpdated?.(data.journey))
+    listen<{ sessionId?: string; summary: FilmSummary }>('film_updated', (data) => handlers.onFilmUpdated?.(data))
     listen<PluginUpdateStatus>('plugin_update', (data) => handlers.onPluginUpdate?.(data))
 
     es.onerror = () => {

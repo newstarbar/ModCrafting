@@ -2,6 +2,22 @@
 
 本清单区分源码构建、插件接口、浏览器、Minecraft 实机与真实宿主聊天证据。每次正式交付均须如实标注已运行项与未验收项。
 
+## v1.0.0 候选
+
+`release` 工作区（基线 `v0.9.0` / `320a11d`），产品版本 `1.0.0`。落地「开发过程回放」（真实 Prompt 计轮、源码图谱 ≤5 秒舒缓/三路并行巡图、原生 1080p 60fps MP4 逐帧导出、同批贴图/材质体素/材质建筑、断言 PASS 后的真实扩展实机验证与全尺寸无黑边实机舞台），Claude `UserPromptSubmit` 钩子随插件与 MCP bundle 分发并在 CLI 安装时安全合并到 `settings.json`；品牌 Logo 统一为官方图标。
+
+| 项目 | 结果 |
+|---|---|
+| Core / Widget / View 类型检查 | 通过（`pnpm run typecheck`） |
+| 插件回归 | 通过 **648/648**（`pnpm test`，0 失败 0 跳过） |
+| CLI 安装器回归 | 265 项：264 通过、1 跳过（`pnpm run cli:test`；新增 `claude-hooks.test.mjs` 验证保留用户 hooks、幂等、卸载只删自身） |
+| 插件校验 / Stage / Bundle / Smoke | `plugin:validate`、`plugin:stage`、`bundle:stage`（37 文件，含 `hooks/user-prompt-submit.mjs`）、`plugin:smoke` 通过 |
+| CLI 打包 / Claude 副本 / 宿主矩阵 / Agent Packs / WorkBuddy / Bench | `cli:pack:check`、`claude:check`（含钩子防漂移）、`hosts:check`、`hosts:test`、`agent-packs:stage` / `agent-packs:validate` / `agent-packs:test`、`workbuddy:stage` / `workbuddy:validate` / `workbuddy:smoke`、`bench:fabric` 与 `bench:build` 全部通过 |
+| Observer 编译与完整候选构建 | JDK 21 `build-candidate.mjs --offline` 通过（候选 `temp/candidate-artifacts/run-eWVtpe`，core bundle `62f234aa…`） |
+| 产品与发布打包预检 | `bundle:stage`、`release:npm`（1.0.0 三包）、`package-offline.mjs`、`package-release.mjs --tag v1.0.0` 通过，生成 9 个 Release 资产与 SHA256SUMS |
+| 真实 Minecraft 1.21.4 实机端到端验证与 1080p MP4 导出 | 通过（隔离副本工程，2 轮真实 Hook Prompt，Gradle 2/2 通过，Minecraft live `mc_test` 2/2 PASS，扩展实机验证成功录制背包 / 建筑 / 第三人称环绕；导出的 MP4 经浏览器解码为 `1920×1080`、`60fps`、完整时长可 seek，36.17 MiB） |
+| 真实宿主（Qoder 等）登录会话 Chat 端到端 / Builder 建筑工作室 / JDWP HotSwap / 全部 10 里程碑实机矩阵 | **未执行**（相关逻辑由离线测试、MCP Smoke 与 fabric@1.21.4 实机覆盖；其它里程碑按目标能力表执行） |
+
 ## v0.9.0 候选
 
 `release` 工作区（基线 `v0.8.0` / `6265481`，含 `bee78b9` witness 机位表单/画廊、`a2cc92e` 美术方向与预设、`4385549` 核心/Observer/Builder 安全加固、`35e3f88` 工作台服务拆分与 MCP 加固、`0f34772` 技能/宿主包、`79bf856` 工作台体验与草稿保护及版本提交），产品版本 `0.9.0`。新增建筑 / 动作 / 物品 / 生物皮肤的美术生成方向与预设、工作台命令面板与草稿保护、移动端适配，并系统加固存储 / ZIP / NBT / CLI 安装器与 Observer / Builder 并发。

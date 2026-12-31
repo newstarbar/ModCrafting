@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { exportPixelRatio } from '../../capture/exportScale.ts'
 
 export type ReplayScene = {
   size: [number, number, number]
@@ -47,12 +48,12 @@ export function ReplayCanvas({ replay, placed }: { replay: ReplayScene; placed: 
     setWebglError('')
     let renderer: THREE.WebGLRenderer
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true })
+      renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
     } catch {
       setWebglError('当前浏览器环境暂不支持 WebGL 3D 渲染；可使用下方步骤列表查看搭建顺序。')
       return
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, exportPixelRatio()), 2))
     renderer.setSize(container.clientWidth || 640, container.clientHeight || 460)
     container.appendChild(renderer.domElement)
     const scene = new THREE.Scene()
@@ -87,7 +88,7 @@ export function ReplayCanvas({ replay, placed }: { replay: ReplayScene; placed: 
     dom.addEventListener('webglcontextlost', onLost)
     dom.addEventListener('webglcontextrestored', onRestored)
 
-    const resize = () => { const width = container.clientWidth, height = container.clientHeight; if (!width || !height) return; renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix() }
+    const resize = () => { const width = container.clientWidth, height = container.clientHeight; if (!width || !height) return; renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, exportPixelRatio()), 2)); renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix() }
     const observer = new ResizeObserver(resize); observer.observe(container)
     return () => {
       active = false

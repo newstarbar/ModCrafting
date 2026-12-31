@@ -13,7 +13,8 @@ import {
   readBlockstateJson, readNativeLang, saveNativeLang, readPlanWorkspace, savePlanDocument, updatePlanMeta,
   SOURCE_JOURNEYS, sourceJourneySummary, sourceStatus, searchSource,
   readGuideStation, readStationSource, readVanillaSource, readModSource,
-  loadSourceAtlas, atlasNodeDetail, searchAtlas, atlasLive
+  loadSourceAtlas, atlasNodeDetail, searchAtlas, atlasLive, atlasId, MODCRAFTING_FAVICON_SVG, MODCRAFTING_LOGO_64_PNG_BASE64,
+  nativeTextureHistory, resolveAtlasSpot, planAtlasFilmJourney
 } from '../../../packages/modcrafting-core/src/index.ts'
 import { guiWorkspace } from '../../../packages/modcrafting-core/src/gui-workspace.ts'
 import { readBuildForReplay } from '../../../packages/modcrafting-core/src/build-workspace.ts'
@@ -163,6 +164,7 @@ export async function startBrowserView(
         if (session.status === 'ended') continue
         if (!sameDir(session.projectPath, change.root) && !sameDir(session.workspacePath, change.root)) continue
         try { runtime.recordSourceFileEvidence(session.sessionId, change.paths) } catch { /* evidence is best-effort */ }
+        try { runtime.recordFilmFileChanges(session.sessionId, change.paths) } catch { /* process reel is best-effort */ }
       }
     }
     const revisionCache = new Map<string, ReturnType<typeof workspaceRevisions>>()
@@ -244,11 +246,13 @@ export async function startBrowserView(
       response.setHeader('content-security-policy', `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; ${frameAncestors}; base-uri 'none'; form-action 'self'`)
       const url = safeParseUrl(request.url, origin)
       if (!url) { json(400, { ok: false, code: 'INVALID_URL', error: 'Malformed request URL' }); return }
-      const faviconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#16a34a"/><text x="16" y="23" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="20" fill="#fff">M</text></svg>'
-      const publicAssets: Record<string, [string, string]> = {
+      const faviconSvg = MODCRAFTING_FAVICON_SVG
+      const logoPng = Buffer.from(MODCRAFTING_LOGO_64_PNG_BASE64, 'base64')
+      const publicAssets: Record<string, [string, string | Buffer]> = {
         '/': ['text/html; charset=utf-8', assets.html],
         '/view.js': ['text/javascript; charset=utf-8', assets.js],
         '/view.css': ['text/css; charset=utf-8', assets.css],
+        '/logo.png': ['image/png', logoPng],
         '/favicon.ico': ['image/svg+xml; charset=utf-8', faviconSvg]
       }
       const isPublicStatic = request.method === 'GET' && Boolean(publicAssets[url.pathname])
@@ -578,7 +582,140 @@ export async function startBrowserView(
           }
           case 'native_textures': value = listNativeTextures(resolveProjectPath(action.projectPath)); break
           case 'native_texture_read': value = readNativeTexture(resolveProjectPath(action.projectPath), action.texturePath); break
-          case 'native_texture_save': value = saveNativeTexture({ projectPath: resolveProjectPath(action.projectPath), texturePath: action.texturePath, width: action.width, height: action.height, pixelsBase64: action.pixelsBase64, pngBase64: action.pngBase64, expectedRevision: action.expectedRevision }); break
+          case 'native_texture_save': value = saveNativeTexture({ projectPath: resolveProjectPath(action.projectPath), texturePath: action.texturePath, width: action.width, height: action.height, pixelsBase64: action.pixelsBase64, pngBase64: action.pngBase64, expectedRevision: action.expectedRevision, paths: runtime.paths }); break
+          case 'native_texture_history': {
+            const project = inspectFabricProject(resolveProjectPath(action.projectPath))
+            if (!project.valid) throw new CoreError('PROJECT_UNAVAILABLE', '查看贴图制作历史需要一个有效的模组工程。')
+            let currentImage: string | undefined
+            try {
+              const current = readNativeTexture(project.path, action.texturePath)
+              if (current.exists) currentImage = current.image
+            } catch { /* history still works without the current file */ }
+            value = nativeTextureHistory(runtime.paths, project.path, action.texturePath, currentImage)
+            break
+          }
+          case 'user_prompt': {
+            const session = runtime.readSession(sessionId)
+            if (session.status === 'ended') throw new CoreError('SESSION_ENDED', '该任务会话已结束，不能记录新的用户 Prompt。')
+            const scene = runtime.recordUserPrompt(sessionId, action.prompt, { source: 'hook' })
+            value = { ok: true, scene, film: runtime.filmSummary(sessionId) }
+            break
+          }
+          case 'film_read': {
+            const session = runtime.readSession(sessionId)
+            const film = runtime.readFilm(sessionId)
+            // The source stage plays on the real atlas cards; source text is never embedded in the reel.
+            // Source clips are capped to <=5s (4.2-4.8s) so viewers never get dizzy from slow, repetitive atlas switching.
+            let deltaMs = 0
+            const scenes = film.scenes.map((scene) => {
+              if (scene.kind !== 'source') return scene
+              const { code: _code, span: _span, sourceLabel: _sourceLabel, unavailable: _unavailable, ...data } = scene.data
+              const durationMs = Math.min(4800, Math.max(4000, scene.durationMs || 4500))
+              deltaMs += durationMs - (scene.durationMs || 0)
+              return { ...scene, durationMs, data }
+            })
+            const summary = deltaMs ? { ...film.summary, durationMs: film.summary.durationMs + deltaMs } : film.summary
+            value = { ok: true, film: film.document, summary, scenes, viewer }
+            break
+          }
+          case 'atlas_tour': {
+            const root = sourceOptionalProject(action.projectPath)
+            const cacheRoot = root ? await sourceCacheRoot(root) : undefined
+            const index = await loadSourceAtlas(root, { cacheRoot })
+            if (action.journeyScenes && action.journeyScenes.length > 0) {
+              // Whole-film continuous Agent journey: every source scene is planned together from real atlas cards.
+              const journey = planAtlasFilmJourney(
+                index,
+                action.journeyScenes.map((row) => ({ id: row.id, ...(row.title ? { title: row.title } : {}), ...(row.durationMs ? { durationMs: row.durationMs } : {}), ...(row.data ? { data: row.data } : {}) })),
+                { ...(root ? { projectRoot: root } : {}) }
+              )
+              value = { ok: true, mode: 'journey', revision: journey.revision, scenes: journey.scenes, details: journey.details, live: atlasLive(index, runtime.readSourceJourney(sessionId)) }
+              break
+            }
+            const now = new Date().toISOString()
+            const stamp = `${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
+            const target = action.target as { kind: 'vanilla' | 'mod' | 'concept'; path?: string; label?: string; className?: string; member?: string } | undefined
+            const changeModFiles = action.change?.modFiles ?? action.modFiles ?? []
+            let selectedPath = target?.kind === 'mod' && target.path && index.nodes[atlasId('mf', target.path)] ? target.path : undefined
+            let nodeId = target ? resolveAtlasSpot(index, target) : undefined
+            if (!nodeId) {
+              for (const file of changeModFiles) {
+                const id = atlasId('mf', file)
+                if (index.nodes[id]) { nodeId = id; selectedPath = file; break }
+              }
+            }
+            if (!nodeId) {
+              // No precise target: tour the project's own mod cards when it has any.
+              const modDomain = atlasNodeDetail(index, 'd:mod')
+              const firstFile = modDomain?.children[0]
+              if (firstFile) {
+                nodeId = firstFile.id
+                selectedPath = typeof (index.nodes[firstFile.id] as { path?: unknown }).path === 'string'
+                  ? String((index.nodes[firstFile.id] as { path: string }).path)
+                  : selectedPath
+              } else {
+                nodeId = 'root'
+              }
+            }
+            let detail = atlasNodeDetail(index, nodeId)
+            if (!detail) { nodeId = 'root'; detail = atlasNodeDetail(index, 'root') }
+            if (!detail) { value = { ok: false, code: 'ATLAS_UNAVAILABLE', error: '源码图谱暂时不可用。' }; break }
+            // Descend one real card level when possible so the tour has an open → deeper → back rhythm.
+            if (detail.children.length > 0) {
+              const child = atlasNodeDetail(index, detail.children[0].id)
+              if (child) detail = child
+            }
+            // Mod cards carry `owner` links instead of trail entries; rebuild the real root → 你的模组 → file → class chain.
+            const chainOf = (id: string): string[] => {
+              const ownTrail = atlasNodeDetail(index, id)?.trail.map((step) => step.id) ?? []
+              if (ownTrail.length > 1) return ownTrail
+              const chain: string[] = []
+              let cursor: string | undefined = id
+              const seen = new Set<string>()
+              while (cursor && index.nodes[cursor] && !seen.has(cursor)) {
+                seen.add(cursor)
+                chain.unshift(cursor)
+                const owner = (index.nodes[cursor] as { owner?: unknown }).owner
+                cursor = typeof owner === 'string' ? owner : undefined
+              }
+              if (index.nodes['d:mod'] && !chain.includes('d:mod') && index.nodes[id]?.domain === 'mod') chain.unshift('d:mod')
+              if (index.nodes['root'] && !chain.includes('root')) chain.unshift('root')
+              return chain
+            }
+            const pathIds = chainOf(detail.node.id)
+            if (pathIds.length < 2) {
+              const firstDomain = atlasNodeDetail(index, 'root')?.children[0]
+              if (firstDomain) pathIds.push(firstDomain.id)
+            }
+            const stops = pathIds
+              .map((id) => {
+                const node = atlasNodeDetail(index, id)
+                return node ? { id, name: node.node.name, detail: node } : undefined
+              })
+              .filter((row): row is { id: string; name: string; detail: NonNullable<typeof detail> } => Boolean(row))
+            const lookTarget = target && target.kind !== 'concept'
+              ? target
+              : selectedPath
+                ? { kind: 'mod' as const, path: selectedPath, label: detail.node.name }
+                : undefined
+            const journey = {
+              version: 1 as const,
+              revision: 0,
+              updatedAt: now,
+              looks: lookTarget ? [{ id: `stage_look_${stamp}`, at: now, via: 'tool' as const, target: lookTarget, ...(action.reason || action.change?.title ? { reason: action.reason || action.change?.title || '' } : {}) }] : [],
+              changes: action.change ? [{
+                id: `stage_change_${stamp}`, createdAt: now, updatedAt: now,
+                title: action.change.title, current: action.change.current, desired: action.change.desired,
+                ...(lookTarget ? { target: lookTarget } : {}),
+                modFiles: [...changeModFiles],
+                status: action.change.status ?? 'editing',
+                observedFiles: []
+              }] : []
+            }
+            const live = atlasLive(index, journey as never)
+            value = { ok: true, revision: index.revision, live, stops, focusId: detail.node.id }
+            break
+          }
           case 'native_sounds': value = listNativeSounds(resolveProjectPath(action.projectPath)); break
           case 'native_models': value = listNativeModels(resolveProjectPath(action.projectPath)); break
           case 'native_model_read': value = resolveNativeModel(resolveProjectPath(action.projectPath), action.modelId, runtime.paths); break
@@ -872,6 +1009,40 @@ export async function startBrowserView(
             value = { ok: true, revision: index.revision, live: atlasLive(index, runtime.readSourceJourney(sessionId)) }
             break
           }
+          case 'atlas_focus': {
+            const root = sourceOptionalProject(action.projectPath)
+            const cacheRoot = root ? await sourceCacheRoot(root) : undefined
+            const index = await loadSourceAtlas(root, { cacheRoot })
+            const now = new Date().toISOString()
+            const target = action.target as never
+            const stamp = `${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
+            const journey = {
+              version: 1 as const,
+              revision: 0,
+              updatedAt: now,
+              looks: action.target ? [{ id: `stage_look_${stamp}`, at: now, via: 'tool' as const, target, ...(action.reason ? { reason: action.reason } : {}) }] : [],
+              changes: action.change ? [{
+                id: `stage_change_${stamp}`, createdAt: now, updatedAt: now,
+                title: action.change.title, current: action.change.current, desired: action.change.desired,
+                ...(action.target ? { target } : {}),
+                modFiles: action.change.modFiles ?? [],
+                status: action.change.status ?? 'editing',
+                observedFiles: []
+              }] : []
+            }
+            const live = atlasLive(index, journey as never)
+            if (action.target?.kind === 'mod' && action.target.path) {
+              const fileId = atlasId('mf', action.target.path)
+              if (index.nodes[fileId]) {
+                const fileName = path.basename(action.target.path)
+                const trail = [{ id: 'root', name: '全部' }, { id: 'd:mod', name: '你的模组' }, { id: fileId, name: fileName }]
+                for (const look of live.looks) { look.nodeId = fileId; look.trail = trail }
+                for (const change of live.changes) { change.nodeId = fileId; change.trail = trail; change.modNodeIds = [fileId] }
+              }
+            }
+            value = { ok: true, revision: index.revision, live }
+            break
+          }
           case 'source_job': {
             if (viewer) {
               const saved = runtime.readSession(sessionId).jobs.find((job) => job.id === action.jobId)
@@ -888,6 +1059,7 @@ export async function startBrowserView(
           case 'plugin_update_preferences': value = await updates.setAutoCheck(action.autoCheck); break
         }
         const event = browserEvent(action)
+        if (!viewer) recordFilmFromBrowserAction(runtime, sessionId, action, value)
         if (event && !viewer) {
           try {
             runtime.recordEvent(sessionId, { kind: event.kind, operation: event.operation, summary: event.summary, source: 'browser' })
@@ -1058,4 +1230,55 @@ export async function startBrowserView(
       return lastAutoReopen ?? {}
     }
   }
+}
+
+/** Browser half of the process reel: mirror saved textures/models/builds/reports into the session film. */
+function recordFilmFromBrowserAction(runtime: FabricRuntime, sessionId: string, action: BrowserAction, value: unknown): void {
+  try {
+    if (!value || typeof value !== 'object' || (value as { ok?: unknown }).ok === false) return
+    const record = value as Record<string, unknown>
+    const request = 'request' in action && action.request && typeof action.request === 'object'
+      ? action.request as Record<string, unknown>
+      : undefined
+    switch (action.operation) {
+      case 'native_texture_save': {
+        if (typeof record.textureId === 'string' && typeof record.image === 'string') {
+          runtime.recordFilmTexture(sessionId, action.projectPath, {
+            textureId: record.textureId,
+            image: record.image,
+            revision: typeof record.revision === 'string' ? record.revision : null,
+            texturePath: action.texturePath
+          })
+        }
+        break
+      }
+      case 'native_model_save': {
+        runtime.recordFilmNativeModel(sessionId, action.projectPath, typeof record.id === 'string' ? record.id : action.modelId, typeof record.revision === 'string' ? record.revision : undefined)
+        break
+      }
+      case 'texture': {
+        if (request?.action === 'save' && typeof record.textureId === 'string' && typeof record.image === 'string') {
+          runtime.recordFilmTexture(sessionId, typeof request.projectPath === 'string' ? request.projectPath : undefined, {
+            textureId: record.textureId,
+            image: record.image,
+            revision: typeof record.revision === 'string' ? record.revision : null
+          })
+        }
+        break
+      }
+      case 'content': {
+        const document = record.document as { id?: string; revision?: string; value?: { voxel?: unknown } } | undefined
+        if (request?.action === 'save' && document?.value?.voxel && typeof document.id === 'string') {
+          runtime.recordFilmVoxel(sessionId, typeof request.projectPath === 'string' ? request.projectPath : undefined, document.id, document.value.voxel, document.revision)
+        }
+        break
+      }
+      case 'report_file': {
+        if (record.kind === 'json' && record.data && typeof record.data === 'object') {
+          runtime.recordFilmReportOnly(sessionId, typeof record.path === 'string' ? record.path : undefined, record.data as Record<string, unknown>)
+        }
+        break
+      }
+    }
+  } catch { /* process reel recording is best-effort */ }
 }

@@ -10,13 +10,23 @@ import { executeGameTest, SUPPORTED_GAME_ASSERTIONS } from './game-test.ts'
 import { ensureHeadlessHarness, evaluateHeadlessBatchReport, evaluateHeadlessReport, HeadlessError, headlessIneligibility, headlessReportPath, writeHeadlessBatchPlan, writeHeadlessPlan } from './headless.ts'
 import { JobManager, SystemToolchainProvider, bridgeRequest, createRuntimePaths, discoveryPath, inspectFabricProject, portIsListening, readBridgeDiscovery, prepareAssets, requiredJavaMajor, resolveKnowledgeIndex, writeGameTestReport, type BridgeDiscovery, type DownloadableAsset } from './node.ts'
 import { adoptStudioStructure, assertBuildId, prepareStudioInbox, readStudioDiscovery, readStudioOutbox, resolveStudioApplySource, studioRequest, StudioError, validateStudioSize, type StudioDiscovery, type StudioOutbox, type StudioProjectSync, type StudioResult } from './building-studio.ts'
-import type { RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, RealtimeEvent, SessionEvent, SessionEventSource, SourceChange, SourceChangeStatus, SourceJourneyState, SourceLook, SourceSpotRef, UserFeedbackItem, UserFeedbackKind, WorkspaceMemberState, TaskSession } from './contracts.ts'
+import type { FilmSummary, RuntimePaths, CoreEnvironmentStatus, CoreCapabilities, LocalAssetStatus, GameInstance, GameControlMode, GameControlState, GameRuntimeStatus, JobSnapshot, CoreFailure, BridgeResult, CoreRuntimeState, JavaCandidate, JavaStatus, RealtimeEvent, SessionEvent, SessionEventSource, SourceChange, SourceChangeStatus, SourceJourneyState, SourceLook, SourceSpotRef, UserFeedbackItem, UserFeedbackKind, WorkspaceMemberState, TaskSession } from './contracts.ts'
 import { parseBuildDiagnostics } from './api-intel/diagnostics-parser.ts'
 import { detectProjectMapping } from './project-index.ts'
 import { collectCompiledClasses, hotswapViaJdwp, pickLoopbackPort, writeJdwpInitScript } from './hotswap.ts'
 import { SessionRegistry } from './sessions.ts'
 import { PACK_MANIFEST_FILE } from './pack-model.ts'
 import { sourceStatus } from './source/read.ts'
+import { readFilmBuildReplay, listFilmBuildIds, resolveFilmNativeModel } from './film-build-data.ts'
+import { buildShowcaseSteps, estimateShowcaseMs, type ShowcaseBuildInput, type ShowcaseStep } from './game-demo.ts'
+import { proceduralBlockTexture } from './block-materials.ts'
+import { encodePng } from './voxel-png.ts'
+import {
+  addFilmSkipped, appendFilmScene, appendFilmTextureItem, buildBuildSceneArtifact, buildCodeSceneData, buildNativeModelSceneData,
+  buildReportSceneData, buildSourceSceneData, buildTestSceneData, buildTextureSceneData, buildVoxelSceneData,
+  finalizeFilmDocument, filmSummary, filmSummaryOf, nativeTextureHistory, readFilmDocument, readGameCaptureSceneData,
+  resolveFilmScenes, type FilmScene, type FilmSceneInput, type FilmTextureItem
+} from './process-film.ts'
 import { loadWorkspace, memberAbsPath, pathKey, samePath } from './workspace.ts'
 import { PRIMARY_MEMBER_ID, type Workspace, type WorkspaceKind } from './workspace-model.ts'
 
@@ -386,6 +396,7 @@ export class FabricRuntime {
       ...(workspaceKind ? { workspaceKind } : {})
     })
     this.emit({ type: 'session_updated', sessionId: session.sessionId, session })
+    this.flushPromptInbox(session.sessionId)
     return session
   }
   readSession(sessionId: string) { return this.sessions.read(sessionId) }
@@ -394,6 +405,7 @@ export class FabricRuntime {
     const session = this.sessions.resume(sessionId)
     for (const instance of session.instances) this.instances.set(instance.instanceId, instance)
     this.emit({ type: 'session_updated', sessionId: session.sessionId, session })
+    this.flushPromptInbox(session.sessionId)
     return session
   }
   updateSession(sessionId: string, changes: { name?: string; projectPath?: string; workspacePath?: string; workspaceKind?: WorkspaceKind; activeMemberId?: string; phase?: string; currentModule?: string; recommendedModules?: string[] }) {
@@ -468,6 +480,7 @@ export class FabricRuntime {
       ...(!didBind && !switchedMember && kind ? { workspaceKind: kind } : {})
     }, { memberIds })
     this.emit({ type: 'session_updated', sessionId, session: updated })
+    this.flushPromptInbox(sessionId)
     return updated
   }
 
@@ -515,9 +528,420 @@ export class FabricRuntime {
     const session = this.sessions.assertOwned(sessionId)
     for (const job of this.jobs.list(sessionId) as JobSnapshot[]) this.jobs.stop(job.id, sessionId)
     this.syncSession(sessionId)
-    const ended = this.sessions.end(sessionId)
+    let film: FilmSummary | undefined
+    try { film = finalizeFilmDocument(this.paths, sessionId) } catch { /* film finalization is best-effort */ }
+    const ended = this.sessions.end(sessionId, film)
     this.emit({ type: 'session_updated', sessionId, session: ended })
+    if (film) {
+      try { this.emit({ type: 'film_updated', sessionId, summary: film }) } catch { /* ignore */ }
+    }
     return ended
+  }
+
+  // ------------------------------------------------------------------ process film
+
+  private filmSessionActive(sessionId: string) {
+    try {
+      const session = this.sessions.read(sessionId)
+      return session.status === 'ended' ? undefined : session
+    } catch { return undefined }
+  }
+
+  /** Append one scene to the session's process reel. Never throws into real operations. */
+  recordFilmScene(sessionId: string, input: FilmSceneInput): FilmScene | undefined {
+    try {
+      const session = this.filmSessionActive(sessionId)
+      if (!session) return undefined
+      const phase = input.phase ?? (typeof session.phase === 'string' && session.phase.trim() ? session.phase.trim() : undefined)
+      const result = appendFilmScene(this.paths, sessionId, { ...input, ...(phase ? { phase } : {}) })
+      if (result.added) {
+        try { this.emit({ type: 'film_updated', sessionId, summary: filmSummaryOf(result.document) }) } catch { /* ignore */ }
+        return result.scene
+      }
+    } catch { /* film recording is best-effort */ }
+    return undefined
+  }
+
+  /** Read the process reel; `resolve` embeds heavy artifacts for the browser player. */
+  readFilm(sessionId: string, options: { resolve?: boolean } = {}) {
+    this.sessions.read(sessionId)
+    const document = readFilmDocument(this.paths, sessionId)
+    const resolved = options.resolve === false ? document.scenes : resolveFilmScenes(this.paths, sessionId, document)
+    // Legacy code-editor scenes and Agent-state interlude cards are dropped from the reel.
+    return {
+      document,
+      summary: filmSummaryOf(document),
+      scenes: resolved.filter((scene) => scene.kind !== 'code' && scene.kind !== 'note')
+    }
+  }
+
+  filmSummary(sessionId: string): FilmSummary | undefined {
+    return filmSummary(this.paths, sessionId)
+  }
+
+  /**
+   * Record a real user prompt as its own reel scene. Every real prompt starts a
+   * new round; duplicate delivery (host hook + Agent forwarding the same message
+   * within 15 s) is ignored so the round count stays equal to real user turns.
+   */
+  recordUserPrompt(sessionId: string, rawPrompt: string, options: { source?: 'hook' | 'agent' | 'api'; at?: string } = {}): FilmScene | undefined {
+    try {
+      const session = this.filmSessionActive(sessionId)
+      if (!session) return undefined
+      const prompt = String(rawPrompt ?? '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim().slice(0, 8000)
+      if (!prompt) return undefined
+      const signature = createHash('sha256').update(prompt).digest('hex')
+      const document = readFilmDocument(this.paths, sessionId)
+      const recent = [...document.scenes].reverse().find((scene) => scene.kind === 'prompt')
+      if (recent && recent.signature === signature && Math.abs(Date.now() - Date.parse(recent.at)) < 15_000) return recent
+      const round = document.scenes.filter((scene) => scene.kind === 'prompt').length + 1
+      const subtitle = prompt.replace(/\s+/g, ' ').slice(0, 90)
+      const durationMs = Math.min(2800, 2200 + Math.min(600, Math.ceil(prompt.length / 50) * 150))
+      return this.recordFilmScene(sessionId, {
+        kind: 'prompt',
+        title: `用户 Prompt · 第 ${round} 轮`,
+        subtitle,
+        module: 'prompt',
+        data: { prompt, round, source: options.source ?? 'hook' },
+        signature,
+        durationMs,
+        ...(options.at ? { at: options.at } : {})
+      })
+    } catch { return undefined }
+  }
+
+  /**
+   * Host hooks that fire before the MCP server is up drop prompts into
+   * `<dataRoot>/prompt-inbox`; claim the ones matching this session's workspace.
+   */
+  flushPromptInbox(sessionId: string): number {
+    try {
+      const session = this.filmSessionActive(sessionId)
+      const root = session?.projectPath || session?.workspacePath
+      if (!session || !root) return 0
+      const directory = path.join(this.paths.dataRoot, 'prompt-inbox')
+      if (!existsSync(directory)) return 0
+      let claimed = 0
+      const files = readdirSync(directory).filter((name) => name.endsWith('.json')).sort()
+      for (const name of files) {
+        const file = path.join(directory, name)
+        let item: { prompt?: unknown; cwd?: unknown; at?: unknown } | undefined
+        try { item = JSON.parse(readFileSync(file, 'utf8')) } catch { continue }
+        const prompt = typeof item?.prompt === 'string' ? item.prompt.trim() : ''
+        if (!prompt) { try { unlinkSync(file) } catch { /* ignore */ } continue }
+        const cwd = typeof item?.cwd === 'string' && item.cwd.trim() ? item.cwd.trim() : undefined
+        const matches = !cwd || samePath(cwd, root) || isInside(cwd, root) || isInside(root, cwd)
+        if (!matches) continue
+        try { unlinkSync(file) } catch { /* another process claimed it */ }
+        if (this.recordUserPrompt(sessionId, prompt, { source: 'hook', ...(typeof item?.at === 'string' ? { at: item.at } : {}) })) claimed += 1
+      }
+      return claimed
+    } catch { return 0 }
+  }
+
+  /** Record code edits as source-atlas scenes (writing and reading both live on the atlas, never a code editor). */
+  recordFilmFileChanges(sessionId: string, changedPaths: readonly string[]): void {
+    try {
+      const session = this.filmSessionActive(sessionId)
+      if (!session?.projectPath) return
+      const root = session.projectPath
+      const files = changedPaths
+        .map((value) => value.replaceAll('\\', '/').replace(/^\.\//, ''))
+        .filter((value) => !value.startsWith('.modcrafting/') && /\.(java|kt)$/i.test(value))
+        .slice(0, 4)
+      for (const relative of files) {
+        const data = buildCodeSceneData(root, relative)
+        const first = data && Array.isArray(data.files) ? data.files[0] as Record<string, unknown> | undefined : undefined
+        const revision = String(first?.revision ?? '')
+        if (!revision) continue
+        const fileName = relative.split('/').pop() ?? relative
+        const target: SourceSpotRef = { kind: 'mod', path: relative, label: fileName }
+        this.recordFilmScene(sessionId, {
+          kind: 'source',
+          title: `源码图谱 · 编写 ${fileName}`,
+          subtitle: `${relative} · 正在写入工程`,
+          module: 'atlas',
+          data: { target, reason: '编写代码', writing: true },
+          dedupeKey: `source-write:${relative}`,
+          signature: revision,
+          durationMs: 4600
+        })
+      }
+    } catch { /* best-effort */ }
+  }
+
+  recordFilmTexture(sessionId: string, projectPath: string | undefined, input: { textureId: string; image?: string; revision?: string | null; texturePath?: string }): FilmScene | undefined {
+    const session = this.filmSessionActive(sessionId)
+    if (!session || typeof input.image !== 'string' || !input.image.startsWith('data:image/png')) return undefined
+    const root = projectPath || session.projectPath
+    const cleaned = input.texturePath
+      ? input.texturePath.replaceAll('\\', '/').replace(/^.*textures\//, '').replace(/\.png$/i, '')
+      : input.textureId.includes(':') ? input.textureId.split(':').slice(1).join(':') : input.textureId
+    let history: string[] = []
+    if (root && existsSync(root)) {
+      try {
+        const hist = nativeTextureHistory(this.paths, root, cleaned, input.image)
+        history = hist.frames.filter((frame) => frame.source === 'backup').map((frame) => frame.image).slice(-6)
+      } catch { /* history optional */ }
+    }
+    const data = buildTextureSceneData({ textureId: input.textureId, image: input.image, revision: input.revision ?? undefined, history })
+    const item: FilmTextureItem = {
+      textureId: input.textureId,
+      image: input.image,
+      revision: input.revision ?? null,
+      width: Number(data.width) || 16,
+      height: Number(data.height) || 16,
+      history
+    }
+    try {
+      const result = appendFilmTextureItem(this.paths, sessionId, item, { ...(typeof session.phase === 'string' && session.phase.trim() ? { phase: session.phase.trim() } : {}) })
+      if (result.added && result.scene) {
+        try { this.emit({ type: 'film_updated', sessionId, summary: filmSummaryOf(result.document) }) } catch { /* ignore */ }
+        return result.scene
+      }
+    } catch { /* best-effort */ }
+    return undefined
+  }
+
+  recordFilmNativeModel(sessionId: string, projectPath: string | undefined, modelId: string, revision?: string): FilmScene | undefined {
+    const session = this.filmSessionActive(sessionId)
+    const root = projectPath || session?.projectPath
+    if (!session || !root) return undefined
+    let resolved
+    try { resolved = resolveFilmNativeModel(root, modelId) } catch { return undefined }
+    const data = buildNativeModelSceneData(resolved)
+    return this.recordFilmScene(sessionId, {
+      kind: 'model',
+      title: `制作模型 · ${resolved.id}`,
+      subtitle: `${resolved.elements.length} 个几何体 · 快速搭建`,
+      module: 'model',
+      data,
+      dedupeKey: `model:native:${resolved.id}`,
+      signature: revision || resolved.revision,
+      durationMs: Number(data.durationMs) || 1500
+    })
+  }
+
+  recordFilmVoxel(sessionId: string, projectPath: string | undefined, id: string, voxel: unknown, revision?: string): FilmScene | undefined {
+    const session = this.filmSessionActive(sessionId)
+    if (!session || !voxel || typeof voxel !== 'object') return undefined
+    let data: Record<string, unknown>
+    try { data = buildVoxelSceneData(voxel as Parameters<typeof buildVoxelSceneData>[0], id) } catch { return undefined }
+    return this.recordFilmScene(sessionId, {
+      kind: 'model',
+      title: `制作体素模型 · ${id}`,
+      subtitle: `${String(data.totalVoxels)} 个体素 · 快速生成`,
+      module: 'model',
+      data,
+      dedupeKey: `model:voxel:${id}`,
+      signature: revision || createHash('sha256').update(JSON.stringify(voxel)).digest('hex'),
+      durationMs: Number(data.durationMs) || 1500
+    })
+  }
+
+  recordFilmBuild(sessionId: string, projectPath: string | undefined, buildId: string, revision?: string): FilmScene | undefined {
+    const session = this.filmSessionActive(sessionId)
+    const root = projectPath || session?.projectPath
+    if (!session || !root) return undefined
+    let replay: ReturnType<typeof readFilmBuildReplay>
+    try { replay = readFilmBuildReplay(root, buildId) } catch { return undefined }
+    let minecraftVersion: string | undefined
+    try { minecraftVersion = inspectFabricProject(root).minecraftVersion } catch { /* default */ }
+    const colors = replay.palette.map((state) => {
+      const tile = proceduralBlockTexture(state.id)
+      let r = 0, g = 0, b = 0, n = 0
+      for (let i = 0; i < tile.data.length; i += 4) { if (tile.data[i + 3] < 32) continue; r += tile.data[i]; g += tile.data[i + 1]; b += tile.data[i + 2]; n += 1 }
+      return (n ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : [140, 140, 140]) as [number, number, number]
+    })
+    const textures: Record<number, string> = {}
+    replay.palette.forEach((state, index) => {
+      if (index >= 48 || state.id === 'minecraft:air') return
+      try {
+        const tile = proceduralBlockTexture(state.id)
+        textures[index] = `data:image/png;base64,${Buffer.from(encodePng(tile.width, tile.height, tile.data)).toString('base64')}`
+      } catch { /* colour fallback */ }
+    })
+    const built = buildBuildSceneArtifact({
+      buildId, size: replay.size, blocks: replay.blocks, steps: replay.steps,
+      palette: replay.palette.map((state) => ({ id: state.id, properties: state.properties })), colors, textures, note: replay.note
+    })
+    return this.recordFilmScene(sessionId, {
+      kind: 'build',
+      title: `搭建建筑 · ${buildId}`,
+      subtitle: `${replay.size[0]}×${replay.size[1]}×${replay.size[2]} · ${built.blockCount} 块 · ${(built.durationMs / 1000).toFixed(1)} 秒搭建`,
+      module: 'replay',
+      data: { buildId, size: replay.size, blockCount: built.blockCount, paletteColors: colors, durationMs: built.durationMs },
+      artifact: { name: 'build', value: built.artifact },
+      dedupeKey: `build:${buildId}`,
+      signature: revision || createHash('sha256').update(JSON.stringify({ size: replay.size, blocks: replay.blockCount, first: replay.blocks[0], last: replay.blocks.at(-1) })).digest('hex'),
+      durationMs: built.durationMs
+    })
+  }
+
+  recordFilmSource(sessionId: string, input: { target: SourceSpotRef; reason?: string; change?: { id: string; title: string; current: string; desired: string; status?: string; modFiles?: string[] }; writing?: boolean }): FilmScene | undefined {
+    const session = this.filmSessionActive(sessionId)
+    if (!session) return undefined
+    const target = input.target
+    const label = input.change?.title || target.label || target.className || target.path || target.stationId || '源码片段'
+    const targetKey = [target.kind, target.className, target.path, target.member, target.journeyId, target.stationId].filter(Boolean).join(':')
+    const writing = (input as { writing?: boolean }).writing === true
+    return this.recordFilmScene(sessionId, {
+      kind: 'source',
+      title: writing ? `源码图谱 · 编写 ${label}` : input.change ? `源码图谱 · 改动 ${label}` : `源码图谱 · 阅读 ${label}`,
+      subtitle: writing ? `${target.path ?? label} · 正在写入` : input.change ? `${input.change.current.slice(0, 32)} → ${input.change.desired.slice(0, 32)}` : (input.reason || target.path || target.className || '源码图谱'),
+      module: 'atlas',
+      data: buildSourceSceneData(input),
+      ...(input.change?.status === 'verifying' || input.change?.status === 'done' ? { verification: true } : {}),
+      dedupeKey: `source:${targetKey}${input.change ? `:${input.change.id}` : ''}`,
+      signature: createHash('sha256').update(JSON.stringify({ target, reason: input.reason, status: input.change?.status, title: input.change?.title, writing })).digest('hex'),
+      durationMs: 4600
+    })
+  }
+
+  /** Record a game capture clip; startup/static frames are filtered before it enters the reel. */
+  recordFilmGameCapture(sessionId: string, directory: string, options?: { maxDurationMs?: number; maxFrames?: number; title?: string; subtitle?: string; checks?: string[] }): FilmScene | undefined {
+    const session = this.filmSessionActive(sessionId)
+    if (!session || !directory) return undefined
+    const allowed = session.instances.some((instance) => instance.gameDirectory && isInside(path.join(instance.gameDirectory, 'modcrafting-shots'), directory))
+    if (!allowed) return undefined
+    const data = readGameCaptureSceneData(directory, { maxDurationMs: options?.maxDurationMs ?? 12_000, maxFrames: options?.maxFrames ?? 240 })
+    if (!data) return undefined
+    const skipped = data.skipped as { static?: number; startup?: number; idleMs?: number } | undefined
+    if (skipped && (skipped.static || skipped.startup || skipped.idleMs)) {
+      addFilmSkipped(this.paths, sessionId, { staticFrames: skipped.static, startupFrames: skipped.startup, idleMs: skipped.idleMs })
+    }
+    const frames = Array.isArray(data.frames) ? data.frames as Array<{ path: string; atMs: number }> : []
+    if (frames.length === 0) return undefined
+    const capMs = options?.maxDurationMs ?? 12_000
+    const durationMs = Math.max(1400, Math.min(capMs, Number(data.durationMs) || 2400))
+    const modeLabel = data.captureMode === 'ticks' ? '按 tick' : data.captureMode === 'frames' ? '全帧实机' : '间隔实机'
+    return this.recordFilmScene(sessionId, {
+      kind: 'game',
+      title: options?.title || `Minecraft 实机 · ${modeLabel}`,
+      subtitle: options?.subtitle || String(data.note || '已过滤静止画面'),
+      module: 'game',
+      data: { ...data, durationMs, ...(options?.checks?.length ? { checks: [...options.checks] } : {}) },
+      dedupeKey: `game:${directory}`,
+      signature: createHash('sha256').update(JSON.stringify(frames.map((frame) => `${frame.path}@${frame.atMs}`))).digest('hex'),
+      durationMs
+    })
+  }
+
+  /** Record test + quick report-skim scenes from a written report file. */
+  recordFilmTestReport(sessionId: string, reportPath: string | undefined, reportInput?: Record<string, unknown>, captureDirectory?: string): FilmScene | undefined {
+    try {
+      if (!reportPath) return undefined
+      let report = reportInput
+      if (!report) {
+        if (!existsSync(reportPath)) return undefined
+        report = JSON.parse(readFileSync(reportPath, 'utf8')) as Record<string, unknown>
+      }
+      if (!report || typeof report.verdict !== 'string') return undefined
+      const testData = buildTestSceneData(report, reportPath)
+      // Real game frames captured while the live test ran ride along with the test scene.
+      let sceneDuration = 2300
+      if (captureDirectory) {
+        const capture = readGameCaptureSceneData(captureDirectory, { maxDurationMs: 8500, maxFrames: 160 })
+        if (capture) {
+          const skipped = capture.skipped as { static?: number; startup?: number; idleMs?: number } | undefined
+          if (skipped && (skipped.static || skipped.startup || skipped.idleMs)) {
+            addFilmSkipped(this.paths, sessionId, { staticFrames: skipped.static, startupFrames: skipped.startup, idleMs: skipped.idleMs })
+          }
+          const frames = Array.isArray(capture.frames) ? capture.frames : []
+          if (frames.length > 0) {
+            testData.frames = frames
+            testData.durationMs = Math.max(1400, Math.min(8000, Number(capture.durationMs) || 2400))
+            testData.note = capture.note
+            testData.skipped = capture.skipped
+            testData.captureMode = capture.captureMode
+            if (typeof capture.view === 'string') testData.view = capture.view
+            sceneDuration = Math.max(1500, Math.min(8000, Number(testData.durationMs)))
+          }
+        }
+      }
+      const signature = createHash('sha256').update(JSON.stringify({
+        verdict: report.verdict, results: report.results ?? null, evidence: report.evidence ?? null, reason: report.reason ?? null,
+        frames: Array.isArray(testData.frames) ? (testData.frames as Array<{ path?: string }>).map((frame) => frame.path) : null
+      })).digest('hex')
+      const scenario = typeof testData.scenarioId === 'string' ? testData.scenarioId : testData.batch ? `批量 ${Array.isArray(testData.results) ? testData.results.length : 0} 项` : '测试'
+      return this.recordFilmScene(sessionId, {
+        kind: 'test',
+        title: `运行游戏测试 · ${scenario}`,
+        subtitle: `${String(testData.verdict)}${testData.mode === 'headless' ? ' · 无头' : ' · 实机'}`,
+        module: 'tests',
+        data: testData,
+        dedupeKey: `test:${reportPath}`,
+        signature,
+        durationMs: sceneDuration
+      })
+    } catch { /* best-effort */ }
+    return undefined
+  }
+
+  /** Record the report-skim scene only when the Agent (or browser) actually reads the report. */
+  recordFilmReportFromPath(sessionId: string, reportPath: string | undefined): FilmScene | undefined {
+    try {
+      if (!reportPath || !existsSync(reportPath)) return undefined
+      const report = JSON.parse(readFileSync(reportPath, 'utf8')) as Record<string, unknown>
+      return this.recordFilmReportOnly(sessionId, reportPath, report)
+    } catch { return undefined }
+  }
+
+  /** Report-skim scene: the AI reading the report, deliberately not replaying game frames. */
+  recordFilmReportOnly(sessionId: string, reportPath: string | undefined, report: Record<string, unknown>): FilmScene | undefined {
+    if (!report || typeof report.verdict !== 'string') return undefined
+    if (!Array.isArray(report.evidence) && !Array.isArray(report.results) && typeof report.scenarioId !== 'string') return undefined
+    const signature = createHash('sha256').update(JSON.stringify({ verdict: report.verdict, results: report.results ?? null, evidence: report.evidence ?? null })).digest('hex')
+    return this.recordFilmScene(sessionId, {
+      kind: 'report',
+      title: '查看测试报告 · 速览',
+      subtitle: `${String(report.verdict)} · 不再重放实机画面`,
+      module: 'reports',
+      data: buildReportSceneData(report, reportPath),
+      dedupeKey: `report:${reportPath ?? 'inline'}`,
+      signature,
+      durationMs: 1500
+    })
+  }
+
+  /** Agent tool-call half of the process reel (texture/model/build saves). */
+  recordFilmToolCall(sessionId: string, name: string, action: string | undefined, request: Record<string, unknown>, structured: Record<string, unknown> | undefined): void {
+    try {
+      const session = this.filmSessionActive(sessionId)
+      if (!session || !structured) return
+      const projectPath = typeof request.projectPath === 'string' ? request.projectPath : session.projectPath
+      if ((name === 'mc_test' || name === 'minecraft_test_start' || name === 'minecraft_test_status' || name === 'minecraft_test_batch')) {
+        const settled = action === 'status'
+          ? (structured.result && typeof structured.result === 'object' ? structured.result as Record<string, unknown> : undefined)
+          : structured
+        if (typeof settled?.reportPath === 'string') this.recordFilmReportFromPath(sessionId, settled.reportPath)
+        return
+      }
+      if ((name === 'mod_texture' || name === 'fabric_texture_workspace') && action === 'save') {
+        if (typeof structured.textureId === 'string' && typeof structured.image === 'string') {
+          this.recordFilmTexture(sessionId, projectPath, {
+            textureId: structured.textureId,
+            image: structured.image,
+            revision: typeof structured.revision === 'string' ? structured.revision : null,
+            texturePath: typeof request.texturePath === 'string' ? request.texturePath : typeof request.textureId === 'string' ? request.textureId : undefined
+          })
+        }
+        return
+      }
+      if (name === 'mod_model' && action === 'save_model') {
+        const modelId = typeof structured.id === 'string' ? structured.id : typeof request.modelId === 'string' ? request.modelId : undefined
+        if (modelId) this.recordFilmNativeModel(sessionId, projectPath, modelId, typeof structured.revision === 'string' ? structured.revision : undefined)
+        return
+      }
+      if (name === 'fabric_voxel_workspace' && action === 'save') {
+        const document = structured.document as { id?: string; revision?: string; value?: { voxel?: unknown } } | undefined
+        if (document?.value?.voxel && typeof document.id === 'string') this.recordFilmVoxel(sessionId, projectPath, document.id, document.value.voxel, document.revision)
+        return
+      }
+      if ((name === 'mc_build_workspace' || name === 'fabric_build_workspace') && action === 'save') {
+        if (typeof structured.buildId === 'string') this.recordFilmBuild(sessionId, projectPath, structured.buildId, typeof structured.revision === 'string' ? structured.revision : undefined)
+      }
+    } catch { /* film recording must never fail a tool call */ }
   }
   getTestProfile(sessionId: string, projectPath?: string): TestProfile {
     const session = this.session(sessionId)
@@ -1315,7 +1739,31 @@ export class FabricRuntime {
   async screenshot(id?: string, requestedSessionId?: string, options?: { hideObserverHud?: boolean }) {
     const sessionId = this.sessionId(requestedSessionId)
     const query = options?.hideObserverHud ? '?clean=1' : ''
-    return bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', `/v1/screenshot${query}`)
+    const response = await bridgeRequest(await this.readyDiscovery(this.instance(id, sessionId)), 'GET', `/v1/screenshot${query}`)
+    this.recordFilmScreenshot(sessionId, response)
+    return response
+  }
+
+  private recordFilmScreenshot(sessionId: string, response: BridgeResult): void {
+    try {
+      const base64 = typeof response?.data?.base64 === 'string' ? response.data.base64 : ''
+      if (!response.ok || !base64 || !base64.startsWith('iVBORw0KGgo') || base64.length > 3_000_000) return
+      const image = `data:image/png;base64,${base64}`
+      this.recordFilmScene(sessionId, {
+        kind: 'game',
+        title: 'Minecraft 实机 · 截图',
+        subtitle: '实机画面（相同画面自动去重）',
+        module: 'game',
+        data: {
+          frames: [{ file: 'screenshot.png', path: image, sourceIndex: 0, tMs: 0, atMs: 0 }],
+          durationMs: 2000, totalFrames: 1, captureMode: 'screenshot',
+          skipped: { static: 0, startup: 0, idleMs: 0 }, note: '实机截图'
+        },
+        dedupeKey: 'game:screenshot',
+        signature: createHash('sha256').update(base64).digest('hex'),
+        durationMs: 2000
+      })
+    } catch { /* film recording is best-effort */ }
   }
   async captureSequence(options: { mode?: 'live' | 'ticks' | 'frames'; frames?: number; intervalMs?: number; preRoll?: number; triggerCommands?: string[]; tickRate?: number; durationMs?: number; maxFrames?: number; scale?: number; format?: 'jpg' | 'png'; readback?: 'auto' | 'screenshot' | 'pbo'; view?: 'main' | 'follow' | 'topdown'; hideObserverHud?: boolean; label?: string } = {}, id?: string, requestedSessionId?: string) {
     const sessionId = this.sessionId(requestedSessionId)
@@ -1341,7 +1789,7 @@ export class FabricRuntime {
           ? Math.max(1, Math.min(20, options.tickRate))
           : undefined
         const timeoutMs = Math.max(30_000, (frames + preRoll + 1) * 2_000 + 15_000)
-        return this.translateControlRefusal(current, await bridgeRequest(
+        const response = this.translateControlRefusal(current, await bridgeRequest(
           discovery,
           'POST',
           '/v1/capture-sequence',
@@ -1356,6 +1804,8 @@ export class FabricRuntime {
           },
           timeoutMs
         ))
+        this.recordFilmCaptureFromResponse(sessionId, response)
+        return response
       }
       const durationMs = Math.max(200, Math.min(15000, Math.floor(options.durationMs ?? 3000)))
       const maxFrames = Math.max(60, Math.min(1800, Math.floor(options.maxFrames ?? 900)))
@@ -1363,7 +1813,7 @@ export class FabricRuntime {
       const format = options.format === 'png' ? 'png' : 'jpg'
       const readback = options.readback === 'screenshot' || options.readback === 'pbo' ? options.readback : 'auto'
       const view = options.view === 'follow' || options.view === 'topdown' ? options.view : 'main'
-      return this.translateControlRefusal(current, await bridgeRequest(
+      const response = this.translateControlRefusal(current, await bridgeRequest(
         discovery,
         'POST',
         '/v1/capture-sequence',
@@ -1381,18 +1831,170 @@ export class FabricRuntime {
         },
         durationMs + 30_000
       ))
+      this.recordFilmCaptureFromResponse(sessionId, response)
+      return response
     }
     const frames = Math.max(2, Math.min(24, Math.floor(options.frames ?? 8)))
     const intervalMs = Math.max(150, Math.min(3000, Math.floor(options.intervalMs ?? 500)))
     const timeoutMs = Math.max(20_000, frames * intervalMs + 15_000)
-    return bridgeRequest(
+    const response = await bridgeRequest(
       await this.readyDiscovery(current),
       'POST',
       '/v1/capture-sequence',
       { mode: 'live', frames, intervalMs, hideObserverHud: options.hideObserverHud !== false, ...(options.label ? { label: options.label } : {}) },
       timeoutMs
     )
+    this.recordFilmCaptureFromResponse(sessionId, response)
+    return response
   }
+
+  private recordFilmCaptureFromResponse(sessionId: string, response: BridgeResult): void {
+    try {
+      const directory = response?.data && typeof response.data.directory === 'string' ? response.data.directory : ''
+      if (response?.ok && directory) this.recordFilmGameCapture(sessionId, directory)
+    } catch { /* film recording is best-effort */ }
+  }
+
+  /** Estimated length of a live test plus a short settle margin, used to size its capture window. */
+  private estimateTestCaptureMs(spec: GameTestSpec): number {
+    let ms = 700
+    for (const action of spec.actions ?? []) {
+      const record = action as { type?: string; ms?: number }
+      if (record.type === 'wait') ms += Math.max(0, Math.min(30_000, Number(record.ms) || 0))
+      else ms += 180
+    }
+    ms += ((spec.setup?.length ?? 0) + (spec.cleanup?.length ?? 0)) * 150 + (spec.assertions?.length ?? 0) * 80
+    return Math.max(1200, Math.min(12_000, Math.round(ms + 600)))
+  }
+
+  /** Fire an Observer frames-mode capture window without blocking the test; resolves with its response. */
+  private startTestCaptureWindow(current: GameInstance, sessionId: string, spec: GameTestSpec, options?: { scale?: number; label?: string; minDurationMs?: number }): Promise<BridgeResult | undefined> {
+    const durationMs = Math.max(options?.minDurationMs ?? 1200, this.estimateTestCaptureMs(spec))
+    return (async () => {
+      try {
+        const discovery = await this.readyDiscovery(current)
+        await this.ensureAiControl(current, discovery)
+        return await bridgeRequest(discovery, 'POST', '/v1/capture-sequence', {
+          mode: 'frames',
+          durationMs,
+          maxFrames: Math.max(120, Math.min(1800, Math.ceil((durationMs / 1000) * 30))),
+          scale: options?.scale ?? 1,
+          format: 'jpg',
+          readback: 'auto',
+          view: 'main',
+          hideObserverHud: true,
+          label: options?.label || 'test'
+        }, durationMs + 30_000)
+      } catch { return undefined }
+    })()
+  }
+
+  /**
+   * Extended, real in-game verification demo recorded right after a live test's
+   * assertions finish: puts the tested item in hand, performs use/attack and
+   * camera sweep, opens the real inventory UI, places a real saved project build
+   * block-by-block in front of the camera and orbits it — all captured by Observer.
+   * Never fakes frames; never changes the verdict of the assertion report.
+   */
+  private async runFilmShowcaseDemo(
+    current: GameInstance,
+    sessionId: string,
+    spec: GameTestSpec,
+    job: { cancelled: () => boolean }
+  ): Promise<{ directory?: string; steps: number; checks: string[]; subtitle?: string }> {
+    let subtitle: string | undefined
+    const out: { directory?: string; steps: number; checks: string[] } = { steps: 0, checks: [] }
+    try {
+      if (job.cancelled() || this.controlStates.get(current.instanceId)?.mode === 'manual') return out
+      const itemId = typeof spec.subject?.id === 'string' && spec.subject.id.includes(':') ? spec.subject.id : undefined
+      // Read real saved builds for this project (if any).
+      const builds: ShowcaseBuildInput[] = []
+      const projectPath = current.projectPath
+      if (projectPath) {
+        try {
+          for (const buildId of listFilmBuildIds(projectPath).slice(0, 2)) {
+            try {
+              const replay = readFilmBuildReplay(projectPath, buildId)
+              builds.push({
+                buildId: replay.buildId,
+                size: replay.size,
+                blockCount: replay.blockCount,
+                palette: replay.palette as unknown as ShowcaseBuildInput['palette'],
+                blocks: replay.blocks,
+                ...(replay.ops ? { ops: replay.ops } : {}),
+                ...(replay.symbols ? { symbols: replay.symbols } : {})
+              })
+            } catch { /* skip unreadable build */ }
+          }
+        } catch { /* project has no builds */ }
+      }
+
+      // Snapshot player position via real Observer endpoint.
+      const discovery = await this.readyDiscovery(current)
+      await this.ensureAiControl(current, discovery)
+      const snap = await bridgeRequest(discovery, 'POST', '/v2/snapshot', { blocks: [], entityRadius: 8, includeRecipes: false, includeTraces: false, traceLimit: 0 })
+      const player = snap.data?.player as { x?: number; y?: number; z?: number } | undefined
+      const pos = { x: Number(player?.x) || 0, y: Number(player?.y) || 100, z: Number(player?.z) || 0 }
+
+      const steps = buildShowcaseSteps({ itemId, builds, durationMs: 14_000 }, pos)
+      const durationMs = estimateShowcaseMs(steps)
+      out.steps = steps.length
+      const capturePromise = (async (): Promise<BridgeResult | undefined> => {
+        try {
+          return await bridgeRequest(discovery, 'POST', '/v1/capture-sequence', {
+            mode: 'frames',
+            durationMs: Math.min(22_000, durationMs + 1500),
+            maxFrames: Math.max(240, Math.min(1200, Math.ceil(durationMs / 1000 * 25))),
+            scale: 1,
+            format: 'jpg',
+            readback: 'auto',
+            view: 'main',
+            hideObserverHud: true,
+            label: 'film-showcase'
+          }, Math.min(22_000, durationMs + 1500) + 30_000)
+        } catch { return undefined }
+      })()
+
+      for (const step of steps) {
+        if (job.cancelled()) break
+        if (step.kind === 'command' && step.command) {
+          await bridgeRequest(discovery, 'POST', '/v2/command', { command: step.command }).catch(() => undefined)
+        } else if (step.kind === 'input' && step.action) {
+          await bridgeRequest(discovery, 'POST', '/v1/input', { action: step.action, ...(step.args || {}) }).catch(() => undefined)
+        } else if (step.kind === 'wait') {
+          await new Promise((resolve) => setTimeout(resolve, Math.max(0, step.ms || 0)))
+        }
+      }
+
+      // Real verification after the showcase: item is present in inventory (if not opened/dropped) or blocks exist.
+      try {
+        const verifySnapshot = await bridgeRequest(discovery, 'POST', '/v2/snapshot', { blocks: [], entityRadius: 8, includeRecipes: false, includeTraces: false, traceLimit: 0 })
+        const playerAfter = verifySnapshot.data?.player as { inventory?: Array<{ id?: string; count?: number }> } | undefined
+        if (itemId && Array.isArray(playerAfter?.inventory) && playerAfter.inventory.some((entry) => entry?.id === itemId)) {
+          out.checks.push(`实机背包核验通过：包含 ${itemId}`)
+        }
+      } catch { /* best-effort extra check */ }
+
+      const capture = await Promise.race([
+        capturePromise,
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), Math.min(22_000, durationMs + 1500) + 15_000))
+      ])
+      if (capture?.ok && typeof capture.data?.directory === 'string') {
+        out.directory = capture.data.directory
+        const tagSummary = [...new Set(steps.map((s) => s.tag))].join(' · ')
+        subtitle = tagSummary
+      }
+
+      // Close any leftover screen so subsequent user/automated flows start clean.
+      try {
+        await bridgeRequest(discovery, 'POST', '/v1/input', { action: 'key_press', key: 'escape', durationMs: 80 })
+      } catch { /* ignore */ }
+    } catch {
+      // Showcase recording must never break a passing test.
+    }
+    return { ...out, ...(subtitle ? { subtitle } : {}) }
+  }
+
   async compareCaptures(options: { baselineDirectory: string; candidateDirectory: string; tolerance?: number }, id?: string, requestedSessionId?: string) {
     const sessionId = this.sessionId(requestedSessionId)
     const current = this.instance(id, sessionId)
@@ -1439,7 +2041,7 @@ export class FabricRuntime {
     if (runningLiveTest) throw new CoreError('TEST_IN_PROGRESS', '当前会话已有一个游戏测试在运行；请等待它结束或停止后再启动新测试。')
     const jobId = this.jobs.start('game_test', async (job) => {
       try {
-        return await this.runLiveGameTest(parsed.spec, current, job, minecraftVersion, sessionId)
+        return await this.runLiveGameTest(parsed.spec, current, job, minecraftVersion, sessionId, { showcase: Boolean(requestedSessionId) })
       } finally {
         this.notifyJobSettled(job.id, sessionId)
       }
@@ -1458,11 +2060,12 @@ export class FabricRuntime {
    * Execute one live spec inside an existing job. Single and batch tests share
    * the manual-takeover gate, cleanup semantics and report persistence.
    */
-  private async runLiveGameTest(spec: GameTestSpec, current: GameInstance, job: { id: string; output: string[]; cancelled: () => boolean }, minecraftVersion: string, sessionId: string): Promise<Record<string, unknown>> {
+  private async runLiveGameTest(spec: GameTestSpec, current: GameInstance, job: { id: string; output: string[]; cancelled: () => boolean }, minecraftVersion: string, sessionId: string, options?: { showcase?: boolean }): Promise<Record<string, unknown>> {
     const blocked = await this.waitForTestReady(current, job.cancelled)
     if (blocked) {
       const result = this.blockedTestResult(spec, blocked, job.cancelled(), minecraftVersion)
       const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${spec.id}`, { ...result, spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
+      this.recordFilmTestReport(sessionId, reportPath)
       return { ...result, reportPath }
     }
     const stats: { pauses: number; pausedMs: number; since?: number; timedOut: boolean; abortedReason?: string } = { pauses: 0, pausedMs: 0, timedOut: false }
@@ -1566,6 +2169,9 @@ export class FabricRuntime {
       await gate()
       throw new CoreError('MANUAL_TAKEOVER_ACTIVE', '用户已手动接管游戏，请先交还 AI 控制。')
     }
+    // Start a real Observer frame-capture window alongside the test so the process reel
+    // shows genuine in-game footage of what the test did (no fabricated frames).
+    const captureWindow = job.cancelled() ? undefined : this.startTestCaptureWindow(current, sessionId, spec)
     try {
       const report = await executeGameTest(spec, {
         snapshot: (snapshotSpec) => runControlled(() => this.snapshotFor(current, snapshotSpec)),
@@ -1577,7 +2183,38 @@ export class FabricRuntime {
       const annotated = stats.pauses > 0 || stats.timedOut
         ? { ...report, manualTakeover: { pauses: stats.pauses, pausedMs: Math.round(stats.pausedMs), timedOut: stats.timedOut, limitMs: this.manualTakeoverLimitMs } }
         : report
+      let captureDirectory: string | undefined
+      if (captureWindow) {
+        const waitMs = this.estimateTestCaptureMs(spec) + 8000
+        const capture = await Promise.race([captureWindow, delay(waitMs).then(() => undefined as BridgeResult | undefined)])
+        if (capture?.ok && typeof capture.data?.directory === 'string') captureDirectory = capture.data.directory
+      }
       const reportPath = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${spec.id}`, { ...annotated, spec, sessionId, instanceId: current.instanceId, gameDirectory: current.gameDirectory, createdAt: new Date().toISOString() }, sessionId)
+      this.recordFilmTestReport(sessionId, reportPath, undefined, captureDirectory)
+      // Extended real in-game showcase after assertion success: produces a `game` scene right after `test` and before `report`.
+      if (annotated.verdict === 'PASS' && options?.showcase === true && !job.cancelled() && this.filmSessionActive(sessionId)) {
+        const prevPhase = this.sessions.read(sessionId).phase
+        try {
+          this.sessions.update(sessionId, { phase: '扩展实机验证与场景展示', currentModule: 'game', recommendedModules: ['game', 'tests'] })
+          this.emit({ type: 'session_updated', sessionId, session: this.sessions.read(sessionId) })
+          const showcase = await this.runFilmShowcaseDemo(current, sessionId, spec, job)
+          if (showcase.directory) {
+            const gameScene = this.recordFilmGameCapture(sessionId, showcase.directory, {
+              maxDurationMs: 15_000,
+              maxFrames: 260,
+              title: `实机验证展示 · ${spec.id}`,
+              subtitle: showcase.subtitle || '手持交互 · 背包详情 · 场景搭建',
+              checks: showcase.checks
+            })
+
+          }
+        } finally {
+          try {
+            this.sessions.update(sessionId, { phase: prevPhase || '正在验证游戏效果' })
+            this.emit({ type: 'session_updated', sessionId, session: this.sessions.read(sessionId) })
+          } catch { /* best-effort */ }
+        }
+      }
       return { ...annotated, reportPath }
     } finally {
       settlePause()
@@ -1619,7 +2256,7 @@ export class FabricRuntime {
         let index = 0
         while (index < specs.length) {
           if (job.cancelled()) break
-          const result = await this.runLiveGameTest(specs[index], current, job, minecraftVersion, sessionId)
+          const result = await this.runLiveGameTest(specs[index], current, job, minecraftVersion, sessionId, { showcase: false })
           full.push(result)
           index++
           // A blocked test world cannot become ready for the next spec in the
@@ -1688,6 +2325,7 @@ export class FabricRuntime {
           mode: 'headless', ...summary, results: evaluated.results.map((result, index) => ({ ...result, spec: specs[index] })),
           sessionId, targetId: target.id, projectPath: root, buildExitCode: exitCode, createdAt: new Date().toISOString()
         }, sessionId)
+        this.recordFilmTestReport(sessionId, written)
         return { ...summary, mode: 'headless' as const, reportPath: written, projectPath: root, buildExitCode: exitCode }
       } catch (cause) {
         const evaluated = evaluateHeadlessBatchReport(specs, undefined, { version: this.version, minecraftVersion })
@@ -1696,6 +2334,7 @@ export class FabricRuntime {
           mode: 'headless', ...summary, results: evaluated.results.map((result, index) => ({ ...result, spec: specs[index] })),
           sessionId, targetId: target.id, projectPath: root, harnessError: String(cause), createdAt: new Date().toISOString()
         }, sessionId)
+        this.recordFilmTestReport(sessionId, written)
         return { ...summary, mode: 'headless' as const, reportPath: written, projectPath: root, harnessError: String(cause) }
       } finally {
         this.headlessProjects.delete(key)
@@ -1774,10 +2413,12 @@ export class FabricRuntime {
         const raw = existsSync(reportPath) ? readFileSync(reportPath, 'utf8') : undefined
         const result = evaluateHeadlessReport(spec, raw, { version: this.version, minecraftVersion })
         const written = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${spec.id}`, { ...result, spec, sessionId, targetId: target.id, mode: 'headless', projectPath: root, buildExitCode: exitCode, createdAt: new Date().toISOString() }, sessionId)
+        this.recordFilmTestReport(sessionId, written)
         return { ...result, reportPath: written, mode: 'headless', projectPath: root, buildExitCode: exitCode }
       } catch (cause) {
         const result = evaluateHeadlessReport(spec, undefined, { version: this.version, minecraftVersion })
         const written = await writeGameTestReport(this.paths, `${Date.now().toString(36)}-${spec.id}`, { ...result, spec, sessionId, targetId: target.id, mode: 'headless', projectPath: root, harnessError: String(cause), createdAt: new Date().toISOString() }, sessionId)
+        this.recordFilmTestReport(sessionId, written)
         return { ...result, reportPath: written, mode: 'headless', projectPath: root, harnessError: String(cause) }
       } finally {
         this.headlessProjects.delete(key)
@@ -1864,7 +2505,7 @@ export class FabricRuntime {
     for (const job of live) byId.set(job.id, job)
     const instances = new Map(session.instances.map((instance) => [instance.instanceId, instance]))
     for (const instance of this.instances.values()) if (instance.sessionId === sessionId) instances.set(instance.instanceId, { ...instance })
-    return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), events: this.events(sessionId), workspaceMembers: this.workspaceMembers(sessionId), jobs: [...byId.values()], instances: [...instances.values()] }
+    return { contractVersion: 1, backendId: this.sessions.backendId, sessionId, sessions: this.sessions.list(), events: this.events(sessionId), workspaceMembers: this.workspaceMembers(sessionId), jobs: [...byId.values()], instances: [...instances.values()], ...(filmSummary(this.paths, sessionId) ? { film: filmSummary(this.paths, sessionId) } : {}) }
   }
   /** Ownership-free session list for the offline workbench viewer; never creates a compatibility session. */
   listSessions(): TaskSession[] {
@@ -1886,7 +2527,8 @@ export class FabricRuntime {
       events: this.events(sessionId),
       workspaceMembers: this.workspaceMembers(sessionId),
       jobs: session.jobs,
-      instances: session.instances
+      instances: session.instances,
+      ...(filmSummary(this.paths, sessionId) ? { film: filmSummary(this.paths, sessionId) } : {})
     }
   }
 
@@ -1916,7 +2558,9 @@ export class FabricRuntime {
       state.looks.push(look)
       if (state.looks.length > 160) state.looks = state.looks.slice(-160)
     }
-    return this.commitSourceJourney(id, state)
+    const committed = this.commitSourceJourney(id, state)
+    if (input.via === 'tool') this.recordFilmSource(id, { target, ...(reason ? { reason } : {}) })
+    return committed
   }
 
   createSourceChange(sessionId: string, input: {
@@ -1946,7 +2590,12 @@ export class FabricRuntime {
     }
     state.changes.push(change)
     if (state.changes.length > 40) state.changes = state.changes.slice(-40)
-    return { journey: this.commitSourceJourney(id, state), change: structuredClone(change) }
+    const journey = this.commitSourceJourney(id, state)
+    this.recordFilmSource(id, {
+      target: change.target ?? { kind: 'concept', label: change.title },
+      change: { id: change.id, title: change.title, current: change.current, desired: change.desired, status: change.status, modFiles: change.modFiles }
+    })
+    return { journey, change: structuredClone(change) }
   }
 
   updateSourceChange(sessionId: string, changeId: string, patch: {
@@ -1976,7 +2625,14 @@ export class FabricRuntime {
       else change.verificationJobId = requiredSourceText(patch.verificationJobId, 120, '验证作业')
     }
     change.updatedAt = new Date().toISOString()
-    return { journey: this.commitSourceJourney(id, state), change: structuredClone(change) }
+    const journey = this.commitSourceJourney(id, state)
+    if (patch.status === 'verifying' || patch.status === 'done') {
+      this.recordFilmSource(id, {
+        target: change.target ?? { kind: 'concept', label: change.title },
+        change: { id: change.id, title: change.title, current: change.current, desired: change.desired, status: change.status, modFiles: change.modFiles }
+      })
+    }
+    return { journey, change: structuredClone(change) }
   }
 
   /**
@@ -2206,10 +2862,22 @@ export class FabricRuntime {
       if (!requested) {
         // Activate the in-game guard before the world is prepared: the window
         // must never accept human input or capture the cursor while tests run.
-        const activated = await bridgeRequest(discovery, 'POST', '/v1/input-guard', { mode: 'ai' })
-        if (!activated.ok) fail('activate_control', activated.error || String(activated.data?.error || '无法启用 AI 控制模式。'), undefined, '更新测试组件后重新启动这个会话。')
-        this.controlStates.set(instance.instanceId, { mode: 'ai', since: Date.now() })
-        job.output.push('游戏控制：AI 模式已启用（F9 可手动接管）')
+        // A manual takeover that happened while discovery was still loading wins:
+        // the late preparation job must not silently flip the guard back to AI.
+        if (this.controlStates.get(instance.instanceId)?.mode !== 'manual') {
+          const activated = await bridgeRequest(discovery, 'POST', '/v1/input-guard', { mode: 'ai' })
+          if (!activated.ok) fail('activate_control', activated.error || String(activated.data?.error || '无法启用 AI 控制模式。'), undefined, '更新测试组件后重新启动这个会话。')
+          // A manual takeover may have landed while activation was in flight; restore it
+          // instead of silently overwriting the player's control choice.
+          if (this.controlStates.get(instance.instanceId)?.mode === 'manual') {
+            await bridgeRequest(discovery, 'POST', '/v1/input-guard', { mode: 'manual' })
+            this.controlStates.set(instance.instanceId, { mode: 'manual', since: Date.now() })
+            job.output.push('游戏控制：准备期间已手动接管，保持手动模式')
+          } else {
+            this.controlStates.set(instance.instanceId, { mode: 'ai', since: Date.now() })
+            job.output.push('游戏控制：AI 模式已启用（F9 可手动接管）')
+          }
+        }
         const started = await bridgeRequest(discovery, 'POST', '/v2/test-preparation', { sessionId, profile, worldName: GAME_TEST_WORLD })
         if (!started.ok) fail('prepare_world', started.error || String(started.data.error || 'Observer 拒绝准备测试世界。'), undefined, '检查游戏启动日志和测试目录权限。')
         requested = true
