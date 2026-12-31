@@ -35,6 +35,7 @@ CI 只拥有 `contents: read` 权限。它不上传候选安装包、不访问�
 3. `.github/workflows/release.yml` 复用 CI 检查，并拒绝版本不匹配或不属于 `release` 历史的 tag。随后在 Windows x64 / JDK 21 上从当前 tag 构建完整 Observer V2 候选包。
 4. Actions 创建 9 个资产：Qoder 桌面 Plugin ZIP、多宿主插件包、Agent Packs ZIP、MCP bundle ZIP、Skills ZIP、独立贴图工作台 ZIP、离线安装 ZIP、构建信息 JSON、SHA-256 清单，并发布到 GitHub Releases。稳定版显式标记为 Latest，以免旧 Desktop 的 `v1.0.x` 标签继续显示为新产品；预发布版标记为 prerelease，不抢占 Latest。创建/上传是幂等的：重跑同一 tag 时已存在则走 `gh release upload --clobber` 并重新断言状态，不再因 422 失败；也可本地用 `pnpm run release:upload -- --directory <目录> --tag <tag>` 补传。
 5. Release 创建后，若仓库配置了 `NPM_TOKEN` secret，Actions 会发布 `modcrafting`、`modcrafting-mcp`、`modcrafting-skills` 三个 npm 包（已存在的版本跳过）；没有凭据时该步骤整体跳过，`npx github:...` 通道不受影响。
+6. 同一工作流末尾自动运行 `release:qq`，并上传工作流产物 `ModCrafting-QQ-<tag>`（`announcement.txt`、`待上传/安装包/ModCrafting-<tag>.zip`、`待上传/演示视频/…`、`qq-kit.json`）。QQ 群每个一级文件夹每版只放一个带版本号的文件，保留最近 2 个正式版（新版本上传；超过 2 个时删除最老版本；规范见 [`docs/qq-group.md`](docs/qq-group.md)）。发布完成后本地运行 `pnpm run release:qq -- --tag <tag> --video <成片.mp4>`（不带 `--release-dir` 会从 GitHub Release 下载并核对资产），在回复里给出**可复制粘贴的群公告全文**、**每个 QQ 文件夹本次上传与要清理的最老版本**、**要替换的旧置顶**。QQ 没有开放的上传与公告接口，群文件与公告由用户手动上传、发布。
 
 tag 是发布触发器。GitHub Actions 不会自行递增版本或创建 tag；不得把旧版 `v1.0.x` tag 重用于新产品。旧 Release 留作历史记录，不由此流程改写或删除。
 
@@ -46,6 +47,7 @@ tag 是发布触发器。GitHub Actions 不会自行递增版本或创建 tag；
 pnpm run bundle:stage
 pnpm run release:npm
 pnpm run release:offline
+pnpm run release:qq -- --tag 'vX.Y.Z'
 pnpm run release:package -- --candidate-json 'D:\path\to\candidate.json' --output-root 'D:\path\to\release-output' --tag 'v0.1.8'
 ```
 

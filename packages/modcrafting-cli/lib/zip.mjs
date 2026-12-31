@@ -158,12 +158,17 @@ export function readZip(buffer) {
   return files
 }
 
-/** Store-only writer used by the test suite and the offline packager. */
-export function createZip(entries) {
+/** Store-only by default; pass { compress: true } to deflate compressible entries. */
+export function createZip(entries, { compress = false } = {}) {
   const list = [...entries].map(([name, value]) => {
     const safe = assertSafeEntryName(name)
     const bytes = Buffer.isBuffer(value) ? value : Buffer.from(value)
-    return { name: safe, bytes }
+    const crc = crc32(bytes)
+    if (compress && bytes.length > 64) {
+      const deflated = zlib.deflateRawSync(bytes, { level: 9 })
+      if (deflated.length < bytes.length) return { name: safe, bytes, data: deflated, method: 8, crc }
+    }
+    return { name: safe, bytes, data: bytes, method: 0, crc }
   })
   if (!list.length) throw new Error('ZIP 不能为空')
   const locals = []
@@ -171,30 +176,29 @@ export function createZip(entries) {
   let offset = 0
   for (const item of list) {
     const nameBytes = Buffer.from(item.name, 'utf8')
-    const crc = crc32(item.bytes)
     const local = Buffer.alloc(30)
     local.writeUInt32LE(LOCAL_SIG, 0)
     local.writeUInt16LE(20, 4)
     local.writeUInt16LE(0x0800, 6)
-    local.writeUInt16LE(0, 8)
+    local.writeUInt16LE(item.method, 8)
     local.writeUInt16LE(0, 10)
     local.writeUInt16LE(0, 12)
-    local.writeUInt32LE(crc, 14)
-    local.writeUInt32LE(item.bytes.length, 18)
+    local.writeUInt32LE(item.crc, 14)
+    local.writeUInt32LE(item.data.length, 18)
     local.writeUInt32LE(item.bytes.length, 22)
     local.writeUInt16LE(nameBytes.length, 26)
     local.writeUInt16LE(0, 28)
-    locals.push(local, nameBytes, item.bytes)
+    locals.push(local, nameBytes, item.data)
     const central = Buffer.alloc(46)
     central.writeUInt32LE(CENTRAL_SIG, 0)
     central.writeUInt16LE(20, 4)
     central.writeUInt16LE(20, 6)
     central.writeUInt16LE(0x0800, 8)
-    central.writeUInt16LE(0, 10)
+    central.writeUInt16LE(item.method, 10)
     central.writeUInt16LE(0, 12)
     central.writeUInt16LE(0, 14)
-    central.writeUInt32LE(crc, 16)
-    central.writeUInt32LE(item.bytes.length, 20)
+    central.writeUInt32LE(item.crc, 16)
+    central.writeUInt32LE(item.data.length, 20)
     central.writeUInt32LE(item.bytes.length, 24)
     central.writeUInt16LE(nameBytes.length, 28)
     central.writeUInt16LE(0, 30)
@@ -204,7 +208,7 @@ export function createZip(entries) {
     central.writeUInt32LE((0o100644 << 16) >>> 0, 38)
     central.writeUInt32LE(offset, 42)
     centrals.push(central, nameBytes)
-    offset += local.length + nameBytes.length + item.bytes.length
+    offset += local.length + nameBytes.length + item.data.length
   }
   const centralBuffer = Buffer.concat(centrals)
   const eocd = Buffer.alloc(22)

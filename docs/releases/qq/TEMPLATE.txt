@@ -1,0 +1,11 @@
+ModCrafting vX.Y.Z 正式发布 🎉
+
+✨ 本次更新
+• 亮点一：一句话说明它解决什么问题
+• 亮点二：一句话说明它解决什么问题
+• 亮点三：一句话说明它解决什么问题
+
+📦 获取方式
+• 群文件「ModCrafting 安装包」下载 ModCrafting-vX.Y.Z.zip，解压后双击里面的 install.cmd（推荐）
+• 一行安装：npx -y modcrafting@X.Y.Z install --auto --json
+• 完整说明：https://github.com/newstarbar/ModCrafting/releases/tag/vX.Y.Z

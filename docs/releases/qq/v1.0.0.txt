@@ -1,0 +1,12 @@
+ModCrafting v1.0.0 正式发布 🎉
+
+✨ 本次更新
+• 开发过程回放：真实 Prompt、源码图谱、贴图/模型/建筑与实机测试自动混编成片，可在工作台导出 1080p 60fps MP4
+• 源码图谱每段不超过 5 秒、更舒缓，新增三列并行查找
+• 实机测试更全面：原生清晰抓帧，新增主手动作、真实背包与建筑第三人称展示
+• 统一官方 Logo；Claude Code 安装自动配置 Prompt 钩子；体素与建筑预览带材质
+
+📦 获取方式
+• 群文件「ModCrafting 安装包」下载 ModCrafting-v1.0.0.zip，解压后双击里面的 install.cmd（推荐）
+• 一行安装：npx -y modcrafting@1.0.0 install --auto --json
+• 完整说明：https://github.com/newstarbar/ModCrafting/releases/tag/v1.0.0

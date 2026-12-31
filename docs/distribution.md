@@ -11,13 +11,16 @@ bundle:stage      → temp/bundle-artifacts/modcrafting-bundle   （+ bundle.jso
 candidate:build   → temp/candidate-artifacts/run-*/{product,distribution,candidate.json}
 release:npm       → temp/npm-artifacts/{modcrafting,modcrafting-mcp,modcrafting-skills}-<v>.tgz
 release:offline   → temp/offline-artifacts/ModCrafting-Offline-v<v>.zip
+release:qq        → temp/qq-artifacts/<tag>/{announcement.txt,待上传/安装包/ModCrafting-<tag>.zip,待上传/演示视频/…,qq-kit.json}
 agent-packs:stage → temp/agent-packs                            （11 个宿主的原生包/starter pack）
-release:package   → 8 个 Release 资产（含 SHA256SUMS 与 Release-Info）
+release:package   → 9 个 Release 资产（含 SHA256SUMS 与 Release-Info）
 ```
 
 `bundle:stage` 必须在 `plugin:stage` 之后、`release:package` 之前运行；CI 已按此顺序接线。
 
-资产可重入：`pnpm run release:upload -- --directory <本地 release 目录> --tag v0.1.8`。Release 不存在时创建，已存在时用 `gh release upload --clobber` 覆盖并重新断言 Latest/prerelease；上传前会按 `SHA256SUMS` 逐个校验 8 个文件。
+资产可重入：`pnpm run release:upload -- --directory <本地 release 目录> --tag v0.1.8`。Release 不存在时创建，已存在时用 `gh release upload --clobber` 覆盖并重新断言 Latest/prerelease；上传前会按 `SHA256SUMS` 逐个校验 9 个文件。
+
+QQ 群交付在 GitHub Release 与 npm 之后执行：`pnpm run release:qq -- --tag vX.Y.Z` 生成可直接粘贴的群公告（≤600 字）、每版单文件的 QQ 安装包（解压一次即用，可选插件收在包内 `可选插件/`）与上传目录，详见 [`docs/qq-group.md`](qq-group.md)；`release.yml` 在每次发布末尾自动生成同名工作流产物。
 
 ## bundle.json 契约
 

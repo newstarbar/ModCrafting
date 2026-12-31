@@ -85,3 +85,23 @@ jobs:
         run: |
           npm config set //registry.npmjs.org/:_authToken "$env:NODE_AUTH_TOKEN"
           node scripts/release/publish-npm.mjs --provenance
+      - name: Build QQ group announcement and release kit
+        id: qq
+        env:
+          RELEASE_DIRECTORY: ${{ steps.package.outputs.directory }}
+        shell: pwsh
+        run: |
+          $outputRoot = Join-Path $env:RUNNER_TEMP 'modcrafting-qq'
+          $raw = node scripts/release/qq-kit.mjs --tag "$env:RELEASE_TAG" --release-dir "$env:RELEASE_DIRECTORY" --output-root "$outputRoot"
+          if ($LASTEXITCODE -ne 0) { throw "QQ kit creation failed (exit $LASTEXITCODE)" }
+          $result = $raw | ConvertFrom-Json
+          if (-not $result.ok) { throw 'QQ kit creation did not return success.' }
+          Write-Output "QQ kit: $($result.bundle.file) ($($result.bundle.bytes) bytes, announcement $($result.announcement.chars) chars)"
+          "directory=$($result.outputDirectory)" >> $env:GITHUB_OUTPUT
+      - name: Upload QQ group kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModCrafting-QQ-${{ github.ref_name }}
+          path: ${{ runner.temp }}/modcrafting-qq/${{ github.ref_name }}/
+          if-no-files-found: error
+          retention-days: 30

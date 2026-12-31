@@ -41,6 +41,7 @@ pnpm run plugin:stage
 pnpm run bundle:stage       # 产出含 bundle.json 指纹的统一运行时包
 pnpm run release:npm        # 生成 modcrafting / modcrafting-mcp / modcrafting-skills .tgz
 pnpm run release:offline    # 生成离线安装 ZIP
+pnpm run release:qq -- --tag vX.Y.Z  # 生成 QQ 群公告、群资源包与待上传目录（见 docs/qq-group.md）
 pnpm run release:package -- --help
 pnpm run versions:sync      # 同步多目标 catalog.json
 pnpm run versions:check

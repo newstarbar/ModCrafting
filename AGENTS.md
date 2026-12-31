@@ -27,6 +27,7 @@
 - 所有命令以 `package.json` 为准。常规验证：`pnpm run typecheck`、`pnpm test`、`pnpm run plugin:smoke`；改动 CLI/宿主/清单时补跑 `cli:test`、`cli:pack:check`、`hosts:check`、`claude:check`。游戏运行与 `candidate:build` 需系统 JDK 21（`JAVA_HOME`）。
 - 版本号 `X.Y.Z`：`Z` = 本地验证迭代，`Y` = GitHub 发行版变更，`X` = 大版本。
 - 升版本只手改两处：根 `package.json` 与 `plugins/modcrafting-fabric/.codex-plugin/plugin.json`，再跑 `pnpm run plugin:build` 自动生成 `compatibility.json`（已 gitignore，勿手改）。分发链按 `plugin:stage` → `bundle:stage` → `claude:stage` → `release:npm` → `release:package` 顺序重跑，并通过 `claude:check`。
+- 正式发布（打 `vX.Y.Z` 标签）由 `release.yml` 自动完成 GitHub Release + npm；随后运行 `pnpm run release:qq -- --tag vX.Y.Z`（CI 也会上传工作流产物），按 [`docs/qq-group.md`](docs/qq-group.md) 的目录规范在回复里交付**可复制粘贴的 QQ 群公告文本**、**QQ 群文件资源包与上传目录**（每个一级文件夹每版只放一个带版本号的文件，保留最近 2 个正式版，新版上传并从第 3 个版本起清理最老版本，不把散文件平铺进文件夹）、以及**本次上传/清理对照与旧置顶**。QQ 没有开放上传接口，群文件与公告由用户手动上传/发布。
 
 ## 安全与交付底线
 

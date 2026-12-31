@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-/** Deterministic, dependency-free ZIP of a directory (store method). */
+/** Deterministic, dependency-free ZIP of a directory (store-only unless { compress: true }). */
 import fs from 'node:fs'
 import path from 'node:path'
 import { createZip } from '../../packages/modcrafting-cli/lib/zip.mjs'
 
-export function zipDirectory(directory, target, { prefix = '' } = {}) {
+export function zipDirectory(directory, target, { prefix = '', compress = false } = {}) {
   const entries = []
   const walk = (current, relative = '') => {
     for (const entry of fs.readdirSync(current, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -18,7 +18,7 @@ export function zipDirectory(directory, target, { prefix = '' } = {}) {
   }
   walk(directory)
   if (!entries.length) throw new Error(`目录为空：${directory}`)
-  const buffer = createZip(entries)
+  const buffer = createZip(entries, { compress })
   fs.mkdirSync(path.dirname(target), { recursive: true })
   fs.writeFileSync(target, buffer, { flag: 'wx' })
   return { file: target, bytes: buffer.length, files: entries.length }

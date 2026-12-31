@@ -6,6 +6,7 @@
 | [宿主矩阵](hosts.md) | 各宿主 MCP/Skills/Rules/Commands/Hooks/Native 能力与安装命令（`hosts:matrix` 生成） |
 | [宿主验证记录](hosts-verification.md) | 新增宿主的核对来源、日期与证据类型 |
 | [分发产物](distribution.md) | `bundle.json` 契约、npm 包、Release 资产与版本 bump 清单 |
+| [QQ 群发布与文件管理](qq-group.md) | QQ 群一级文件夹规范、群公告模板与 `release:qq` 资源包交付流程 |
 | [宿主分发](host-distribution.md) | Stage 脚本与安装器边界、Agent Packs 与各宿主清单 |
 | [命令清单](commands.md) | 常用开发、测试、打包与探针命令索引 |
 | [架构概览](architecture.md) | Core、MCP、浏览器工作台、Observer V2 与建筑工作室职责边界 |
